@@ -58,12 +58,10 @@ export const DebugOverlayShadowSettingsPlanner = {
    */
   coverageAxes: DebugOverlayZoomCurveAxes.of(zoomRange, tupleRange(ShadowFrameStateResolver.coverageMetersRange), {
     isLogarithmic: true,
-    interpolation: "geometric",
   }),
   /** Metres from the eye the hillshade fades over, the street to the whole of a range seen from the relief's first zoom. */
   hillshadeFadeAxes: DebugOverlayZoomCurveAxes.of(zoomRange, closedRange(10, 1_000_000), {
     isLogarithmic: true,
-    interpolation: "geometric",
   }),
   /** The resolver's own clamp on the caster-height limit. */
   casterHeightRange: tupleRange(ShadowFrameStateResolver.maxCasterHeightRange),
@@ -121,17 +119,17 @@ export const DebugOverlayShadowSettingsPlanner = {
   },
 
   hillshadeFadeStartTitle(start: ImmersiveMapZoomCurve, cameraZoom: number): string {
-    return `Hillshade from ${DebugOverlayShadowSettingsPlanner.metersText(zoomCurveValue(start, cameraZoom, "geometric"))}`;
+    return `Hillshade from ${DebugOverlayShadowSettingsPlanner.metersText(zoomCurveValue(start, cameraZoom))}`;
   },
 
   hillshadeFadeEndTitle(end: ImmersiveMapZoomCurve, cameraZoom: number): string {
-    return `Hillshade to ${DebugOverlayShadowSettingsPlanner.metersText(zoomCurveValue(end, cameraZoom, "geometric"))}`;
+    return `Hillshade to ${DebugOverlayShadowSettingsPlanner.metersText(zoomCurveValue(end, cameraZoom))}`;
   },
 
   /** A coverage at the camera's zoom as the resolver clamps it, in metres. */
   coverageMeters(coverage: ImmersiveMapZoomCurve, cameraZoom: number): number {
     const [lower, upper] = ShadowFrameStateResolver.coverageMetersRange;
-    const meters = zoomCurveValue(coverage, cameraZoom, "geometric");
+    const meters = zoomCurveValue(coverage, cameraZoom);
     return Number.isFinite(meters) ? clampTo(meters, lower, upper) : lower;
   },
 

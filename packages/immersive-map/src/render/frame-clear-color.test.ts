@@ -12,7 +12,7 @@ describe("frameClearColor", () => {
   const settings = daySettings;
   const presentation = settings.presentation;
   const space = settings.scene.space;
-  const map = themeBaseColors(daySettings.data.mapStyle.theme).map;
+  const map = themeBaseColors(daySettings.data.mapStyle.theme, 3).map;
 
   test("space up to the air handover, the map's colour from its end on, blended between", () => {
     for (const transition of [0, 0.5, presentation.airHandoverStart]) {

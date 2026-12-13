@@ -6,6 +6,8 @@
 // booleans and nulls: it crosses to a Web Worker by structured clone and
 // to disk by JSON, so nothing in it is a class instance or a function.
 
+import type { ZoomCurveInput } from "./zoom-curve.ts";
+
 /** A value with every `readonly` taken off, all the way down: the draft an edit writes into. */
 export type DeepMutable<T> = T extends object ? { -readonly [K in keyof T]: DeepMutable<T[K]> } : T;
 
@@ -16,7 +18,7 @@ export type DeepMutable<T> = T extends object ? { -readonly [K in keyof T]: Deep
  * zoom, or stops `{ 12: 3000, 16: 400 }`).
  */
 export type Options<T, CurveKeys extends keyof T = never> = {
-  readonly [K in keyof T]?: (K extends CurveKeys ? number | Readonly<Record<number, number>> : T[K]) | undefined;
+  readonly [K in keyof T]?: (K extends CurveKeys ? ZoomCurveInput : T[K]) | undefined;
 };
 
 /**

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import type { ClosedRange } from "../../math/closed-range.ts";
-import { zoomCurve, zoomCurveStops, zoomCurveValue } from "../../configuration/zoom-curve.ts";
-import type { ImmersiveMapZoomCurve, ZoomCurveInterpolation, ZoomCurveStop } from "../../configuration/zoom-curve.ts";
+import { zoomCurveInterpolation, zoomCurveOfStops, zoomCurveStops, zoomCurveValue } from "../../configuration/zoom-curve.ts";
+import type { ImmersiveMapZoomCurve, ZoomCurveStop } from "../../configuration/zoom-curve.ts";
 import type { DebugOverlayPoint, DebugOverlayRect } from "./debug-overlay-geometry.ts";
 import { clampTo, formatFixed, formatG, rectMaxX, rectMaxY, swiftRounded } from "./debug-overlay-geometry.ts";
 
@@ -26,8 +26,6 @@ export interface DebugOverlayZoomCurveAxes {
    * bound must then be above zero.
    */
   readonly isLogarithmic: boolean;
-  /** How the curve runs between its stops, as the setting it edits reads it, so the graph draws the curve the map follows. */
-  readonly interpolation: ZoomCurveInterpolation;
 }
 
 function fraction(value: number, range: ClosedRange): number {
@@ -49,17 +47,16 @@ export const DebugOverlayZoomCurveAxes = {
   /** The rounding of a stop's value on an axis of equal steps. A logarithmic axis keeps two significant digits instead: 1200 m, 0.45 per kilometre. */
   valueStep: 0.01,
 
-  /** Axes of the given ranges, linear and smooth unless the options say otherwise. */
+  /** Axes of the given ranges, of equal steps unless the options say otherwise. */
   of(
     zoomRange: ClosedRange,
     valueRange: ClosedRange,
-    options: { readonly isLogarithmic?: boolean; readonly interpolation?: ZoomCurveInterpolation } = {},
+    options: { readonly isLogarithmic?: boolean } = {},
   ): DebugOverlayZoomCurveAxes {
     return Object.freeze({
       zoomRange,
       valueRange,
       isLogarithmic: options.isLogarithmic ?? false,
-      interpolation: options.interpolation ?? "smooth",
     });
   },
 
@@ -105,11 +102,6 @@ export const DebugOverlayZoomCurveAxes = {
     }
     return clampTo(rounded, range.lowerBound, range.upperBound);
   },
-
-  /** The curve's value at a zoom, read as the axes read it. */
-  curveValue(axes: DebugOverlayZoomCurveAxes, curve: ImmersiveMapZoomCurve, zoom: number): number {
-    return zoomCurveValue(curve, zoom, axes.interpolation);
-  },
 } as const;
 
 /** A curve after an edit, and the index of the stop the edit placed or moved. */
@@ -122,12 +114,6 @@ export interface DebugOverlayZoomCurveEdit {
 export interface DebugOverlayZoomCurveDrag {
   readonly curve: ImmersiveMapZoomCurve;
   readonly draggedStop: number | undefined;
-}
-
-function curveOf(stops: readonly ZoomCurveStop[]): ImmersiveMapZoomCurve {
-  const record: Record<number, number> = {};
-  for (const stop of stops) record[stop.zoom] = stop.value;
-  return zoomCurve(record);
 }
 
 function indexOfZoom(curve: ImmersiveMapZoomCurve, zoom: number): number {
@@ -161,7 +147,7 @@ export const DebugOverlayZoomCurveEditing = {
   /** The curve with a stop at a zoom: the stop there takes the value, or a new one is added. The index is the stop's in the new curve. */
   settingStop(curve: ImmersiveMapZoomCurve, zoom: number, value: number): DebugOverlayZoomCurveEdit {
     const others = zoomCurveStops(curve).filter((stop) => stop.zoom !== zoom);
-    const edited = curveOf([...others, { zoom, value }]);
+    const edited = zoomCurveOfStops([...others, { zoom, value }], zoomCurveInterpolation(curve));
     return { curve: edited, index: Math.max(indexOfZoom(edited, zoom), 0) };
   },
 
@@ -179,7 +165,7 @@ export const DebugOverlayZoomCurveEditing = {
     const taken = stops.some((stop, other) => other !== index && stop.zoom === zoom);
     const newZoom = taken ? own.zoom : zoom;
     const moved = stops.map((stop, other) => (other === index ? { zoom: newZoom, value } : stop));
-    const edited = curveOf(moved);
+    const edited = zoomCurveOfStops(moved, zoomCurveInterpolation(curve));
     const newIndex = indexOfZoom(edited, newZoom);
     return { curve: edited, index: newIndex < 0 ? index : newIndex };
   },
@@ -190,7 +176,7 @@ export const DebugOverlayZoomCurveEditing = {
     if (stops.length <= 1 || index < 0 || index >= stops.length) {
       return undefined;
     }
-    return curveOf(stops.filter((_, other) => other !== index));
+    return zoomCurveOfStops(stops.filter((_, other) => other !== index), zoomCurveInterpolation(curve));
   },
 } as const;
 
@@ -258,14 +244,14 @@ export const DebugOverlayZoomCurveGraph = {
     const span = axes.zoomRange.upperBound - axes.zoomRange.lowerBound;
     for (let x = plot.x; x <= rectMaxX(plot); x += 1) {
       const zoom = axes.zoomRange.lowerBound + ((x - plot.x) / plot.width) * span;
-      points.push({ x, y: DebugOverlayZoomCurveAxes.y(axes, zoomCurveValue(curve, zoom, axes.interpolation), plot) });
+      points.push({ x, y: DebugOverlayZoomCurveAxes.y(axes, zoomCurveValue(curve, zoom), plot) });
     }
     return points;
   },
 
   /** The camera's zoom on the plot: the dashed line's x, and the curve's point on it. */
   cameraMarker(curve: ImmersiveMapZoomCurve, axes: DebugOverlayZoomCurveAxes, plot: DebugOverlayRect, cameraZoom: number): DebugOverlayPoint {
-    const value = zoomCurveValue(curve, cameraZoom, axes.interpolation);
+    const value = zoomCurveValue(curve, cameraZoom);
     return { x: DebugOverlayZoomCurveAxes.x(axes, cameraZoom, plot), y: DebugOverlayZoomCurveAxes.y(axes, value, plot) };
   },
 

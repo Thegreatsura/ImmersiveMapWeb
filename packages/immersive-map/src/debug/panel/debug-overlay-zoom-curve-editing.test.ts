@@ -62,6 +62,10 @@ describe("DebugOverlayZoomCurveEditing", () => {
   test("the last stop stays", () => {
     expect(Editing.removingStop(curve, 0)).toEqual(zoomCurve({ 13: 1 }));
     expect(Editing.removingStop(zoomCurve({ 13: 1 }), 0)).toBeUndefined();
+    const steps = zoomCurve({ 11: 0.5, 13: 1, interpolation: "step" });
+    for (const edited of [Editing.settingStop(steps, 12, 0.2).curve, Editing.movingStop(steps, 0, 12, 0.5).curve, Editing.removingStop(steps, 0)]) {
+      expect(edited?.interpolation, "an edit of the stops keeps how they run").toBe("step");
+    }
   });
 });
 

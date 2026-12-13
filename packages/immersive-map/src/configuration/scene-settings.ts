@@ -191,12 +191,12 @@ export function shadowStrength(shadows: Pick<ShadowSettings, "strength">, zoom: 
 
 /** The near window's coverage at a camera zoom, in metres: the curve runs geometrically, as a length on the ground does. */
 export function shadowNearCoverageMeters(shadows: ShadowSettings, zoom: number): number {
-  return zoomCurveValue(shadows.nearCoverageMeters, zoom, "geometric");
+  return zoomCurveValue(shadows.nearCoverageMeters, zoom);
 }
 
 /** The far window's coverage at a camera zoom, in metres. */
 export function shadowFarCoverageMeters(shadows: ShadowSettings, zoom: number): number {
-  return zoomCurveValue(shadows.farCoverageMeters, zoom, "geometric");
+  return zoomCurveValue(shadows.farCoverageMeters, zoom);
 }
 
 /**
@@ -343,7 +343,7 @@ export interface TreeSettings {
  * there however close the camera is.
  *
  * Every value but the colour follows the camera zoom, so the fog changes as
- * the camera zooms rather than at a step. The lengths and the density run
+ * the camera zooms rather than at a step. The files' lengths and density run
  * between their stops geometrically, the same ratio for every step of zoom,
  * the way the map's own scale changes, so two stops a few zooms apart follow
  * the map in between. A curve holds its first stop's value below it, so a

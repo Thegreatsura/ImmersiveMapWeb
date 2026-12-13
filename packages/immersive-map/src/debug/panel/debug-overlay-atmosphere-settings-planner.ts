@@ -32,7 +32,7 @@ export const DebugOverlayAtmosphereSettingsPlanner = {
 
   /** The thickness at the camera's zoom, which the graph marks with a line. */
   thicknessTitle(thickness: ImmersiveMapZoomCurve, cameraZoom: number): string {
-    return DebugOverlayAtmosphereSettingsPlanner.thicknessText(zoomCurveValue(thickness, cameraZoom, thicknessAxes.interpolation));
+    return DebugOverlayAtmosphereSettingsPlanner.thicknessText(zoomCurveValue(thickness, cameraZoom));
   },
 
   thicknessText(thickness: number): string {

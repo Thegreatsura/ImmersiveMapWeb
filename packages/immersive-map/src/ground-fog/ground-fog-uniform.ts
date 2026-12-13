@@ -99,7 +99,7 @@ export const GroundFogUniform = {
 
   /** One air's values at `zoom`, the lengths and the density read geometrically between their stops. */
   air(fog: GroundFogSettings, sky: FogSettings, zoom: number, onGroundRelief: boolean): GroundFogAir {
-    const length = (curve: ImmersiveMapZoomCurve): number => Math.max(zoomCurveValue(curve, zoom, "geometric"), 0);
+    const length = (curve: ImmersiveMapZoomCurve): number => Math.max(zoomCurveValue(curve, zoom), 0);
     // On the ground relief the fog keeps its own colour everywhere: the line
     // is the plane's, not the terrain's, and a hill crossing it would turn
     // from the fog's colour to the sky's along that line.

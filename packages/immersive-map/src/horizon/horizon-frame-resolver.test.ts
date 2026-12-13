@@ -17,7 +17,7 @@ import horizonSource from "./shaders/horizon.wgsl?raw";
 import { daySettings } from "../testing/day-settings.ts";
 
 const R = HorizonFrameResolver;
-const mapColor = themeBaseColors(daySettings.data.mapStyle.theme).map;
+const mapColor = themeBaseColors(daySettings.data.mapStyle.theme, 3).map;
 const defaults = daySettings;
 
 interface ResolveOptions {

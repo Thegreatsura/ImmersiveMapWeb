@@ -5,7 +5,7 @@ import type { Rgb, Vector3 } from "../../configuration/color.ts";
 import type { ImmersiveMapSettings } from "../../configuration/immersive-map-settings.ts";
 import type { GroundFogSettings, SceneSettings } from "../../configuration/scene-settings.ts";
 import type { TerrainSurroundingsSettings } from "../../configuration/tile-settings.ts";
-import { zoomCurveConstantValue, zoomCurveStops } from "../../configuration/zoom-curve.ts";
+import { zoomCurveConstantValue, zoomCurveInterpolation, zoomCurveStops } from "../../configuration/zoom-curve.ts";
 import type { ImmersiveMapZoomCurve } from "../../configuration/zoom-curve.ts";
 import type { ImmersiveMapLabelOpacity } from "../../style/theme.ts";
 
@@ -169,13 +169,15 @@ export const DebugOverlaySettingsExport = {
     ];
   },
 
-  /** A curve as the literal that writes it: one value, or its stops by zoom. */
+  /** A curve as the literal that writes it: one value, or its stops by zoom, with how it runs between them. */
   curve(curveValue: ImmersiveMapZoomCurve): string {
     const number = DebugOverlaySettingsExport.number;
     const constant = zoomCurveConstantValue(curveValue);
     if (constant !== null) return number(constant);
     const stops = zoomCurveStops(curveValue).map((stop) => `${number(stop.zoom)}: ${number(stop.value)}`);
-    return `{ ${stops.join(", ")} }`;
+    const interpolation = zoomCurveInterpolation(curveValue);
+    if (interpolation !== "smooth") stops.push(`interpolation: ${JSON.stringify(interpolation)}`);
+    return options(stops);
   },
 
   /** A value with as many decimals as it has, up to four: a hand-tuned 0.3 reads 0.3, not 0.30000000000000004. */

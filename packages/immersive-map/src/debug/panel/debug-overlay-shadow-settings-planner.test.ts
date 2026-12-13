@@ -55,13 +55,12 @@ describe("the shadow group's map size ladder", () => {
 });
 
 describe("the shadow group's graphs", () => {
-  /** The coverage graphs span the resolver's whole clamp, in decades and geometric between the stops, and every shipping stop is on them. */
+  /** The coverage graphs span the resolver's whole clamp, in decades, and every shipping stop is on them. */
   test("the coverage graphs span the resolver's clamp and the day's values", () => {
     const axes = Planner.coverageAxes;
     const [lower, upper] = ShadowFrameStateResolver.coverageMetersRange;
     expect(axes.valueRange).toEqual({ lowerBound: lower, upperBound: upper });
     expect(axes.isLogarithmic).toBe(true);
-    expect(axes.interpolation).toBe("geometric");
     for (const stop of [...zoomCurveStops(daySettings.data.scene.shadows.nearCoverageMeters), ...zoomCurveStops(daySettings.data.scene.shadows.farCoverageMeters)]) {
       expect(contains(axes.valueRange, stop.value)).toBe(true);
       expect(contains(axes.zoomRange, stop.zoom)).toBe(true);

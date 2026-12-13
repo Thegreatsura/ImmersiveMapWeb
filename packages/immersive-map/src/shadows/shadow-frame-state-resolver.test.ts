@@ -26,7 +26,7 @@ const defaultScene = daySettings.scene;
 const length3 = (v: Vec3) => Math.hypot(v[0], v[1], v[2]);
 const metersOf = (cameraDistances: number, eye: Vec3) => (cameraDistances * length3(eye)) / unitsPerMeter;
 const coverage = (cameraDistances: number, eye: Vec3): ImmersiveMapZoomCurve => zoomCurve(metersOf(cameraDistances, eye));
-const radiusOf = (curve: ImmersiveMapZoomCurve) => zoomCurveValue(curve, zoom, "geometric") * unitsPerMeter;
+const radiusOf = (curve: ImmersiveMapZoomCurve) => zoomCurveValue(curve, zoom) * unitsPerMeter;
 
 function withShadows(change: Partial<{ -readonly [K in keyof ShadowSettings]: ShadowSettings[K] }>, scene: SceneSettings = defaultScene): SceneSettings {
   return { ...scene, shadows: { ...scene.shadows, ...change } };
@@ -436,8 +436,8 @@ describe("the far window", () => {
   test("the coverages follow the zoom", () => {
     const scene = withShadows({
       strength: zoomCurve(0.22),
-      nearCoverageMeters: zoomCurve({ 14: 6000, 18: 500 }),
-      farCoverageMeters: zoomCurve({ 14: 24_000, 18: 600 }),
+      nearCoverageMeters: zoomCurve({ 14: 6000, 18: 500, interpolation: "geometric" }),
+      farCoverageMeters: zoomCurve({ 14: 24_000, 18: 600, interpolation: "geometric" }),
     });
     const overview = must(resolve({ scene, zoom: 14 }));
     const street = must(resolve({ scene, zoom: 18 }));

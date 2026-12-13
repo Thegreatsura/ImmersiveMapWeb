@@ -26,7 +26,7 @@ export const DebugOverlayGlobeLightSettingsPlanner = {
   subsolarLongitudeRange: closedRange(-180, 180),
 
   strengthTitle(strength: ImmersiveMapZoomCurve, cameraZoom: number): string {
-    return DebugOverlayGlobeLightSettingsPlanner.strengthText(zoomCurveValue(strength, cameraZoom, strengthAxes.interpolation));
+    return DebugOverlayGlobeLightSettingsPlanner.strengthText(zoomCurveValue(strength, cameraZoom));
   },
 
   strengthText(strength: number): string {

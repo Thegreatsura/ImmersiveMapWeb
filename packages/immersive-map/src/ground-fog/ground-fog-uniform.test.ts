@@ -53,9 +53,9 @@ describe("GroundFogUniform", () => {
 
   test("the values follow the zoom", () => {
     const settings = base.groundFog({
-      densityPerKilometer: { 12: 0.1, 16: 1.6 },
-      heightMeters: { 12: 2000, 16: 125 },
-      startDistanceMeters: { 12: 3200, 16: 200 },
+      densityPerKilometer: { 12: 0.1, 16: 1.6, interpolation: "geometric" },
+      heightMeters: { 12: 2000, 16: 125, interpolation: "geometric" },
+      startDistanceMeters: { 12: 3200, 16: 200, interpolation: "geometric" },
       maximumOpacity: { 12: 0.5, 16: 1 },
     });
     const low = uniform(settings, "flat", 10);

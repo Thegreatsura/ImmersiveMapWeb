@@ -101,8 +101,8 @@ export const GroundReliefHillshade = {
     }
     // The fade in metres at this zoom, geometric between the stops as a
     // length on the ground runs, then in the world.
-    const startMetres = Math.max(0, zoomCurveValue(startCurve, input.zoom, "geometric"));
-    const endMetres = Math.max(startMetres, zoomCurveValue(endCurve, input.zoom, "geometric"));
+    const startMetres = Math.max(0, zoomCurveValue(startCurve, input.zoom));
+    const endMetres = Math.max(startMetres, zoomCurveValue(endCurve, input.zoom));
     const startWorld = startMetres * unitsPerMetre;
     const spanWorld = Math.max((endMetres - startMetres) * unitsPerMetre, Math.max(startWorld, unitsPerMetre) * 1e-3);
     const [ex, ey, ez] = input.cameraEye;
