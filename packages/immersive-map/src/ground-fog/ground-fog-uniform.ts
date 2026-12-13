@@ -10,6 +10,7 @@ import { type ImmersiveMapZoomCurve, zoomCurveValue } from "../configuration/zoo
 import { ImmersiveMapProjection } from "../geo/immersive-map-projection.ts";
 import type { Vec3, Vec4 } from "../math/vec.ts";
 import type { SceneFrameState } from "../render/scene-frame-state.ts";
+import { smooth } from "../math/scalar.ts";
 
 /**
  * The fog on the ground of the flat map (`GroundFogSettings`) as the shaders
@@ -212,8 +213,7 @@ export const GroundFogUniform = {
     const span = Math.max(presentation.automaticTransitionSpan, 0);
     const planeZoom = presentation.automaticTransitionStartZoom + span;
     const width = Math.max(span * GroundFogUniform.morphFadeSpanShare, 1e-6);
-    const t = Math.min(Math.max((zoom - planeZoom) / width, 0), 1);
-    return t * t * (3 - 2 * t);
+    return smooth((zoom - planeZoom) / width);
   },
 
   /** CPU mirror of the shader's `groundFogColor`: the fog's colour in a direction `elevation` radians above the horizon line. */

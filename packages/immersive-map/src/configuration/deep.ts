@@ -101,8 +101,3 @@ export function mergeOptions<T extends object>(
   }
   return out as unknown as T;
 }
-
-/** A clamp of `value` to `lower...upper`, as Swift's `min(max(value, lower), upper)`. */
-export function clamp(value: number, lower: number, upper: number): number {
-  return Math.min(Math.max(value, lower), upper);
-}

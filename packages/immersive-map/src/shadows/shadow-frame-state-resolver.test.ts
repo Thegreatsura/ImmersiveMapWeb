@@ -15,6 +15,7 @@ import { ShadowFrameState } from "./shadow-frame-state.ts";
 import { ShadowFrameStateResolver } from "./shadow-frame-state-resolver.ts";
 import { ShadowCascadeUniform } from "./shadow-uniform.ts";
 import { daySettings } from "../testing/day-settings.ts";
+import { smoothstep } from "../math/scalar.ts";
 
 const R = ShadowFrameStateResolver;
 const equatorCenter: Vec2 = [0.5, 0.5];
@@ -98,11 +99,6 @@ function splitMix64(seed: bigint): () => number {
     return Number(z >> 11n) / 2 ** 53;
   };
 }
-
-const smoothstep = (a: number, b: number, x: number) => {
-  const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
-  return t * t * (3 - 2 * t);
-};
 
 describe("gates", () => {
   test("disabled shadows return nothing", () => {

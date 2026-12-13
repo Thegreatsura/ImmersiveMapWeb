@@ -12,6 +12,7 @@ import { GroundReliefStore } from "../store/ground-relief-store.ts";
 import { GroundReliefFrame } from "./ground-relief-frame.ts";
 import { GroundReliefHillshade, type GroundReliefHillshadeAmounts, type GroundReliefHillshadeFade } from "./ground-relief-hillshade.ts";
 import { GroundReliefUniform } from "./ground-relief-uniform.ts";
+import { smooth } from "../../../math/scalar.ts";
 
 /**
  * The ground relief's state across frames, which the frame sets once a
@@ -184,8 +185,7 @@ export class GroundReliefFrameState {
     } else {
       this.standing = target;
     }
-    const share = this.standing;
-    const eased = share * share * (3 - 2 * share);
+    const eased = smooth(this.standing);
     this.risenShare = eased;
     this.strength = this.configuredExaggeration * eased;
     this.resolveHillshade();

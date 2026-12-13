@@ -12,6 +12,7 @@ import { mat4Invert } from "../math/mat4-invert.ts";
 import type { Mat4 } from "../math/matrix.ts";
 import type { Vec3 } from "../math/vec.ts";
 import { type HorizonEdge, HorizonEdgeMath } from "./horizon-edge-math.ts";
+import { smooth } from "../math/scalar.ts";
 
 /**
  * What the horizon layer paints this frame, resolved once on the CPU from
@@ -247,8 +248,7 @@ export const HorizonFrameResolver = {
    */
   groundProfile(belowRadians: number, haze: HorizonHaze): number {
     const amount = Math.min(Math.max(Math.exp(-belowRadians / haze.groundBandRadians) * haze.groundGain, 0), 1);
-    const t = Math.min(Math.max((belowRadians - haze.cutoffStartRadians) / Math.max(haze.cutoffEndRadians - haze.cutoffStartRadians, 1e-6), 0), 1);
-    return amount * (1 - t * t * (3 - 2 * t));
+    return amount * (1 - smooth((belowRadians - haze.cutoffStartRadians) / Math.max(haze.cutoffEndRadians - haze.cutoffStartRadians, 1e-6)));
   },
 } as const;
 

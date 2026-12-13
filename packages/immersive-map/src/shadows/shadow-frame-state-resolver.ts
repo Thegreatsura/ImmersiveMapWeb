@@ -10,6 +10,7 @@ import type { Vec2, Vec3 } from "../math/vec.ts";
 import type { ShadowCascadeSlot } from "./shadow-cascade-atlas.ts";
 import type { ShadowFrameState } from "./shadow-frame-state.ts";
 import { type ShadowCascadeUniform, ShadowCascadeUniform as CascadeUniform, type ShadowUniform } from "./shadow-uniform.ts";
+import { clamp } from "../math/scalar.ts";
 
 /**
  * Fits the directional light's camera and produces the frame's
@@ -122,8 +123,6 @@ export interface MaterializedShadowWindow {
   readonly lightProjectionView: Mat4;
   readonly uniform: ShadowCascadeUniform;
 }
-
-const clamp = (value: number, lower: number, upper: number): number => Math.min(Math.max(value, lower), upper);
 
 function cascadeOf(inputs: ShadowFitInputs, slot: ShadowCascadeSlot): ShadowCascadeInputs | undefined {
   return slot === "near" ? inputs.near : inputs.far;

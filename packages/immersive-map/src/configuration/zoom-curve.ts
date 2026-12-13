@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { Rgb, Rgba } from "./color.ts";
+import { smooth } from "../math/scalar.ts";
 
 /**
  * How a curve runs between two stops. `smooth` is a smoothstep of the zoom
@@ -133,17 +134,17 @@ function valueAt<Value>(
   const from = stops[to === undefined ? stops.length - 1 : upper - 1];
   if (from === undefined) return to?.value;
   if (to === undefined) return from.value;
-  const t = Math.min(Math.max((zoom - from.zoom) / (to.zoom - from.zoom), 0), 1);
-  const smooth = () => mix(from.value, to.value, t * t * (3 - 2 * t));
+  const t = (zoom - from.zoom) / (to.zoom - from.zoom);
+  const smoothly = () => mix(from.value, to.value, smooth(t));
   switch (zoomCurveInterpolation(curve)) {
     case "smooth":
-      return smooth();
+      return smoothly();
     case "linear":
       return mix(from.value, to.value, t);
     case "step":
       return from.value;
     case "geometric":
-      return ratio?.(from.value, to.value, t) ?? smooth();
+      return ratio?.(from.value, to.value, t) ?? smoothly();
   }
 }
 
