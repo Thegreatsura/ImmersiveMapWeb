@@ -130,9 +130,9 @@ describe("the .imstyle file", () => {
   it("refuses what is not a style file, and a later layout", () => {
     expect(() => decodeStyleFile(new TextEncoder().encode('{"scene":{}}'))).toThrow("not an .imstyle file");
     const later = daySettings.toStyleFile().slice();
-    expect([...later.subarray(4, 6)]).toEqual([0x08, 2]);
-    later[5] = 3;
-    expect(() => decodeStyleFile(later)).toThrow("of format 3");
+    expect([...later.subarray(4, 6)]).toEqual([0x08, 3]);
+    later[5] = 4;
+    expect(() => decodeStyleFile(later)).toThrow("of format 4");
     expect(() => decodeStyleFile(exampleFile.subarray(0, 40))).toThrow("damaged");
   });
 

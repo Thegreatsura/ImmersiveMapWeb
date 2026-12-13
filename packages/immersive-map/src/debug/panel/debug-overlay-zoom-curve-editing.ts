@@ -3,9 +3,11 @@
 
 import type { ClosedRange } from "../../math/closed-range.ts";
 import { zoomCurveInterpolation, zoomCurveOfStops, zoomCurveStops, zoomCurveValue } from "../../configuration/zoom-curve.ts";
-import type { ImmersiveMapZoomCurve, ZoomCurveStop } from "../../configuration/zoom-curve.ts";
+import type { Rgb } from "../../configuration/color.ts";
+import type { ImmersiveMapZoomCurve, RgbCurve, ZoomCurveStop, ZoomCurveStops } from "../../configuration/zoom-curve.ts";
 import type { DebugOverlayPoint, DebugOverlayRect } from "./debug-overlay-geometry.ts";
-import { clampTo, formatFixed, formatG, rectMaxX, rectMaxY, swiftRounded } from "./debug-overlay-geometry.ts";
+import { clamp } from "../../math/scalar.ts";
+import { formatFixed, formatG, rectMaxX, rectMaxY, swiftRounded } from "./debug-overlay-geometry.ts";
 
 /**
  * The axes of the panel's zoom curve graph (the Swift
@@ -31,14 +33,14 @@ export interface DebugOverlayZoomCurveAxes {
 function fraction(value: number, range: ClosedRange): number {
   const span = range.upperBound - range.lowerBound;
   if (!(span > 0)) return 0;
-  return clampTo((value - range.lowerBound) / span, 0, 1);
+  return clamp((value - range.lowerBound) / span, 0, 1);
 }
 
 function valueFraction(axes: DebugOverlayZoomCurveAxes, value: number): number {
   if (!axes.isLogarithmic) return fraction(value, axes.valueRange);
   const low = Math.log10(axes.valueRange.lowerBound);
   const high = Math.log10(axes.valueRange.upperBound);
-  return clampTo((Math.log10(Math.max(value, axes.valueRange.lowerBound)) - low) / (high - low), 0, 1);
+  return clamp((Math.log10(Math.max(value, axes.valueRange.lowerBound)) - low) / (high - low), 0, 1);
 }
 
 export const DebugOverlayZoomCurveAxes = {
@@ -76,13 +78,13 @@ export const DebugOverlayZoomCurveAxes = {
     const zoom = axes.zoomRange.lowerBound + share * (axes.zoomRange.upperBound - axes.zoomRange.lowerBound);
     const step = DebugOverlayZoomCurveAxes.zoomStep;
     const snapped = swiftRounded(zoom / step) * step;
-    return clampTo(snapped, axes.zoomRange.lowerBound, axes.zoomRange.upperBound);
+    return clamp(snapped, axes.zoomRange.lowerBound, axes.zoomRange.upperBound);
   },
 
   /** The value at a point up a rectangle, rounded, inside the range. */
   value(axes: DebugOverlayZoomCurveAxes, y: number, rect: DebugOverlayRect): number {
     const share = rect.height > 0 ? (rectMaxY(rect) - y) / rect.height : 0;
-    const clamped = clampTo(share, 0, 1);
+    const clamped = clamp(share, 0, 1);
     const range = axes.valueRange;
     let value: number;
     if (axes.isLogarithmic) {
@@ -100,7 +102,7 @@ export const DebugOverlayZoomCurveAxes = {
       const step = DebugOverlayZoomCurveAxes.valueStep;
       rounded = swiftRounded(value / step) * step;
     }
-    return clampTo(rounded, range.lowerBound, range.upperBound);
+    return clamp(rounded, range.lowerBound, range.upperBound);
   },
 } as const;
 
@@ -118,6 +120,20 @@ export interface DebugOverlayZoomCurveDrag {
 
 function indexOfZoom(curve: ImmersiveMapZoomCurve, zoom: number): number {
   return zoomCurveStops(curve).findIndex((stop) => stop.zoom === zoom);
+}
+
+/**
+ * A curve after a slider or a colour input that shows its value at the
+ * camera's zoom is dragged: the stop nearest to the zoom takes the value and
+ * the others stay. A colour the same at every zoom stays one.
+ */
+export function curveWithValueAt(curve: ImmersiveMapZoomCurve, zoom: number, value: number): ImmersiveMapZoomCurve;
+export function curveWithValueAt(curve: RgbCurve, zoom: number, value: Rgb): RgbCurve;
+export function curveWithValueAt(curve: ImmersiveMapZoomCurve | RgbCurve, zoom: number, value: number | Rgb): ImmersiveMapZoomCurve | RgbCurve {
+  if (Array.isArray(curve)) return value as Rgb;
+  const stops = zoomCurveStops(curve as ZoomCurveStops<number | Rgb>);
+  const nearest = stops.reduce((best, stop) => (Math.abs(stop.zoom - zoom) < Math.abs(best.zoom - zoom) ? stop : best));
+  return Object.freeze({ ...curve, [nearest.zoom]: value }) as ImmersiveMapZoomCurve | RgbCurve;
 }
 
 /** The edits a pointer makes to a curve on the graph (the Swift `DebugOverlayZoomCurveEditing`). */

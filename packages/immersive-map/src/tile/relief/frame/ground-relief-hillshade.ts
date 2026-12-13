@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import type { Rgba } from "../../../configuration/color.ts";
-import { type ImmersiveMapZoomCurve, zoomCurveValue } from "../../../configuration/zoom-curve.ts";
+import { colorCurveValue, type ImmersiveMapZoomCurve, zoomCurveValue } from "../../../configuration/zoom-curve.ts";
+import { clamp } from "../../../math/scalar.ts";
 import type { Vec3, Vec4 } from "../../../math/vec.ts";
 import type { ImmersiveMapHillshade } from "../../../style/theme.ts";
 
@@ -39,7 +40,7 @@ export interface GroundReliefHillshade {
   readonly fade: Vec4;
 }
 
-const clampUnit = (value: number) => Math.min(Math.max(value, 0), 1);
+const clampUnit = (value: number) => clamp(value, 0, 1);
 
 export const GroundReliefHillshade = {
   none: Object.freeze<GroundReliefHillshade>({
@@ -58,16 +59,16 @@ export const GroundReliefHillshade = {
     return { intensity: clampUnit(intensity), shadow: clampUnit(shadow), highlight: clampUnit(highlight) };
   },
 
-  /** The amounts a style shades by. */
-  amountsOfStyle(style: ImmersiveMapHillshade): GroundReliefHillshadeAmounts {
-    return GroundReliefHillshade.amounts(style.intensity, style.shadowColor[3], style.highlightColor[3]);
+  /** The amounts a style shades by at a camera zoom. */
+  amountsOfStyle(style: ImmersiveMapHillshade, zoom: number): GroundReliefHillshadeAmounts {
+    return GroundReliefHillshade.amounts(zoomCurveValue(style.intensity, zoom), colorCurveValue(style.shadowColor, zoom)[3], colorCurveValue(style.highlightColor, zoom)[3]);
   },
 
   /**
    * The shading of a style under a light (`SceneLightSettings.direction`,
    * toward the light) with the relief risen by `risenShare`, 0 to 1, seen
    * from `cameraEye`, the world's origin being the point it looks at, at
-   * the camera `zoom` the fade's curves are read at and `unitsPerMetre`
+   * the camera `zoom` the style's curves are read at and `unitsPerMetre`
    * world units a metre. `fade` replaces the style's fade and `amounts` its
    * amounts. A light at or under the horizon shades nothing.
    */
@@ -84,7 +85,9 @@ export const GroundReliefHillshade = {
     const [lx, ly, lz] = input.lightDirection;
     const lengthSquared = lx * lx + ly * ly + lz * lz;
     if (!(lengthSquared > 1e-12)) return GroundReliefHillshade.none;
-    let { intensity, shadowColor, highlightColor } = input.style;
+    let intensity = zoomCurveValue(input.style.intensity, input.zoom);
+    let shadowColor = colorCurveValue(input.style.shadowColor, input.zoom);
+    let highlightColor = colorCurveValue(input.style.highlightColor, input.zoom);
     if (input.amounts !== undefined) {
       intensity = input.amounts.intensity;
       shadowColor = [shadowColor[0], shadowColor[1], shadowColor[2], input.amounts.shadow];

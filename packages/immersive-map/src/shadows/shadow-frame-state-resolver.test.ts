@@ -238,15 +238,15 @@ describe("the window's fit", () => {
   });
 
   test("the softness reaches the shader and is clamped", () => {
-    expect(must(resolve({ scene: withShadows({ softness: 1 }) })).shadowUniform.near.tentSpread).toBe(1);
-    expect(must(resolve({ scene: withShadows({ softness: 1.8 }) })).shadowUniform.near.tentSpread).toBeCloseTo(1.8, 6);
-    expect(must(resolve({ scene: withShadows({ softness: 100 }) })).shadowUniform.near.tentSpread).toBe(R.softnessRange[1]);
-    expect(must(resolve({ scene: withShadows({ softness: -1 }) })).shadowUniform.near.tentSpread).toBe(R.softnessRange[0]);
+    expect(must(resolve({ scene: withShadows({ softness: zoomCurve(1) }) })).shadowUniform.near.tentSpread).toBe(1);
+    expect(must(resolve({ scene: withShadows({ softness: zoomCurve(1.8) }) })).shadowUniform.near.tentSpread).toBeCloseTo(1.8, 6);
+    expect(must(resolve({ scene: withShadows({ softness: zoomCurve(100) }) })).shadowUniform.near.tentSpread).toBe(R.softnessRange[1]);
+    expect(must(resolve({ scene: withShadows({ softness: zoomCurve(-1) }) })).shadowUniform.near.tentSpread).toBe(R.softnessRange[0]);
   });
 
   test("the softness changes nothing but the kernel", () => {
-    const plain = must(resolve({ scene: withShadows({ softness: 1 }) }));
-    const softest = must(resolve({ scene: withShadows({ softness: R.softnessRange[1] }) }));
+    const plain = must(resolve({ scene: withShadows({ softness: zoomCurve(1) }) }));
+    const softest = must(resolve({ scene: withShadows({ softness: zoomCurve(R.softnessRange[1]) }) }));
     expect(plain.shadowUniform.near.texelSizeUV).toEqual(softest.shadowUniform.near.texelSizeUV);
     expect(plain.shadowUniform.near.depthBias).toBe(softest.shadowUniform.near.depthBias);
     expect(plain.shadowUniform.near.uvMinimum).toEqual(softest.shadowUniform.near.uvMinimum);
@@ -462,5 +462,14 @@ describe("the far window", () => {
     const d = defaultScene.light.direction;
     const n = length3(d);
     expect(Math.hypot(light[0] - d[0] / n, light[1] - d[1] / n, light[2] - d[2] / n)).toBeCloseTo(0, 6);
+  });
+
+  test("the tint and the softness follow the zoom", () => {
+    const scene = withShadows({ softness: zoomCurve({ [zoom]: 2, [zoom + 2]: 1 }), tint: { [zoom]: [1, 0, 0], [zoom + 2]: [1, 1, 1] } });
+    const uniform = must(resolve({ scene })).shadowUniform;
+    expect(uniform.near.tentSpread).toBe(2);
+    const later = withShadows({ softness: zoomCurve({ [zoom - 2]: 2, [zoom]: 1 }), tint: { [zoom - 2]: [1, 0, 0], [zoom]: [1, 1, 1] } });
+    expect(must(resolve({ scene: later })).shadowUniform.near.tentSpread).toBe(1);
+    expect(must(resolve({ scene: later })).shadowUniform.tint).not.toEqual(uniform.tint);
   });
 });

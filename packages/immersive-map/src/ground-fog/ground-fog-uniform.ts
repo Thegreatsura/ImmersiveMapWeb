@@ -6,7 +6,7 @@ import type { Rgb } from "../configuration/color.ts";
 import type { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
 import type { PresentationSettings } from "../configuration/presentation-settings.ts";
 import type { FogSettings, GroundFogSettings } from "../configuration/scene-settings.ts";
-import { type ImmersiveMapZoomCurve, zoomCurveValue } from "../configuration/zoom-curve.ts";
+import { colorCurveValue, type ImmersiveMapZoomCurve, zoomCurveValue } from "../configuration/zoom-curve.ts";
 import { ImmersiveMapProjection } from "../geo/immersive-map-projection.ts";
 import type { Vec3, Vec4 } from "../math/vec.ts";
 import type { SceneFrameState } from "../render/scene-frame-state.ts";
@@ -105,7 +105,7 @@ export const GroundFogUniform = {
     // is the plane's, not the terrain's, and a hill crossing it would turn
     // from the fog's colour to the sky's along that line.
     const takesSky = fog.takesSkyColor && sky.isEnabled && !onGroundRelief;
-    const color: Rgb = fog.color ?? sky.horizonColor;
+    const color = colorCurveValue(fog.color ?? sky.horizonColor, zoom);
     return {
       isOn: fog.isEnabled ? 1 : 0,
       // The settings state the density per kilometer, the shader per meter.
@@ -169,11 +169,12 @@ export const GroundFogUniform = {
       return GroundFogUniform.disabled;
     }
     const eye = input.cameraEye;
+    const skyColor = colorCurveValue(sky.skyColor, zoom);
     return {
       colorAndDensity: [air.color[0], air.color[1], air.color[2], air.densityPerMeter],
       eyeAndMetersPerUnit: [eye[0], eye[1], eye[2], 1 / unitsPerMeter],
       parameters: [Math.max(air.heightMeters, 1e-3), air.startDistanceMeters, maximumOpacity, strength],
-      skyColorAndGradient: [sky.skyColor[0], sky.skyColor[1], sky.skyColor[2], air.skyGradient],
+      skyColorAndGradient: [skyColor[0], skyColor[1], skyColor[2], air.skyGradient],
       startSoftness: [air.startSoftnessMeters, air.datumShare * (input.datumMetres ?? 0), air.baseAltitudeMeters, 0],
     };
   },

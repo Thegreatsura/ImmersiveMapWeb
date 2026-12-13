@@ -55,7 +55,7 @@ describe("the frame's palette", () => {
   });
 
   test("a value the palette does not read leaves the palette as it is", () => {
-    const shaded = protomapsBasemapMapStyle(applyTheme(nightTheme, (draft) => void (draft.hillshade.intensity = 0.123)));
+    const shaded = protomapsBasemapMapStyle(applyTheme(nightTheme, (draft) => void (draft.hillshade.intensity = { 0: 0.123 })));
     expect(resolved(shaded, 3)).toEqual(resolved(nightMapStyle, 3));
   });
 

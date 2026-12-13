@@ -12,9 +12,10 @@ import { ShadowFrameStateResolver } from "../../shadows/shadow-frame-state-resol
 import type { ImmersiveMapHillshade } from "../../style/theme.ts";
 import { GroundReliefHillshade } from "../../tile/relief/frame/ground-relief-hillshade.ts";
 import type { GroundReliefHillshadeAmounts, GroundReliefHillshadeFade } from "../../tile/relief/frame/ground-relief-hillshade.ts";
-import { DebugOverlayValueText, clampTo, formatFixed, swiftRounded } from "./debug-overlay-geometry.ts";
+import { clamp } from "../../math/scalar.ts";
+import { DebugOverlayValueText, formatFixed, swiftRounded } from "./debug-overlay-geometry.ts";
 import { DebugOverlaySunAngles } from "./debug-overlay-sun-angles.ts";
-import { DebugOverlayZoomCurveAxes } from "./debug-overlay-zoom-curve-editing.ts";
+import { curveWithValueAt, DebugOverlayZoomCurveAxes } from "./debug-overlay-zoom-curve-editing.ts";
 
 /** The shadow curves the panel edits on graphs, each a field of `ShadowSettings`. */
 export type DebugOverlayShadowCurveField = "strength" | "nearCoverageMeters" | "farCoverageMeters";
@@ -130,7 +131,7 @@ export const DebugOverlayShadowSettingsPlanner = {
   coverageMeters(coverage: ImmersiveMapZoomCurve, cameraZoom: number): number {
     const [lower, upper] = ShadowFrameStateResolver.coverageMetersRange;
     const meters = zoomCurveValue(coverage, cameraZoom);
-    return Number.isFinite(meters) ? clampTo(meters, lower, upper) : lower;
+    return Number.isFinite(meters) ? clamp(meters, lower, upper) : lower;
   },
 
   /** A length as the graphs print it (`DebugOverlayValueText.meters`), the coverage graphs' and the fade graphs' value text. */
@@ -197,8 +198,8 @@ export const DebugOverlayShadowSettingsPlanner = {
   },
 
   /** The softness slider, its value as dragged. */
-  withSoftness(shadows: ShadowSettings, softness: number): ShadowSettings {
-    return { ...shadows, softness };
+  withSoftness(shadows: ShadowSettings, softness: number, zoom: number): ShadowSettings {
+    return { ...shadows, softness: curveWithValueAt(shadows.softness, zoom, softness) };
   },
 
   /** The sun dragged on the dial, the side view or a slider: the light's new direction (`SceneLightSettings.direction`). */

@@ -570,10 +570,10 @@ export interface TreePointStyle {
  */
 export interface ImmersiveMapTreePalette {
   /** The crown's top, in the light. */
-  readonly crownColor: Rgb;
+  readonly crownColor: RgbCurve;
   /** The crown's underside, in its own shade. */
-  readonly crownShadeColor: Rgb;
-  readonly trunkColor: Rgb;
+  readonly crownShadeColor: RgbCurve;
+  readonly trunkColor: RgbCurve;
 }
 
 /**
@@ -743,15 +743,15 @@ export interface ImmersiveMapHillshade {
    * faces the light square on, or turns away from it entirely, all the way
    * to its colour. 0.76 in the day's file.
    */
-  readonly intensity: number;
+  readonly intensity: ImmersiveMapZoomCurve;
   /** The colour a slope turned away from the light is drawn toward, RGBA in 0...1. The alpha caps how far, 0.34 in the day's file. */
-  readonly shadowColor: Rgba;
+  readonly shadowColor: RgbaCurve;
   /**
    * The colour a slope turned toward the light is drawn toward, RGBA in
    * 0...1. The alpha caps how far, 0.18 in the day's file: the light side of a
    * mountain keeps the map's colour, the shade side carries the form.
    */
-  readonly highlightColor: Rgba;
+  readonly highlightColor: RgbaCurve;
   /**
    * Where the shading starts to fade, in metres from the eye, by the camera
    * zoom (read at the zoom the relief stands by): 60 km at zoom 10, 4 km at
@@ -795,7 +795,7 @@ export interface ImmersiveMapTerrainOcclusion {
    * 1: 0 draws nothing, 1 draws it black. 0.6 in the day's file: a deep valley reads
    * clearly darker, the colours of the map still show.
    */
-  readonly strength: number;
+  readonly strength: ImmersiveMapZoomCurve;
   /**
    * How far out the terrain is looked at for what hides the sky, in metres
    * on the ground. 3000 in the day's file: a valley between ridges a few kilometres

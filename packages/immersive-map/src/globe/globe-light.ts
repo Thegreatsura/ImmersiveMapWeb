@@ -3,7 +3,7 @@
 
 import type { ViewMode } from "../camera/view-mode.ts";
 import type { GlobeLightSettings } from "../configuration/scene-settings.ts";
-import { zoomCurveValue } from "../configuration/zoom-curve.ts";
+import { colorCurveValue, zoomCurveValue } from "../configuration/zoom-curve.ts";
 import type { Vec3 } from "../math/vec.ts";
 import { clamp, smooth } from "../math/scalar.ts";
 
@@ -49,10 +49,10 @@ export const GlobeLight = {
     const strength = Math.min(Math.max(zoomCurveValue(settings.strength, zoom), 0), 1) * morphFade;
     const length = Math.hypot(lightDirection[0], lightDirection[1], lightDirection[2]);
     if (!settings.isEnabled || !(strength > 0) || !(length * length > 1e-12)) return GlobeLight.disabled;
-    const [r, g, b] = settings.nightColor;
+    const [r, g, b] = colorCurveValue(settings.nightColor, zoom);
     return {
       lightAndStrength: [lightDirection[0] / length, lightDirection[1] / length, lightDirection[2] / length, strength],
-      nightColorAndSoftness: [clamp(r, 0, 1), clamp(g, 0, 1), clamp(b, 0, 1), Math.min(Math.max(settings.terminatorSoftness, 0.001), 1)],
+      nightColorAndSoftness: [clamp(r, 0, 1), clamp(g, 0, 1), clamp(b, 0, 1), clamp(zoomCurveValue(settings.terminatorSoftness, zoom), 0.001, 1)],
     };
   },
 } as const;

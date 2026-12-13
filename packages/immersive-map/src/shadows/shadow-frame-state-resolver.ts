@@ -3,6 +3,7 @@
 
 import type { ViewMode } from "../camera/view-mode.ts";
 import { type SceneSettings, shadowFarCoverageMeters, shadowNearCoverageMeters, shadowStrength } from "../configuration/scene-settings.ts";
+import { colorCurveValue, zoomCurveValue } from "../configuration/zoom-curve.ts";
 import { ImmersiveMapProjection } from "../geo/immersive-map-projection.ts";
 import { mat4Invert } from "../math/mat4-invert.ts";
 import { type Mat4, Matrix, mat4Multiply } from "../math/matrix.ts";
@@ -236,7 +237,7 @@ export const ShadowFrameStateResolver = {
 
     const heights = input.groundHeights;
     const groundHeights: readonly [number, number] = heights === undefined ? [0, 0] : [Math.min(heights[0], 0), Math.max(heights[1], 0)];
-    const tint = shadows.tint;
+    const tint = colorCurveValue(shadows.tint, input.zoom);
     return {
       lightDirection,
       lightView,
@@ -247,7 +248,7 @@ export const ShadowFrameStateResolver = {
       far,
       groundHeights,
       normalOffsetTexels: clamp(shadows.normalOffsetTexels, R.normalOffsetTexelsRange[0], R.normalOffsetTexelsRange[1]),
-      softness: clamp(shadows.softness, R.softnessRange[0], R.softnessRange[1]),
+      softness: clamp(zoomCurveValue(shadows.softness, input.zoom), R.softnessRange[0], R.softnessRange[1]),
       panShift,
       strength,
       tint: [clamp(tint[0], 0, 1), clamp(tint[1], 0, 1), clamp(tint[2], 0, 1)],

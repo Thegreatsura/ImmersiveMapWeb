@@ -1533,7 +1533,7 @@ export class ImmersiveMapRenderer {
     const setup: FrameSetup = {
       ...this.frameSetup,
       availability: { ...this.frameSetup.availability, renderSurfaceMode: presentation.renderSurfaceMode },
-      clearColor: frameClearColor(transition, settings.presentation, settings.scene.space, this.baseColors.map),
+      clearColor: frameClearColor(transition, settings.presentation, settings.scene.space, cameraFrame.planningZoom, this.baseColors.map),
       // The road names hide behind the buildings from their zoom on, on the
       // flat map: the overlay tests them against the world's depth.
       keepsSceneDepth:

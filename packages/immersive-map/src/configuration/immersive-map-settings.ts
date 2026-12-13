@@ -23,7 +23,7 @@ import { clampedModelDepthBias, withModelArchiveOptions } from "./model-archive-
 import type { ModelArchiveSettings } from "./model-archive-settings.ts";
 import type { PinSettings } from "./pin-settings.ts";
 import type { PresentationSettings } from "./presentation-settings.ts";
-import { groundFogCurveFields, shadowCurveFields } from "./scene-settings.ts";
+import { atmosphereCurveFields, globeLightCurveFields, groundFogCurveFields, shadowCurveFields } from "./scene-settings.ts";
 import type {
   AtmosphereSettings,
   FogSettings,
@@ -107,7 +107,13 @@ export type GroundReliefOptions = Options<
 export type GroundFogOptions = Options<GroundFogSettings, GroundFogCurveField>;
 
 /** The options of the shadows' modifier (`ImmersiveMapSettings.shadows`). */
-export type ShadowOptions = Options<ShadowSettings, "strength" | "nearCoverageMeters" | "farCoverageMeters">;
+export type ShadowOptions = Options<ShadowSettings, keyof typeof shadowCurveFields>;
+
+/** The options of `atmosphereSettings(...)`. */
+export type AtmosphereOptions = Options<AtmosphereSettings, keyof typeof atmosphereCurveFields>;
+
+/** The options of `globeLight(...)`. */
+export type GlobeLightOptions = Options<GlobeLightSettings, keyof typeof globeLightCurveFields>;
 
 /** The options of `tileSettings`: whole tile groups, and the cache's fields one by one. */
 export type TileSettingsOptions = Options<TileSettings> & Options<CacheSettings>;
@@ -946,13 +952,13 @@ export class ImmersiveMapSettings {
    * as configured. Globe presentation only. It fades into the flat map's fog
    * band through the morph. On in the day's file.
    */
-  atmosphereSettings(atmosphere: Options<AtmosphereSettings, "thickness">): ImmersiveMapSettings {
-    return this.withScene({ atmosphere: mergeOptions(this.data.scene.atmosphere, atmosphere, { thickness: curveField }) });
+  atmosphereSettings(atmosphere: AtmosphereOptions): ImmersiveMapSettings {
+    return this.withScene({ atmosphere: mergeOptions(this.data.scene.atmosphere, atmosphere, atmosphereCurveFields) });
   }
 
   /** The sun on the globe (`GlobeLightSettings`), the values given, the rest as configured. Applies live. */
-  globeLightSettings(globeLight: Options<GlobeLightSettings, "strength">): ImmersiveMapSettings {
-    return this.withScene({ globeLight: mergeOptions(this.data.scene.globeLight, globeLight, { strength: curveField }) });
+  globeLightSettings(globeLight: GlobeLightOptions): ImmersiveMapSettings {
+    return this.withScene({ globeLight: mergeOptions(this.data.scene.globeLight, globeLight, globeLightCurveFields) });
   }
 
   /**
@@ -966,7 +972,7 @@ export class ImmersiveMapSettings {
    * settings.globeLight({ subsolarLongitudeDegrees: 30, strength: { 2: 0.8, 6: 0.2 } });
    * ```
    */
-  globeLight(options: Options<GlobeLightSettings, "strength">): ImmersiveMapSettings {
+  globeLight(options: GlobeLightOptions): ImmersiveMapSettings {
     return this.globeLightSettings(options);
   }
 
@@ -1009,8 +1015,8 @@ export class ImmersiveMapSettings {
    * far ground and its detail sink in it while the near ground and the tops
    * of tall buildings stay clear. An omitted value is left as configured.
    * The values are
-   * `GroundFogSettings`'s, where each is described. Every value but the
-   * colour is a value or a curve over the camera zoom, so the fog never
+   * `GroundFogSettings`'s, where each is described. Every value is one
+   * value or a curve over the camera zoom, so the fog never
    * changes at a step. Applies live.
    *
    * ```ts

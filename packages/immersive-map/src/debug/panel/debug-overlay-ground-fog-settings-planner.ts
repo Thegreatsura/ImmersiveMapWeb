@@ -5,10 +5,10 @@ import { closedRange } from "../../math/closed-range.ts";
 import type { Rgb } from "../../configuration/color.ts";
 import { deepFreeze } from "../../configuration/deep.ts";
 import type { GroundFogCurveField, GroundFogSettings } from "../../configuration/scene-settings.ts";
-import { zoomCurve, zoomCurveInterpolation, zoomCurveOfStops, zoomCurveStops, zoomCurveValue } from "../../configuration/zoom-curve.ts";
-import type { ImmersiveMapZoomCurve } from "../../configuration/zoom-curve.ts";
+import { colorCurveValue, zoomCurve, zoomCurveInterpolation, zoomCurveOfStops, zoomCurveStops, zoomCurveValue } from "../../configuration/zoom-curve.ts";
+import type { ImmersiveMapZoomCurve, RgbCurve } from "../../configuration/zoom-curve.ts";
 import { DebugOverlayValueText, formatFixed, formatG, swiftRounded } from "./debug-overlay-geometry.ts";
-import { DebugOverlayZoomCurveAxes } from "./debug-overlay-zoom-curve-editing.ts";
+import { curveWithValueAt, DebugOverlayZoomCurveAxes } from "./debug-overlay-zoom-curve-editing.ts";
 
 const zoomRange = closedRange(0, 22);
 const logarithmic = { isLogarithmic: true } as const;
@@ -276,8 +276,8 @@ export const DebugOverlayGroundFogSettingsPlanner = {
   },
 
   /** The colour the colour input shows: the air's own, or the horizon's while it takes it. */
-  displayedColor(fog: GroundFogSettings, horizonColor: Rgb): Rgb {
-    return fog.color ?? horizonColor;
+  displayedColor(fog: GroundFogSettings, horizonColor: RgbCurve, zoom: number): Rgb {
+    return colorCurveValue(fog.color ?? horizonColor, zoom);
   },
 
   withEnabled(fog: GroundFogSettings, isEnabled: boolean): GroundFogSettings {
@@ -302,8 +302,8 @@ export const DebugOverlayGroundFogSettingsPlanner = {
     return { ...fog, baseAltitudeMeters: swiftRounded(sliderValue / step) * step };
   },
 
-  withColor(fog: GroundFogSettings, color: Rgb): GroundFogSettings {
-    return { ...fog, color };
+  withColor(fog: GroundFogSettings, color: Rgb, zoom: number): GroundFogSettings {
+    return { ...fog, color: fog.color === null ? color : curveWithValueAt(fog.color, zoom, color) };
   },
 
   withCurve(fog: GroundFogSettings, field: GroundFogCurveField, curve: ImmersiveMapZoomCurve): GroundFogSettings {

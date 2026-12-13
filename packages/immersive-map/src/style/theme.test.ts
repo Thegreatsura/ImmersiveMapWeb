@@ -105,7 +105,7 @@ describe("the theme", () => {
 
   test("the values drawn at frame time leave the prepared tiles alike", () => {
     const shaded = applyTheme(daySettings.data.mapStyle.theme, (theme) => {
-      theme.hillshade.intensity = 0;
+      theme.hillshade.intensity = { 0: 0 };
       theme.terrainOcclusion.isEnabled = false;
     });
     expect(themesPrepareAlike(daySettings.data.mapStyle.theme, shaded)).toBe(true);

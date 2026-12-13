@@ -163,7 +163,7 @@ describe("planSettingsApplication", () => {
     const next = settings.mapStyle(
       protomapsBasemapMapStyle(
         applyTheme(daySettings.data.mapStyle.theme, (theme) => {
-          theme.hillshade.intensity = 0.5;
+          theme.hillshade.intensity = { 0: 0.5 };
           theme.labelOpacity.pois = { 14: 0.6, 16: 1 };
           theme.layers.trees.palette.trunkColor = [0, 0, 0];
         }),

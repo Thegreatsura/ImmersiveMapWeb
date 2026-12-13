@@ -47,11 +47,11 @@ describe("DebugOverlaySettingsExport", () => {
   test("the modifiers recreate the exported groups", () => {
     const tuned = daySettings
       .shadows({ strength: { 14: 0, 15.5: 0.4 }, softness: 2, mapResolution: 2048 })
-      .fogSettings({ skyColor: [0.1, 0.25, 0.5] })
+      .fogSettings({ skyColor: [0.1, 0.25, 0.5], horizonColor: { 4: [1, 0.5, 0], 9: [0.5, 0.5, 1], interpolation: "linear" } })
       .groundFog({ color: [0.8, 0.7, 0.6], heightMeters: { 7: 3000, 16: 200 } })
       .mountainGroundFog(null)
       .sceneLight({ direction: [0.5, -0.25, 0.75] })
-      .atmosphereSettings({ intensity: 1.25, thickness: { 2: 1.5, 6: 1 } })
+      .atmosphereSettings({ intensity: { 2: 1.25, 5: 0.5 }, thickness: { 2: 1.5, 6: 1 } })
       .globeLight({ subsolarLongitudeDegrees: 30, isEnabled: false })
       .terrainSurroundings({ plainBelowMetres: 120, smoothingHalfLife: 0.75 });
     const lines = Export.modifiers(tuned.scene, tuned.tiles.groundRelief.surroundings);

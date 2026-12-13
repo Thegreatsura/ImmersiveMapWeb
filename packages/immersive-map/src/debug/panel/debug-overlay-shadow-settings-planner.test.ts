@@ -5,7 +5,7 @@
 // the map size ladder, the graphs' axes and the titles.
 
 import { describe, expect, test } from "vitest";
-import { zoomCurve, zoomCurveStops } from "../../configuration/zoom-curve.ts";
+import { zoomCurve, zoomCurveStops, zoomCurveValue } from "../../configuration/zoom-curve.ts";
 import { ShadowFrameStateResolver } from "../../shadows/shadow-frame-state-resolver.ts";
 import { DebugOverlayShadowSettingsPlanner as Planner } from "./debug-overlay-shadow-settings-planner.ts";
 import { daySettings } from "../../testing/day-settings.ts";
@@ -110,7 +110,7 @@ describe("the shadow group's sliders", () => {
       lowerBound: ShadowFrameStateResolver.softnessRange[0],
       upperBound: ShadowFrameStateResolver.softnessRange[1],
     });
-    expect(contains(Planner.softnessRange, daySettings.data.scene.shadows.softness)).toBe(true);
+    expect(contains(Planner.softnessRange, zoomCurveValue(daySettings.data.scene.shadows.softness, 16))).toBe(true);
   });
 
   test("the titles carry the value", () => {
