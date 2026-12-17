@@ -165,6 +165,22 @@ describe("MapGestureController", () => {
     expect(map.interactionRuntime.isActive("mapPinch")).toBe(false);
   });
 
+  test("a pinch never tilts, though the fingers then move together", () => {
+    const map = makeMap();
+    map.pointer("pointerdown", 1, 150, 150);
+    map.pointer("pointerdown", 2, 250, 150);
+    map.pointer("pointermove", 1, 130, 150);
+    map.pointer("pointermove", 2, 270, 150);
+    expect(map.interactionRuntime.isActive("mapPinch")).toBe(true);
+    for (let step = 1; step <= 5; step++) {
+      map.pointer("pointermove", 1, 130, 150 + step * 10);
+      map.pointer("pointermove", 2, 270, 150 + step * 10);
+    }
+    map.cameraAnimationRuntime.advanceAnimationsIfNeeded(101);
+    expect(map.interactionRuntime.isActive("mapTilt")).toBe(false);
+    expect(map.cameraRuntime.currentCameraState()!.pitch).toBe(0);
+  });
+
   test("a two-finger twist rotates by the rotation sensitivity", () => {
     const map = makeMap();
     map.pointer("pointerdown", 1, 150, 150);
@@ -182,13 +198,21 @@ describe("MapGestureController", () => {
 
   test("a side-by-side vertical two-finger drag tilts, a stacked one never does", () => {
     const map = makeMap();
+    const before = map.cameraRuntime.currentCameraState()!;
     map.pointer("pointerdown", 1, 150, 100);
     map.pointer("pointerdown", 2, 250, 100);
     for (let step = 1; step <= 5; step++) {
       map.pointer("pointermove", 1, 150, 100 + step * 10);
       map.pointer("pointermove", 2, 250, 100 + step * 10);
     }
+    // The fingers spread and turn a little on the way: a tilt stays a tilt.
+    map.pointer("pointermove", 1, 140, 160);
+    map.pointer("pointermove", 2, 265, 170);
     expect(map.interactionRuntime.isActive("mapTilt")).toBe(true);
+    expect(map.interactionRuntime.isActive("mapPinch"), "a tilt never zooms").toBe(false);
+    expect(map.interactionRuntime.isActive("mapRotation"), "a tilt never turns").toBe(false);
+    expect(map.cameraRuntime.currentCameraState()!.zoom).toBe(before.zoom);
+    expect(map.cameraRuntime.currentCameraState()!.bearing).toBe(before.bearing);
     map.cameraAnimationRuntime.advanceAnimationsIfNeeded(101);
     expect(map.cameraRuntime.currentCameraState()!.pitch, "dragging down tilts further").toBeGreaterThan(0);
     map.pointer("pointerup", 1, 150, 150);
