@@ -119,10 +119,9 @@ export function modelArchiveSettings(options: Options<ModelArchiveSettings, "dep
   return withModelArchiveOptions(day.modelArchive, options);
 }
 
-/** The day's upright pull with the values given. */
+/** An upright pull over zooms 3 to 6 with a half-life of 0.2 s, with the values given. The day's file has none. */
 export function globeUprightPull(options: Options<GlobeUprightPull> = {}): GlobeUprightPull {
-  const pull = day.camera.globeUprightPull;
-  if (pull === null) throw new Error("the day's file has an upright pull");
+  const pull: GlobeUprightPull = { zoomRange: { lowerBound: 3, upperBound: 6 }, halfLife: 0.2 };
   return deepFreeze(mergeOptions(pull, options));
 }
 

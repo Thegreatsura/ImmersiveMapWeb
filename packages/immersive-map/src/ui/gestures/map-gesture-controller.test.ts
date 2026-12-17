@@ -458,6 +458,7 @@ describe("MapGestureController", () => {
 
   test("a drag in the zoom zone zooms instead of panning, for touch only", () => {
     const map = makeMap();
+    map.zones.applyControlZones({ isPitchZoneEnabled: true, isZoomZoneEnabled: true }, false);
     const before = map.cameraRuntime.currentCameraState()!;
     // The zoom zone is the bottom trailing 132 by 240.
     map.pointer("pointerdown", 1, 350, 250);
@@ -472,6 +473,7 @@ describe("MapGestureController", () => {
     expect(map.interactionRuntime.isActive("zoomControl")).toBe(false);
 
     const mouse = makeMap();
+    mouse.zones.applyControlZones({ isPitchZoneEnabled: true, isZoomZoneEnabled: true }, false);
     mouse.pointer("pointerdown", 2, 350, 250, { pointerType: "mouse" });
     mouse.pointer("pointermove", 2, 350, 200, { pointerType: "mouse" });
     expect(mouse.interactionRuntime.isActive("mapPan"), "a mouse pans the whole map").toBe(true);
@@ -479,6 +481,7 @@ describe("MapGestureController", () => {
 
   test("a drag in the pitch zone tilts, and a disabled zone pans", () => {
     const map = makeMap();
+    map.zones.applyControlZones({ isPitchZoneEnabled: true, isZoomZoneEnabled: true }, false);
     // The pitch zone is the bottom leading 88 by 188. Its value runs from
     // the full tilt at the top to level at the bottom, so dragging down
     // tilts further.

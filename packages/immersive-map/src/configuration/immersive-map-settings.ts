@@ -466,13 +466,14 @@ export class ImmersiveMapSettings {
    * dragging in the bottom leading corner tilts the camera, dragging in the
    * bottom trailing one zooms. A zone not given here is left as configured.
    * A zone captures the drags that would otherwise pan the map
-   * there and nothing on screen announces it, so turn one off where the
-   * corner holds the app's own controls. Touch input only. Wheel and
-   * trackpad zoom are independent of these zones.
+   * there and nothing on screen announces it, so both are off in the day's
+   * file: turn one on only where the corner holds none of the app's own
+   * controls. Touch input only. Wheel and trackpad zoom are independent of
+   * these zones.
    *
    * ```ts
-   * settings.cameraControlZones({ pitch: false });              // zoom only
-   * settings.cameraControlZones({ pitch: false, zoom: false }); // neither
+   * settings.cameraControlZones({ pitch: true, zoom: true }); // both
+   * settings.cameraControlZones({ zoom: true });              // zoom only
    * ```
    */
   cameraControlZones(options: { readonly pitch?: boolean | undefined; readonly zoom?: boolean | undefined }): ImmersiveMapSettings {
