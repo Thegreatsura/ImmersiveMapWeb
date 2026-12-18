@@ -22,15 +22,15 @@
  *
  * A tile draws from the models' zoom on (`ModelArchiveSettings.minimumZoom`),
  * coming up out of the ground whole (`ExtrusionRise`); a tile taking over
- * the ground of standing models, another level's, keeps their height. A
- * drawn tile names the map buildings its models stand in for
- * (`SceneModelFrameState.replacedBuildings`), and the buildings' subsystem
- * leaves those out of the same frame. A tile not yet loaded names nothing,
- * and the buildings under it wait for it, unless another level's tiles
- * draw there meanwhile (`SceneModelFrameState.pendingModelTiles`).
+ * the ground of standing models, another level's, or of standing buildings
+ * keeps their height. The ids of the models of a drawn tile go into the
+ * frame (`SceneModelFrameState.drawnModelIDs`), and the buildings' drawer
+ * leaves out the buildings that name them, in the same frame. The models of
+ * a tile not yet loaded are not there, and their buildings stand.
  *
  * Updates after the scene models' subsystem, which starts the frame's
- * model state over, and before the buildings'. Each drawn tile casts into
+ * model state over, and after the buildings', whose height the models
+ * coming in over them take. Each drawn tile casts into
  * the shadow map as a static caster, one key a tile and world copy in the
  * map's caster set: the shadow map renders again when the set changes. Not
  * in Swift, both for the GPU budget (a tile of the Kremlin is over a
@@ -55,10 +55,11 @@ import { ShadowCascadeAtlas, type ShadowCascadeSlot } from "../../shadows/shadow
 import { ShadowFrameState } from "../../shadows/shadow-frame-state.ts";
 import { type ShadowCasterKeyPlacement, ShadowMapReuseController } from "../../shadows/shadow-map-reuse-controller.ts";
 import { TileSourceStencilPriority } from "../../tile/drawers/depth-rank.ts";
+import type { VersionedTileStore } from "../../tile/loading/versioned/versioned-tile-store.ts";
 import { type VisibleTile, visibleTileKey } from "../../tile/placement/place-tile.ts";
-import type { StandingFrame } from "../../tile/subsystems/standing-frame.ts";
+import { squaresOverlap, type StandingFrame } from "../../tile/subsystems/standing-frame.ts";
 import { quartersAll } from "../../tile/tile-quarters.ts";
-import { type Tile, tileKey, tilesShareGround } from "../../tile/tile.ts";
+import { type Tile, tileKey } from "../../tile/tile.ts";
 import { ExtrusionRise } from "../../utils/extrusion-rise.ts";
 import type { FlatRenderState } from "../../presentation/resolved-presentation-state.ts";
 import type { ViewMode } from "../../camera/view-mode.ts";
@@ -67,7 +68,6 @@ import type { ModelTileMesh, ModelTileUploader } from "./model-tile-mesh.ts";
 import type { ModelTileDetail } from "./model-tile-detail.ts";
 import { modelTilePlacement, wantedModelTiles } from "./model-tile-placement.ts";
 import { type ModelTileDetailZooms, modelTileDetailAtZoom, modelTileZoomOfDetail, planModelTiles } from "./model-tile-planner.ts";
-import type { ModelTileStore } from "./model-tile-store.ts";
 import { runTriangleCount, type SampleGrid, sampleGrid, visibleModelRuns } from "./model-tile-culling.ts";
 import type { ModelTileTriangleCuller, TriangleCullJob } from "./model-tile-triangle-culler.ts";
 
@@ -82,6 +82,8 @@ export interface ModelTileFrameInput {
   readonly flatRenderState: FlatRenderState;
   readonly projectionView: Mat4;
   readonly timeSeconds: number;
+  /** The building tiles standing this frame, and since when (`BuildingExtrusionSubsystem.standing`). */
+  readonly standingBuildings: readonly StandingBuildings[];
   /** The light's windows before the shadow gate (`ShadowFrameRuntime.resolvedFrameState`): what the casters are culled by. */
   readonly shadowFrameState: ShadowFrameState | undefined;
 }
@@ -94,6 +96,12 @@ export interface ModelTileDrawSettings {
   readonly riseSeconds: number;
   /** `modelDepthBias` at a camera zoom. */
   depthBias(zoom: number): number;
+}
+
+/** The buildings of one square of the ground, and the time they began to rise at. */
+export interface StandingBuildings {
+  readonly placeIn: VisibleTile;
+  readonly since: number;
 }
 
 interface DrawItem {
@@ -133,12 +141,14 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
   private detail: ModelTileDetail | undefined;
   /** The tiles the last frame drew, which stay on screen while the tiles of another level load (`planModelTiles`). */
   private shownTiles: VisibleTile[] = [];
+  /** The models' ids of the meshes last drawn (`modelIDs`). */
+  private namedModels: { readonly meshes: ReadonlySet<ModelTileMesh>; readonly ids: ReadonlySet<string> } = { meshes: new Set(), ids: new Set() };
 
   constructor(
     private readonly pipelines: ModelPipelines,
     private readonly frame: StandingFrame,
     /** `undefined` for a map without a model archive: the subsystem then does nothing. */
-    private store: ModelTileStore<ModelTileMesh> | undefined,
+    private store: VersionedTileStore<ModelTileMesh> | undefined,
     private uploader: ModelTileUploader | undefined,
     private readonly settings: () => ModelTileDrawSettings,
     private readonly input: () => ModelTileFrameInput,
@@ -170,7 +180,6 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     // Below the models' zoom the map's base tiles are coarser than every
     // level and want none: nothing is loaded ahead.
     const baseMapZoom = isRaised ? input.tileZoomLevel : Number.POSITIVE_INFINITY;
-    this.sceneModelState.baseMapZoom = baseMapZoom;
     const wanted = zoom === undefined ? [] : wantedModelTiles(input.visibleTiles, zoom, baseMapZoom);
     const tiles: Tile[] = [];
     const seenTiles = new Set<string>();
@@ -180,7 +189,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
       seenTiles.add(key);
       tiles.push(w.tile);
     }
-    const { ready, pending } = store.meshes(tiles);
+    const { ready, pending } = store.contents(tiles);
     this.pendingCount = pending.length;
     const meshesByTile = new Map<string, ModelTileMesh>();
     for (const mesh of ready) meshesByTile.set(tileKey(mesh.tile), mesh);
@@ -193,7 +202,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
         return readyTiles.has(key) ? "ready" : pendingTiles.has(key) ? "pending" : "absent";
       },
       (tile) => {
-        const mesh = store.heldMesh(tile);
+        const mesh = store.heldContents(tile);
         if (mesh === undefined) return false;
         meshesByTile.set(tileKey(tile), mesh);
         return true;
@@ -201,16 +210,21 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
       this.shownTiles,
     );
     const state = this.sceneModelState;
-    // The buildings of these tiles wait for them: a model may stand in for
-    // some of them, and they are left out from their first frame.
-    state.pendingModelTiles = plan.waiting;
     // Below their zoom the tiles draw nothing and stand in for no building:
     // the buildings, if they draw there, stay whole.
     const drawn: VisibleTile[] = isRaised ? plan.drawn : [];
     this.shownTiles = drawn;
     const time = input.timeSeconds;
-    // A tile of one level of detail takes the height of the tiles of another it comes in over.
-    this.rise.advance(drawn, time, settings.riseSeconds, (a, b) => a.worldWrap === b.worldWrap && tilesShareGround(a.tile, b.tile));
+    // A tile of one level of detail takes the height of the tiles of another
+    // it comes in over. A model coming in over standing buildings replaces
+    // them at their height, at once.
+    this.rise.advance(drawn, time, settings.riseSeconds, squaresOverlap, (tile) => {
+      let since: number | undefined;
+      for (const buildings of input.standingBuildings) {
+        if (squaresOverlap(buildings.placeIn, tile) && (since === undefined || buildings.since < since)) since = buildings.since;
+      }
+      return since;
+    });
     state.isRising ||= this.rise.isAnimating;
     if (drawn.length === 0) return;
 
@@ -218,20 +232,15 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     this.projectionView = input.projectionView;
     const shadowState = input.shadowFrameState;
     if (shadowState !== undefined) this.shadowFrustum.update(ShadowFrameState.casterCullingProjectionView(shadowState));
-    let replaced = state.replacedBuildings;
     const center: [number, number, number] = [0, 0, 0];
     const grid = sampleGrid(this.sampleCount);
     this.depthBias = settings.depthBias(context.planningZoom);
     const culledMeshes = new Set<ModelTileMesh>();
-    const namedTiles = new Set<ModelTileMesh>();
+    // Drawn, in view or not: their buildings go.
+    state.drawnModelIDs = this.modelIDs(drawn.flatMap((tile) => meshesByTile.get(tileKey(tile.tile)) ?? []));
     for (const placeIn of drawn) {
       const mesh = meshesByTile.get(tileKey(placeIn.tile));
       if (mesh === undefined) continue;
-      // Drawn, in view or not: its buildings go.
-      if (!namedTiles.has(mesh)) {
-        namedTiles.add(mesh);
-        replaced = replaced.union(mesh.replacedBuildingIDs);
-      }
       const worldWrap = placeIn.worldWrap;
       const placement = modelTilePlacement(mesh.tile, worldWrap, input.flatRenderState);
       // Coming up out of the ground whole: the tile is lowered by what is
@@ -261,9 +270,20 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
       }
       if (this.frustum.isSphereVisible(center, radius)) this.addDrawItem(item, input.projectionView, context, grid, culledMeshes);
     }
-    state.replacedBuildings = replaced;
     state.hasShadowCasters ||= this.casterItems.length > 0;
     state.hasDrawnModels ||= this.drawItems.length > 0;
+  }
+
+  /** The ids of every model in `meshes`, joined once and kept while the same tiles draw. */
+  private modelIDs(meshes: readonly ModelTileMesh[]): ReadonlySet<string> {
+    const unique = new Set(meshes);
+    const last = this.namedModels;
+    if (unique.size !== last.meshes.size || [...unique].some((mesh) => !last.meshes.has(mesh))) {
+      const ids = new Set<string>();
+      for (const mesh of unique) for (const id of mesh.modelIDs) ids.add(id);
+      this.namedModels = { meshes: unique, ids };
+    }
+    return this.namedModels.ids;
   }
 
   /**
@@ -398,7 +418,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
    * Another archive in place of this one, or none: the tiles of the last
    * let go and the rise started again, the pipelines and the culling kept.
    */
-  replaceArchive(store: ModelTileStore<ModelTileMesh> | undefined, uploader: ModelTileUploader | undefined): void {
+  replaceArchive(store: VersionedTileStore<ModelTileMesh> | undefined, uploader: ModelTileUploader | undefined): void {
     this.uploader?.destroy();
     this.store?.destroy();
     this.store = store;

@@ -3,63 +3,74 @@
 
 /**
  * The trees of the flat map's woods and parks, a port of the Swift
- * `TreeRenderSubsystem` and `TreeDrawer`: the engine's tree model
+ * `TreeRenderSubsystem` and `TreeDrawer`: the engine's tree models
  * (`TreeModelStore`), instanced over each tile's trees (the arena's tree
  * instances, placed by the parser), opaque into the world pass with the
- * buildings. The trees draw from the tiles the buildings draw from
- * (`TreeCoveragePlanner` follows `BuildingCoveragePlanner`), from the camera
+ * buildings. Which model a tile's trees are drawn from follows the land it
+ * is in (`TreeZones`), and a tile two kinds share draws once for each. The
+ * trees draw from the map's tiles (`TreeCoveragePlanner`), off the ground
+ * the frame's buildings stand on (`TreeBuildingClearance`), from the camera
  * zoom the settings name (`TreeSettings.minimumZoom`), and rise out of the
  * ground with the buildings (`ExtrusionRise`). Below
  * `TreeSettings.fullDensityZoom` a tile draws a prefix of each quarter's
  * trees, which are sorted by priority, so the trees thin evenly and a far
  * zoom's trees are among a near zoom's.
  *
- * Their shadows are not the shadow map's: each tree lays a soft disc on the
- * ground under its crown, drawn in the roads' layer after the roads so it
- * lies over them, with the shadow map's darkening and tint, and not at all
- * while the shadow gate is closed. Registered after the ground's subsystem
- * for that.
+ * Their shadows are not the shadow map's: each tree's model is laid flat on
+ * the ground along the sun's rays and drawn into the ground shadow mask,
+ * which the ground and the roads read, with the shadow map's strength and
+ * fade, and not at all on a frame without the mask's pass. Registered after
+ * the mask's subsystem, whose triangle its shadows go over, and after the
+ * buildings', whose roofs it reads.
  *
  * A draw's tile rides in a dynamic uniform offset (`TREE_TILE_SLOT_BYTES` a
- * slot), so its instance index is its tree's: the instances are an
- * instance-stepped vertex buffer at the tile's tree span.
+ * slot, a slot a tile and kind), so its instance index is its tree's: the
+ * instances are an instance-stepped vertex buffer at the tile's tree span.
  */
 
+import type { BuildingRoofCoverage } from "../../buildings/building-coverage.ts";
 import type { SceneLightSettings, TreeSettings } from "../../configuration/scene-settings.ts";
 import { ImmersiveMapProjection } from "../../geo/immersive-map-projection.ts";
 import type { RenderLayer } from "../../render/core/render-layer.ts";
 import type { FrameContext, RenderSubsystem } from "../../render/frame-engine.ts";
-import type { ImmersiveMapTreePalette } from "../../style/theme.ts";
+import type { ImmersiveMapTreePalette, TreeKind } from "../../style/theme.ts";
 import { ExtrusionRise } from "../../utils/extrusion-rise.ts";
 import { TileSourceStencilPriority } from "../drawers/depth-rank.ts";
-import type { FlatResidentTile } from "../drawers/flat-map-surface-drawer.ts";
-import { TreeCrown, treeInstanceRanges } from "../drawers/tree-instance-ranges.ts";
-import { type PlaceTile, visibleTileKey, type VisibleTile } from "../placement/place-tile.ts";
-import { type StandingPipelines, TREE_INSTANCE_STRIDE, TREE_TILE_SLOT_BYTES, TreeFrameUniformLayout, writeTreeFrameUniform } from "../pipelines/standing-pipelines.ts";
-import { standingGeometry, type TreeInstances } from "../store/standing-geometry.ts";
-import type { TreeModelStore } from "../trees/tree-model-store.ts";
+import { treeInstanceRanges } from "../drawers/tree-instance-ranges.ts";
+import { visibleTileKey, type VisibleTile } from "../placement/place-tile.ts";
+import { type StandingPipelines, TREE_INSTANCE_STRIDE, TREE_TILE_SLOT_BYTES, TreeFrameUniformLayout, TreeTileUniformLayout, writeTreeFrameUniform, writeTreeTileUniform } from "../pipelines/standing-pipelines.ts";
+import type { GpuTile } from "../store/tile-gpu.ts";
+import { treeInstances } from "../store/tree-instances.ts";
+import { type StandingTrees, TreeBuildingClearance } from "../trees/tree-building-clearance.ts";
+import { TreeModelContents } from "../trees/tree-model.ts";
+import type { TreeModelMesh, TreeModelStore } from "../trees/tree-model-store.ts";
+import { treeStands } from "../trees/tree-zones.ts";
 import { visibleQuarters } from "../visibility/quarter-frustum.ts";
 import { squaresOverlap, standingCeiling, type StandingFrame, type StandingFrameState } from "./standing-frame.ts";
 
+/** One tile's trees of one kind. */
 interface TreeItem {
-  readonly placement: PlaceTile<FlatResidentTile>;
-  readonly trees: TreeInstances;
+  readonly placeIn: VisibleTile;
+  readonly kind: TreeKind;
+  readonly share: number;
+  readonly mesh: TreeModelMesh;
+  /** The trees that stand: the tile's own, or the ones off the buildings. */
+  readonly standing: StandingTrees;
   /** Half-open runs of the tile's trees this frame. */
   readonly ranges: [number, number][];
   readonly riseScale: number;
 }
 
-const SLOT_FLOATS = TREE_TILE_SLOT_BYTES / 4;
-
 export class TreeSubsystem implements RenderSubsystem {
   readonly name = "Trees";
-  readonly layers: readonly RenderLayer[] = ["buildingExtrusion", "flatMapRoads"];
+  readonly layers: readonly RenderLayer[] = ["groundShadowMask", "buildingExtrusion"];
   private readonly rise = new ExtrusionRise<VisibleTile>(visibleTileKey);
+  private readonly clearance: TreeBuildingClearance<GpuTile>;
   private items: TreeItem[] = [];
   private level = 0;
-  /** The camera's zoom of the frame being prepared, which the palette is read at. */
+  /** The camera's zoom of the frame being prepared, which the palettes are read at. */
   private zoom = 0;
-  private tileStaging = new Float32Array(SLOT_FLOATS * 16);
+  private tileStaging = new Float32Array((TREE_TILE_SLOT_BYTES / 4) * 16);
   private tileBuffer: GPUBuffer;
   private tileGroup: GPUBindGroup;
   private readonly frameStaging = new Float32Array(TreeFrameUniformLayout.byteLength / 4);
@@ -73,10 +84,18 @@ export class TreeSubsystem implements RenderSubsystem {
     private readonly treeSettings: () => TreeSettings,
     private readonly riseSeconds: () => number,
     private readonly light: () => SceneLightSettings,
-    private readonly palette: () => ImmersiveMapTreePalette,
+    private readonly palette: (kind: TreeKind) => ImmersiveMapTreePalette,
     private readonly state: () => StandingFrameState,
+    /** The roofs of the buildings the frame draws (`BuildingExtrusionSubsystem.roofs`). */
+    private readonly roofs: BuildingRoofCoverage,
   ) {
     [this.tileBuffer, this.tileGroup] = this.makeTileBuffer(16);
+    this.clearance = new TreeBuildingClearance((bytes) => {
+      const buffer = device.createBuffer({ label: "trees off the buildings", size: bytes.byteLength, usage: GPUBufferUsage.VERTEX, mappedAtCreation: true });
+      new Uint8Array(buffer.getMappedRange()).set(bytes);
+      buffer.unmap();
+      return buffer;
+    });
   }
 
   /** Whether a tile's trees are still rising and the frames have to keep coming. */
@@ -85,12 +104,12 @@ export class TreeSubsystem implements RenderSubsystem {
   }
 
   update(context: FrameContext): void {
-    const { placements, renderSurfaceMode, timeSeconds } = this.state();
+    const { treePlacements, renderSurfaceMode, timeSeconds } = this.state();
     const zoom = context.planningZoom;
     this.zoom = zoom;
     const settings = this.treeSettings();
-    const isRaised = settings.isEnabled && renderSurfaceMode === "flat" && zoom >= settings.minimumZoom && this.modelStore.mesh !== undefined;
-    const drawn = isRaised ? placements.filter((p) => standingGeometry(p.resident.gpu).trees !== undefined) : [];
+    const isRaised = settings.isEnabled && renderSurfaceMode === "flat" && zoom >= settings.minimumZoom;
+    const drawn = isRaised ? treePlacements.filter((p) => treeInstances(p.resident.gpu) !== undefined) : [];
     this.rise.advance(
       drawn.map((p) => p.placeIn),
       timeSeconds,
@@ -103,82 +122,88 @@ export class TreeSubsystem implements RenderSubsystem {
     this.items = [];
     const { flatRenderState, projectionView } = this.state();
     const ceiling = standingCeiling(flatRenderState.renderMapSize);
+    const { meshes, zones } = this.modelStore;
+    this.clearance.beginFrame();
     for (const placement of drawn) {
-      const scale = this.rise.heightScale(placement.placeIn, timeSeconds);
-      if (scale <= 0) continue;
-      const trees = standingGeometry(placement.resident.gpu).trees!;
+      const riseScale = this.rise.heightScale(placement.placeIn, timeSeconds);
+      if (riseScale <= 0) continue;
+      const { tile, gpu } = placement.resident;
+      // The kinds whose models have landed. A kind without its model is not drawn, and the others are.
+      const stands = treeStands(zones, tile).filter((stand) => meshes.has(stand.kind));
+      if (stands.length === 0) continue;
+      const standing = this.clearance.trees(gpu, { tile, buffer: gpu.buffer, trees: treeInstances(gpu)!, treeBytes: gpu.treeBytes }, this.roofs);
+      if (standing === undefined) continue;
+      const { trees } = standing;
       // Only the quarters in the camera's view (`visibleQuarters`, not in Swift).
-      const tile = placement.resident.tile;
       const [ox, oy, size] = ImmersiveMapProjection.flatTileOriginAndSize(tile.x, tile.y, tile.z, placement.placeIn.worldWrap, flatRenderState.pan, flatRenderState.renderMapSize);
       const quarters = visibleQuarters(projectionView, ox, oy, size, ceiling, placement.quarters, trees.quarterStarts.length === 5);
       if (quarters === 0) continue;
       const ranges = treeInstanceRanges(trees.count, trees.quarterStarts, quarters, share);
-      if (ranges.length > 0) this.items.push({ placement, trees, ranges, riseScale: scale });
+      if (ranges.length === 0) continue;
+      for (const stand of stands) this.items.push({ placeIn: placement.placeIn, ...stand, mesh: meshes.get(stand.kind)!, standing, ranges, riseScale });
     }
+    this.clearance.endFrame();
+    // One model bound once for every tile that stands it.
+    this.items.sort((a, b) => (a.kind === b.kind ? 0 : a.kind < b.kind ? -1 : 1));
   }
 
-  /** The tiles' uniforms and the trees' frame, once a frame. */
+  /** The draws' uniforms and the trees' frame, once a frame. */
   prepareGPU(): void {
-    const mesh = this.modelStore.mesh;
-    if (this.items.length === 0 || !mesh) return;
+    if (this.items.length === 0) return;
     const { flatRenderState } = this.state();
-    if (this.items.length * SLOT_FLOATS > this.tileStaging.length) {
+    const slotFloats = TREE_TILE_SLOT_BYTES / 4;
+    if (this.items.length * slotFloats > this.tileStaging.length) {
       const slots = 2 ** Math.ceil(Math.log2(this.items.length));
       this.tileBuffer.destroy();
       [this.tileBuffer, this.tileGroup] = this.makeTileBuffer(slots);
-      this.tileStaging = new Float32Array(slots * SLOT_FLOATS);
+      this.tileStaging = new Float32Array(slots * slotFloats);
     }
-    const f = this.tileStaging;
+    const floats = this.tileStaging;
+    const integers = new Uint32Array(floats.buffer);
     this.items.forEach((item, slot) => {
-      const tile = item.placement.resident.tile;
-      const [ox, oy, size] = ImmersiveMapProjection.flatTileOriginAndSize(tile.x, tile.y, tile.z, item.placement.placeIn.worldWrap, flatRenderState.pan, flatRenderState.renderMapSize);
-      const scale = size / 4096;
-      const base = slot * SLOT_FLOATS;
-      f.fill(0, base, base + 20);
-      f[base] = scale;
-      f[base + 5] = scale;
-      f[base + 10] = scale;
-      f[base + 12] = ox;
-      f[base + 13] = oy;
-      f[base + 15] = 1;
-      f[base + 16] = item.riseScale / mesh.contents.heightMetres;
+      const { tile, worldWrap } = item.placeIn;
+      const [ox, oy, size] = ImmersiveMapProjection.flatTileOriginAndSize(tile.x, tile.y, tile.z, worldWrap, flatRenderState.pan, flatRenderState.renderMapSize);
+      writeTreeTileUniform(floats, integers, slot * TREE_TILE_SLOT_BYTES, {
+        origin: [ox, oy],
+        size,
+        riseScale: item.riseScale,
+        share: item.share,
+        heightMetres: item.mesh.contents.heightMetres,
+        palette: this.palette(item.kind),
+        zoom: this.zoom,
+      });
     });
-    this.device.queue.writeBuffer(this.tileBuffer, 0, f, 0, this.items.length * SLOT_FLOATS);
-    const contents = mesh.contents;
-    writeTreeFrameUniform(this.frameStaging, this.light().direction, this.palette(), this.zoom, contents.radiusMetres * TreeCrown.radiusShare, contents.heightMetres * TreeCrown.centreHeightShare);
+    this.device.queue.writeBuffer(this.tileBuffer, 0, floats, 0, this.items.length * slotFloats);
+    writeTreeFrameUniform(this.frameStaging, this.light().direction);
     this.device.queue.writeBuffer(this.frame.treeFrameBuffer, 0, this.frameStaging);
   }
 
   encode(layer: RenderLayer, pass: GPURenderPassEncoder): void {
-    const mesh = this.modelStore.mesh;
-    if (this.state().renderSurfaceMode !== "flat" || this.items.length === 0 || !mesh) return;
-    if (layer === "buildingExtrusion") {
-      const levels = mesh.contents.levels;
-      const level = levels[Math.min(Math.max(this.level, 0), levels.length - 1)]!;
-      pass.setPipeline(this.pipelines.tree);
-      pass.setBindGroup(0, this.frame.bindGroup());
-      pass.setVertexBuffer(0, mesh.buffer, level.vertexOffset, level.vertexCount * 20);
-      pass.setIndexBuffer(mesh.buffer, "uint16", level.indexOffset, level.indexCount * 2);
-      this.items.forEach((item, slot) => {
-        pass.setBindGroup(1, this.tileGroup, [slot * TREE_TILE_SLOT_BYTES]);
-        pass.setVertexBuffer(1, item.placement.resident.gpu.buffer, item.trees.byteOffset, item.trees.count * TREE_INSTANCE_STRIDE);
-        pass.setStencilReference(TileSourceStencilPriority.reference(item.placement.resident.tile.z) | TileSourceStencilPriority.surfaceMaskBit);
-        for (const [start, end] of item.ranges) pass.drawIndexed(level.indexCount, end - start, 0, 0, start);
-      });
-      return;
-    }
-    // The discs lie on the ground and fade into the fog as it does, past the shadow gate only.
-    if (layer !== "flatMapRoads" || !this.frame.shadows.frameState || this.frame.shadows.frameState.shadowUniform.strength <= 0) return;
-    pass.setPipeline(this.pipelines.treeShadow);
+    const isShadow = layer === "groundShadowMask";
+    if ((!isShadow && layer !== "buildingExtrusion") || this.state().renderSurfaceMode !== "flat" || this.items.length === 0) return;
+    pass.setPipeline(isShadow ? this.pipelines.treeShadow : this.pipelines.tree);
     pass.setBindGroup(0, this.frame.bindGroup());
-    this.items.forEach((item, slot) => {
+    let bound: TreeModelMesh | undefined;
+    let indexCount = 0;
+    this.items.forEach(({ placeIn, mesh, standing: { buffer, trees }, ranges }, slot) => {
+      if (mesh !== bound) {
+        bound = mesh;
+        const { levels } = mesh.contents;
+        const level = levels[Math.min(this.level, levels.length - 1)]!;
+        indexCount = level.indexCount;
+        pass.setVertexBuffer(0, mesh.buffer, level.vertexOffset, level.vertexCount * TreeModelContents.vertexStride);
+        pass.setIndexBuffer(mesh.buffer, "uint16", level.indexOffset, indexCount * TreeModelContents.indexStride);
+      }
       pass.setBindGroup(1, this.tileGroup, [slot * TREE_TILE_SLOT_BYTES]);
-      pass.setVertexBuffer(0, item.placement.resident.gpu.buffer, item.trees.byteOffset, item.trees.count * TREE_INSTANCE_STRIDE);
-      for (const [start, end] of item.ranges) pass.draw(6, end - start, 0, start);
+      pass.setVertexBuffer(1, buffer, trees.byteOffset, trees.count * TREE_INSTANCE_STRIDE);
+      // The mask's pass has no stencil.
+      if (!isShadow) pass.setStencilReference(TileSourceStencilPriority.reference(placeIn.tile.z) | TileSourceStencilPriority.surfaceMaskBit);
+      for (const [start, end] of ranges) pass.drawIndexed(indexCount, end - start, 0, 0, start);
     });
   }
 
   destroy(): void {
+    this.clearance.destroy();
     this.tileBuffer.destroy();
   }
 
@@ -187,7 +212,7 @@ export class TreeSubsystem implements RenderSubsystem {
     const group = this.device.createBindGroup({
       label: "tree tiles",
       layout: this.pipelines.treeTileLayout,
-      entries: [{ binding: 0, resource: { buffer, size: 80 } }],
+      entries: [{ binding: 0, resource: { buffer, size: TreeTileUniformLayout.byteLength } }],
     });
     return [buffer, group];
   }

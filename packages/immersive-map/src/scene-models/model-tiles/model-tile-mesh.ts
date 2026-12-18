@@ -19,17 +19,17 @@
  * models on a GPU without ASTC.
  */
 
+import type { VersionedTileContents } from "../../tile/loading/versioned/versioned-tile-store.ts";
 import type { Tile } from "../../tile/tile.ts";
 import type { ModelTileCullModel } from "./model-tile-culling.ts";
-import type { ModelTileStoreMesh } from "./model-tile-store.ts";
 import type { DecodedModelTile, ModelTileMeta, ModelTileTextureMode } from "./model-tile-worker-protocol.ts";
 
-export class ModelTileMesh implements ModelTileStoreMesh {
+export class ModelTileMesh implements VersionedTileContents {
   readonly tile: Tile;
   /** Every index of the tile: what one draw of the tile takes. */
   readonly indexCount: number;
-  /** The tile feature ids of the map buildings the tile's models stand in for, by the zoom of the map tiles each list is for. */
-  readonly replacedBuildingIDs: ReadonlyMap<number, ReadonlySet<number>>;
+  /** The ids of the tile's models: the buildings that name one are left out while the tile draws. */
+  readonly modelIDs: readonly string[];
   /** The bounds of the whole tile, in tile space. */
   readonly boundsMinimum: readonly [number, number, number];
   readonly boundsMaximum: readonly [number, number, number];
@@ -63,9 +63,7 @@ export class ModelTileMesh implements ModelTileStoreMesh {
     this.positionMatrix = Float64Array.from(meta.positionMatrix);
     this.models = cullModels(meta);
     this.costInBytes = vertexBuffer.size + indexBuffer.size + culledIndexBuffer.size + textureByteCount;
-    const replaced = new Map<number, Set<number>>();
-    for (const [zoom, ids] of Object.entries(meta.replacedBuildingIds)) replaced.set(Number(zoom), new Set(ids));
-    this.replacedBuildingIDs = replaced;
+    this.modelIDs = meta.models.map((model) => model.id);
   }
 
   get isDestroyed(): boolean {

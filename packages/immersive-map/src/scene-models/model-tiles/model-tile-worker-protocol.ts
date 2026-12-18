@@ -69,8 +69,6 @@ export interface ModelTileMeta {
     readonly longitude: number;
     readonly altitudeMeters: number;
   }[];
-  /** The map's tile feature ids the tile's models stand in for, by the zoom of the map tiles each list is for. */
-  readonly replacedBuildingIds: Readonly<Record<string, readonly number[]>>;
 }
 
 /** A tile ready for the GPU: its metadata and its blocks. */
@@ -90,4 +88,4 @@ export type FromModelTileWorker =
   | { readonly type: "missing"; readonly id: number }
   /** The archive holds no tiles of the tile's zoom at all: the level of detail the zoom is of was not baked into it. */
   | { readonly type: "zoom-missing"; readonly id: number }
-  | { readonly type: "failed"; readonly id: number; readonly kind: "unreadable" | "unavailable"; readonly reason: string };
+  | { readonly type: "failed"; readonly id: number; readonly kind: "unreadable" | "unavailable"; readonly reason: string; readonly retryAfter?: number | undefined };
