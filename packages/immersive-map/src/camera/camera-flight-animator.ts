@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { CameraFlightMath, OverviewFlightProfile } from "../math/camera-flight-math.ts";
+import type { CameraFlightSpline } from "./camera-flight-spline.ts";
 import type { Vec2 } from "../math/vec.ts";
 import type { CameraFlightAltitudeStyle } from "./immersive-map-camera-position.ts";
 import { ImmersiveMapCameraState } from "./immersive-map-camera-state.ts";
@@ -21,6 +22,7 @@ interface Flight {
   readonly routeStyle: ResolvedCameraFlightRouteStyle;
   /** Null means direct zoom interpolation (`direct` or a degenerate route). */
   readonly overviewProfile: OverviewFlightProfile | null;
+  readonly spline: CameraFlightSpline | null;
   readonly startTime: number;
 }
 
@@ -45,9 +47,10 @@ export class CameraFlightAnimator {
     routeStyle: ResolvedCameraFlightRouteStyle,
     altitudeStyle: CameraFlightAltitudeStyle,
     currentTime: number,
+    spline: CameraFlightSpline | null = null,
   ): boolean {
     const sanitizedDuration = Math.max(CameraFlightMath.minimumDuration, Number.isFinite(duration) ? duration : 0);
-    if (!CameraFlightMath.hasMeaningfulDelta(startState, targetState)) {
+    if (!spline && !CameraFlightMath.hasMeaningfulDelta(startState, targetState)) {
       this.cancel();
       return false;
     }
@@ -57,6 +60,7 @@ export class CameraFlightAnimator {
       duration: sanitizedDuration,
       routeStyle,
       overviewProfile: makeOverviewProfile(startState, targetState, routeStyle, altitudeStyle),
+      spline,
       startTime: currentTime,
     };
     return true;
@@ -70,6 +74,11 @@ export class CameraFlightAnimator {
 
     const rawProgress = flight.duration > 0 ? (currentTime - flight.startTime) / flight.duration : 1;
     const clampedProgress = Math.min(Math.max(rawProgress, 0), 1);
+    if (flight.spline) {
+      const didFinish = clampedProgress >= 1;
+      if (didFinish) this.flight = null;
+      return { cameraState: didFinish ? flight.targetState : flight.spline.stateAt(currentTime - flight.startTime), didFinish };
+    }
     const easedProgress = CameraFlightMath.easeInOutCubic(clampedProgress);
     // The profile couples pan and zoom: near the ground the center barely
     // moves, the camera covers most of the distance at the apex, so the pan

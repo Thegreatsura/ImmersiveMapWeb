@@ -153,7 +153,11 @@ describe("GroundReliefFrameState, the camera's terrain", () => {
     const south = middleOf(tile, 0.5, 0.8);
 
     const controller = new CameraStateController(camera.camera);
-    controller.setCameraState(ImmersiveMapCameraState.make(south, 16.5, 0, 1.1));
+    // Preserve the original 179 m starting height and ground travel.
+    // At the old zoom 16.5 the eye was 3/4 of its distance at level 16.
+    const startZoom = 16 - Math.log2(0.75);
+    const drag = 4 * 2 ** (startZoom - 16.5);
+    controller.setCameraState(ImmersiveMapCameraState.make(south, startZoom, 0, 1.1));
     const follow = ground.state.makeTerrainFollow(tileZoom, camera.presentation.globeRadiusScale, () => controller.cameraState.zoom);
     controller.terrainFollow = follow;
     const altitude = (): number => {
@@ -167,10 +171,11 @@ describe("GroundReliefFrameState, the camera's terrain", () => {
       return follow.eyeGround(state.centerWorldMercator, state.zoom, state.pitch, state.bearing, latitude);
     };
     const altitudeBefore = altitude();
+    expectClose(altitudeBefore, 179.3, 1, "the initial altitude");
     const steps: number[] = [];
     for (let step = 0; step < 40; step++) {
       const before = eyeGround();
-      controller.pan(0, 4, 1);
+      controller.pan(0, drag, 1);
       steps.push((before[1] - eyeGround()[1]) * tilesCount);
       expect(follow.terrainMetres(controller.cameraState.centerWorldMercator), "on the terrain").not.toBeNull();
     }
@@ -178,7 +183,7 @@ describe("GroundReliefFrameState, the camera's terrain", () => {
     expect(state.centerWorldMercator[1], "the drag went north, uphill").toBeLessThan(south[1] - 0.2 / tilesCount);
     const firstStep = steps[0]!;
     expectClose(steps.at(-1), firstStep, firstStep * 0.02, `the eye takes the same step over the map up the slope as at its foot: ${steps.join(", ")}`);
-    expect(state.zoom, "uphill the zoom deepens").toBeGreaterThan(16.5);
+    expect(state.zoom, "uphill the zoom deepens").toBeGreaterThan(startZoom);
     expectClose(altitude(), altitudeBefore, 1, "the eye keeps its altitude");
   });
 });

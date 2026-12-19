@@ -4,6 +4,7 @@
 import { ImmersiveMapProjection } from "../../geo/immersive-map-projection.ts";
 import type { ClosedRange } from "../../math/closed-range.ts";
 import type { Vec2 } from "../../math/vec.ts";
+import { eyeDistanceInRenderUnits } from "../surface-scale-math.ts";
 import { smooth } from "../../math/scalar.ts";
 
 /**
@@ -183,8 +184,7 @@ export class CameraTerrainFollow {
    * (`PresentationStateResolver`).
    */
   static eyeDistanceMetres(zoom: number, latitude: number, globeRadiusScale: number): number {
-    const fraction = zoom % 1.0;
-    const distanceUnits = 1.0 - fraction * 0.5;
+    const distanceUnits = eyeDistanceInRenderUnits(zoom);
     const renderMapSize = 2.0 * Math.PI * globeRadiusScale * 2.0 ** Math.floor(zoom);
     const unitsPerMetre = ImmersiveMapProjection.worldUnitsPerMeter(latitude, renderMapSize);
     return distanceUnits / unitsPerMetre;

@@ -3,6 +3,11 @@
 
 import { PresentationStateResolver } from "../presentation/presentation-state-resolver.ts";
 
+/** The world doubles at each whole level. Apply the fractional part to the eye. */
+export function eyeDistanceInRenderUnits(zoom: number): number {
+  return 2 ** (Math.floor(zoom) - zoom);
+}
+
 /**
  * Local scale of the render surface at the view centre relative to
  * normalized Mercator: the sphere compresses the world by `cos(latitude)`,

@@ -38,6 +38,22 @@ describe("TourVideoTimelineDriver", () => {
     return [new TourVideoTimelineDriver(shots, initialPosition, settings, renderCamera, presentation), renderCamera];
   }
 
+  test("a closed flight reaches its timed waypoint and holds only after landing", () => {
+    const middle = ImmersiveMapCameraPosition.make(4, 7, 12);
+    const options = CameraFlightOptions.passingThrough(3, [{ at: 1, position: middle }]);
+    const shots = [{ position: start, options, holdAfter: 0.5 }];
+    expect(TourVideoTimelineDriver.makePlan(shots, start, settings, 60).totalDuration).toBe(3.5);
+    const [driver, camera] = makeDriver(shots, start);
+    driver.advance(1);
+    expect(camera.currentCameraPosition().longitudeDegrees).toBeCloseTo(7, 9);
+    expect(camera.currentCameraPosition().zoom).toBe(12);
+    driver.advance(3.25);
+    expect(camera.currentCameraPosition().zoom).toBe(10);
+    expect(driver.isFinished).toBe(false);
+    driver.advance(3.5);
+    expect(driver.isFinished).toBe(true);
+  });
+
   // Plan
 
   test("the plan sums the flight durations and the holds", () => {

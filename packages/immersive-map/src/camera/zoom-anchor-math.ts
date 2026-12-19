@@ -4,7 +4,7 @@
 import { ImmersiveMapProjection } from "../geo/immersive-map-projection.ts";
 import type { Vec2 } from "../math/vec.ts";
 import { GlobeCameraProximity } from "./globe-camera-proximity.ts";
-import { SurfaceScaleMath } from "./surface-scale-math.ts";
+import { eyeDistanceInRenderUnits, SurfaceScaleMath } from "./surface-scale-math.ts";
 
 export interface ZoomAnchorInput {
   /** Gesture point in view coordinates (top-left origin, CSS pixels). */
@@ -33,7 +33,7 @@ const halfFovTangent = Math.tan(Math.PI / 8.0);
  * pulls toward the cursor when zooming in and away from it when zooming out.
  *
  * The screen model mirrors the renderer: a perspective camera with fov pi/4
- * at distance `1 - 0.5 frac(zoom)` times the globe proximity
+ * at distance `2^-frac(zoom)` times the globe proximity
  * (`GlobeCameraProximity`) and a world of size
  * `2 pi globeRadiusScale 2^floor(zoom)` (`RenderCameraPoseResolver` and
  * `PresentationStateResolver`). In the globe phase the sphere locally
@@ -94,7 +94,7 @@ export const ZoomAnchorMath = {
  * active the two cancel and the globe zooms like the plane.
  */
 function normalizedWorldUnitsPerPoint(zoom: number, transition: number, latitude: number, viewportHeight: number, globeRadiusScale: number): number {
-  const cameraDistance = 1.0 - 0.5 * (zoom % 1.0);
+  const cameraDistance = eyeDistanceInRenderUnits(zoom);
   const proximity = GlobeCameraProximity.distanceFactor(latitude, transition, zoom);
   const renderMapSize = 2.0 * Math.PI * globeRadiusScale * 2.0 ** Math.floor(zoom);
   const surfaceScale = SurfaceScaleMath.surfaceScale(latitude, transition);

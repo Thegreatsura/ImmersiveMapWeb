@@ -4,7 +4,7 @@
 import { CameraFlightAnimator, type ResolvedCameraFlightRouteStyle } from "../../camera/camera-flight-animator.ts";
 import type { CameraFlightOptions, CameraFlightRouteStyle, ImmersiveMapCameraPosition } from "../../camera/immersive-map-camera-position.ts";
 import { ImmersiveMapCameraState } from "../../camera/immersive-map-camera-state.ts";
-import { CameraFlightMath } from "../../math/camera-flight-math.ts";
+import { CameraFlightSpline } from "../../camera/camera-flight-spline.ts";
 import type { CameraRenderRequests } from "../render-loop-pacing.ts";
 import type { CameraCompletion } from "./immersive-map-camera-controller.ts";
 import type { ImmersiveMapCameraRuntime } from "./immersive-map-camera-runtime.ts";
@@ -46,14 +46,15 @@ export class ImmersiveMapCameraFlightController {
 
     this.owner.cancelAnimations();
     const targetState = ImmersiveMapCameraState.fromPosition(cameraPosition, this.cameraRuntime.currentSettings.camera);
-    if (!CameraFlightMath.hasMeaningfulDelta(startState, targetState) || options.duration <= 0) {
+    if (options.duration <= 0) {
       this.applyFinalCameraPosition(cameraPosition);
       completion?.(true);
       return;
     }
 
     const routeStyle = this.resolveRouteStyle(options.routeStyle, startState, targetState);
-    if (!this.animator.start(startState, targetState, options.duration, routeStyle, options.altitudeStyle, currentTime)) {
+    const spline = CameraFlightSpline.make(startState, targetState, options, this.cameraRuntime.currentSettings.camera);
+    if (!this.animator.start(startState, targetState, options.duration, routeStyle, options.altitudeStyle, currentTime, spline)) {
       this.applyFinalCameraPosition(cameraPosition);
       completion?.(true);
       return;

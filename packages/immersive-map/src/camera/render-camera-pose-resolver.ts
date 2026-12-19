@@ -4,6 +4,7 @@
 import { ImmersiveMapProjection } from "../geo/immersive-map-projection.ts";
 import { GlobeCameraProximity } from "./globe-camera-proximity.ts";
 import type { ImmersiveMapCameraState } from "./immersive-map-camera-state.ts";
+import { eyeDistanceInRenderUnits } from "./surface-scale-math.ts";
 import type { RenderCamera } from "./render-camera.ts";
 
 /**
@@ -12,7 +13,7 @@ import type { RenderCamera } from "./render-camera.ts";
  *
  * The render world is centered on the point the camera looks at (the
  * origin), the map lies in the z = 0 plane (the globe's sphere touches it at
- * the origin), and the eye sits on the arm `1 - 0.5 frac(zoom)` units long,
+ * the origin), and the eye sits on the arm `2^-frac(zoom)` units long,
  * times the globe proximity, tilted by the pitch about x and turned by the
  * bearing about z.
  */
@@ -39,10 +40,9 @@ export class RenderCameraPoseResolver {
     const yaw = cameraState.bearing;
     const pitch = cameraState.pitch;
 
-    const zRemains = cameraState.zoom % 1.0;
     const latitude = ImmersiveMapProjection.latitudeFromNormalizedWorldY(cameraState.centerWorldMercator[1]);
     const proximity = GlobeCameraProximity.distanceFactor(latitude, transition, cameraState.zoom);
-    const distance = (1.0 - zRemains * 0.5) * proximity;
+    const distance = eyeDistanceInRenderUnits(cameraState.zoom) * proximity;
 
     // yawQuat * pitchQuat applied to the camera position (0, 0, distance)
     // and the up (0, 1, 0): the pitch about x first, then the yaw about z.

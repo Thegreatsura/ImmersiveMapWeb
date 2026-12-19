@@ -1,6 +1,8 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
+import { CameraFlightSpline } from "../camera/camera-flight-spline.ts";
+import { validWaypoints } from "../camera/immersive-map-camera-position.ts";
 import { CameraFlightAnimator, type ResolvedCameraFlightRouteStyle } from "../camera/camera-flight-animator.ts";
 import type { FrameCameraStateResolver } from "../camera/frame-camera-state-resolver.ts";
 import type { CameraFlightRouteStyle, ImmersiveMapCameraPosition } from "../camera/immersive-map-camera-position.ts";
@@ -111,7 +113,8 @@ export class TourVideoTimelineDriver {
       const routeStyle = this.resolveRouteStyle(segment.shot.options.routeStyle, startState, targetState);
       // From the segment's scheduled start, not from its first frame, so the
       // progress is a function of the export timeline alone.
-      const didStart = this.animator.start(startState, targetState, segment.flightDuration, routeStyle, segment.shot.options.altitudeStyle, segment.startTime);
+      const spline = CameraFlightSpline.make(startState, targetState, segment.shot.options, this.settings.camera);
+      const didStart = this.animator.start(startState, targetState, segment.flightDuration, routeStyle, segment.shot.options.altitudeStyle, segment.startTime, spline);
       this.flyingSegmentIndex = this.currentSegmentIndex;
       if (!didStart) {
         // The clamped start can lose the delta the plan saw: land at once, as live.
@@ -171,7 +174,7 @@ function makeSegments(shots: readonly ImmersiveMapCameraTourShot[], initialPosit
     const startState = ImmersiveMapCameraState.fromPosition(previousPosition, settings.camera);
     const targetState = ImmersiveMapCameraState.fromPosition(shot.position, settings.camera);
     const duration = Number.isFinite(shot.options.duration) ? shot.options.duration : CameraFlightMath.minimumDuration;
-    const flightDuration = CameraFlightMath.hasMeaningfulDelta(startState, targetState) && duration > 0 ? duration : 0;
+    const flightDuration = (validWaypoints(shot.options).length > 0 || CameraFlightMath.hasMeaningfulDelta(startState, targetState)) && duration > 0 ? duration : 0;
     const holdDuration = Math.max(0, shot.holdAfter);
     segments.push({ shot, startTime: cursor, flightDuration, holdDuration, flightEndTime: cursor + flightDuration, endTime: cursor + flightDuration + holdDuration });
     cursor += flightDuration + holdDuration;

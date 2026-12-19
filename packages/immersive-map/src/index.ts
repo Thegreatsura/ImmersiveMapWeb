@@ -23,7 +23,7 @@ export type { ImmersiveMapTourVideoExportOptions, ImmersiveMapVideoExportPhase, 
 export { ImmersiveMapStillCaptureError, ImmersiveMapVideoExportError } from "./export/immersive-map-export-errors.ts";
 export type { ImmersiveMapStillCaptureErrorCode, ImmersiveMapVideoExportErrorCode } from "./export/immersive-map-export-errors.ts";
 export { CameraFlightOptions, ImmersiveMapCameraPosition } from "./camera/immersive-map-camera-position.ts";
-export type { CameraFlightAltitudeStyle, CameraFlightRouteStyle } from "./camera/immersive-map-camera-position.ts";
+export type { CameraFlightAltitudeStyle, CameraFlightRouteStyle, CameraFlightWaypoint } from "./camera/immersive-map-camera-position.ts";
 export { ImmersiveMapCity } from "./geo/immersive-map-city.ts";
 export type { Tile } from "./tile/tile.ts";
 export { ImmersiveMapAnnotations } from "./annotations/immersive-map-annotations.ts";

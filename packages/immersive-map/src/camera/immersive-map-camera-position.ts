@@ -52,16 +52,45 @@ export type CameraFlightRouteStyle = "automatic" | "mercatorShortestPath" | "gre
  */
 export type CameraFlightAltitudeStyle = "direct" | "overviewFirst";
 
+/** A camera position at elapsed seconds from the start of one flight. */
+export interface CameraFlightWaypoint {
+  readonly at: number;
+  readonly position: ImmersiveMapCameraPosition;
+}
+
 export interface CameraFlightOptions {
+  readonly waypoints?: readonly CameraFlightWaypoint[];
   readonly duration: number;
   readonly routeStyle: CameraFlightRouteStyle;
   readonly altitudeStyle: CameraFlightAltitudeStyle;
+}
+
+/** Also validate structural options supplied without the factory. */
+export function validWaypoints(options: CameraFlightOptions): CameraFlightWaypoint[] {
+  const result: CameraFlightWaypoint[] = [];
+  for (const point of options.waypoints ?? []) {
+    const p = point.position;
+    if (point.at > (result.at(-1)?.at ?? 0) && point.at < options.duration &&
+        [p.latitudeDegrees, p.longitudeDegrees, p.zoom, p.bearing, p.pitch].every(Number.isFinite)) result.push(point);
+  }
+  return result;
 }
 
 const defaultFlightDuration = 1.35;
 
 export const CameraFlightOptions = {
   default: Object.freeze({ duration: defaultFlightDuration, routeStyle: "automatic", altitudeStyle: "direct" }) as CameraFlightOptions,
+
+  /**
+   * One continuous Mercator flight through timed positions. Invalid or
+   * out-of-order points are skipped. Use one tour shot for the same export.
+   *
+   *     camera.fly(end, CameraFlightOptions.passingThrough(6, [{ at: 2, position: first }]));
+   */
+  passingThrough(duration: number, waypoints: readonly CameraFlightWaypoint[]): CameraFlightOptions {
+    const base = CameraFlightOptions.make(duration, "mercatorShortestPath", "direct");
+    return { ...base, waypoints: validWaypoints({ ...base, waypoints }) };
+  },
 
   /** A non-finite duration falls back to the default, and a negative one is zero. */
   make(duration: number, routeStyle: CameraFlightRouteStyle = "automatic", altitudeStyle: CameraFlightAltitudeStyle = "direct"): CameraFlightOptions {

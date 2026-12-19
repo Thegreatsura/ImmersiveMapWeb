@@ -23,9 +23,18 @@ function posedCamera(zoom: number, bearing: number, pitch: number): RenderCamera
 
 /** The render camera and what the frame takes from it: the pose, the frustum and the uniform. */
 describe("RenderCamera", () => {
+  test("constant zoom speed preserves magnification across whole levels", () => {
+    const span = (z: number) => posedCamera(z, 0, 0).eye[2] / 2 ** Math.floor(z);
+    const step = 1.93 / 60;
+    for (let level = 1; level <= 19; level++) {
+      expectClose(span(level - step) / span(level), 2 ** step, 1e-12);
+      expectClose(span(level) / span(level + step), 2 ** step, 1e-12);
+    }
+  });
+
   test("the pose looks at the origin from the zoom's arm", () => {
     const camera = posedCamera(10.5, 0, 0);
-    expectClose(camera.eye[2], 0.75, 1e-12);
+    expectClose(camera.eye[2], Math.SQRT1_2, 1e-12);
     // The view centre lands on the screen centre.
     const clip = mat4TransformVec4(camera.cameraMatrix!, [0, 0, 0, 1]);
     expectClose(clip[0] / clip[3], 0, 1e-12);
