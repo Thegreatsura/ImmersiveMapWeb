@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Which building tiles a frame wants and draws, and their roofs: the core's
- * own rules (`map_frame::buildings`, the Swift `BuildingCoveragePlanner` and
- * `BuildingRoofCoverage`) in the frame's Wasm, over the engine's squares.
+ * Which building tiles a frame draws of the ones it wants (`pyramidSquares`),
+ * and their roofs: the core's own rules (`map_frame::buildings`, the Swift
+ * `BuildingCoveragePlanner` and `BuildingRoofCoverage`) in the frame's Wasm,
+ * over the engine's squares.
  *
  * A wanted tile still on its way is drawn as the tile of another zoom that
  * was on screen, finer or coarser, so a change of zoom leaves no frame
@@ -12,8 +13,9 @@
  * in for some of its four leaves out the quarters of those that are in.
  */
 
-import { type BuildingRoofCoverage, coarsestRaisedBuildingZoom, placeBuildingTiles as placeTiles, wantedBuildingTiles as wantTiles } from "../wasm/frame_wasm/frame_wasm.js";
+import { type BuildingRoofCoverage, coarsestRaisedBuildingZoom, placeBuildingTiles as placeTiles } from "../wasm/frame_wasm/frame_wasm.js";
 import type { VisibleTile } from "../tile/placement/place-tile.ts";
+import { flatSquares, squareAt } from "../tile/placement/pyramid-coverage.ts";
 import type { Tile } from "../tile/tile.ts";
 
 export { BuildingRoofCoverage } from "../wasm/frame_wasm/frame_wasm.js";
@@ -32,31 +34,16 @@ export interface BuildingPlacement {
 
 const stateCodes: Readonly<Record<BuildingTileState, number>> = { ready: 0, empty: 1, absent: 2 };
 
-function flat(squares: readonly VisibleTile[]): Int32Array {
-  const values = new Int32Array(squares.length * 4);
-  squares.forEach(({ tile, worldWrap }, i) => values.set([tile.z, tile.x, tile.y, worldWrap], i * 4));
-  return values;
-}
-
-const square = (values: Int32Array, at: number): VisibleTile => ({ tile: { z: values[at]!, x: values[at + 1]!, y: values[at + 2]! }, worldWrap: values[at + 3]! });
-
 /** The coarsest tile zoom whose buildings rise, for a camera that raises them from `minimumZoom` on. The far ground of a tilted view is in coarser tiles, and its buildings lie flat. */
 export function coarsestRaisedZoom(minimumZoom: number): number {
   return coarsestRaisedBuildingZoom(minimumZoom);
 }
 
-/** The building tiles under the frame's targets, in the targets' order, each once. None off the flat map. */
-export function wantedBuildingTiles(targets: readonly VisibleTile[], onFlatMap: boolean): VisibleTile[] {
-  if (!onFlatMap || targets.length === 0) return [];
-  const wanted = wantTiles(flat(targets), onFlatMap);
-  return Array.from({ length: wanted.length / 4 }, (_, i) => square(wanted, i * 4));
-}
-
-/** The frame's draws. `shown` are the squares the last frame drew, and `held` every building tile on the GPU, asked for only when a wanted one is not in. */
+/** The frame's draws. `wanted` are squares of which no two share ground, of any zooms, `shown` the squares the last frame drew, and `held` every building tile on the GPU, asked for only when a wanted one is not in. */
 export function placeBuildingTiles(wanted: readonly VisibleTile[], state: (tile: Tile) => BuildingTileState, shown: readonly VisibleTile[], held: () => readonly Tile[]): BuildingPlacement[] {
   if (wanted.length === 0) return [];
   const states = Uint8Array.from(wanted, ({ tile }) => stateCodes[state(tile)]);
   const standIns = states.includes(stateCodes.absent) ? held() : [];
-  const placed = placeTiles(flat(wanted), states, flat(shown), Int32Array.from(standIns.flatMap(({ z, x, y }) => [z, x, y])));
-  return Array.from({ length: placed.length / 5 }, (_, i) => ({ placeIn: square(placed, i * 5), quarters: placed[i * 5 + 4]! }));
+  const placed = placeTiles(flatSquares(wanted), states, flatSquares(shown), Int32Array.from(standIns.flatMap(({ z, x, y }) => [z, x, y])));
+  return Array.from({ length: placed.length / 5 }, (_, i) => ({ placeIn: squareAt(placed, i * 5), quarters: placed[i * 5 + 4]! }));
 }

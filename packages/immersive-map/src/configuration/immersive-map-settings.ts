@@ -645,21 +645,20 @@ export class ImmersiveMapSettings {
    * Points the map at an archive of model tiles, null for no models, keeping
    * how the models load and draw as set (`modelArchiveSettings`), whichever
    * order the two are written in. The hosted archive
-   * (`ImmersiveMapTilesService.modelArchiveURL`) in the day's file. The archive is
-   * one PMTiles v3 file whose tiles hold models ready for the GPU, at up to
-   * three levels of detail in its zoom 14, 15 and 16 tiles. It
-   * is read over HTTP range requests like the map's archive, and apart from
-   * it: the models of the tiles in view are requested as the camera moves,
-   * kept on disk once loaded, and released from memory when the camera has
-   * left them and the budget is passed. `headers` are added to every
-   * request.
+   * (`ImmersiveMapTilesService.modelArchiveURL`) in the day's file. The
+   * archive is one PMTiles v3 file whose tiles hold models ready for the GPU,
+   * in the tiles of zooms 13 to 16, lighter in the coarser ones. It is read
+   * over HTTP range requests like the map's archive, and apart from it: the
+   * models of the tiles in view are requested as the camera moves, kept on
+   * disk once loaded, and released from memory when the camera has left them
+   * and the budget is passed. `headers` are added to every request.
    *
    * A model stands in for the building that names it (`buildingTiles`): the
    * building is drawn until its model is loaded, and left out from that frame
    * on, so the map is never missing either. An archive of your own hides no
    * building by itself: name its models in the `model` tag of building tiles
-   * of your own. The models show on the flat map, one level of detail at a
-   * time by the camera zoom.
+   * of your own. The models show on the flat map, lighter toward the
+   * horizon.
    */
   modelArchive(archiveURL: string | null, headers: Readonly<Record<string, string>> = {}): ImmersiveMapSettings {
     return this.with({ modelArchive: { ...this.data.modelArchive, archiveURL, requestHeaders: headers } });
@@ -678,11 +677,7 @@ export class ImmersiveMapSettings {
    * building that names no model and reaches a little into it, and a building
    * well in front of it still covers the model. It is zero in the day's file,
    * and it applies live. `minimumZoom` is the camera zoom the models draw
-   * from, at the lightest level of detail, 13 in the day's file. `mediumDetailZoom` and `highDetailZoom`
-   * are the camera zooms the middle level and the models in full show from,
-   * 15 and 16 in the day's file, and `detailSwitchMargin` how far back under one
-   * of them the camera goes before the level before it returns. All four
-   * apply live.
+   * from, 13 in the day's file, and it applies live too.
    */
   modelArchiveSettings(options: Options<ModelArchiveSettings, "depthBias">): ImmersiveMapSettings {
     return this.with({ modelArchive: withModelArchiveOptions(this.data.modelArchive, options) });

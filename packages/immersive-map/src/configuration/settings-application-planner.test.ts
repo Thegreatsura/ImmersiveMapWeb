@@ -207,15 +207,15 @@ describe("planSettingsApplication", () => {
     expect(plan.requiresRendererRecreation).toBe(false);
   });
 
-  /** The zooms the models and their levels of detail show from are read each frame, as the bias is, and the budget trims the store in place. */
-  test("a change of the models' zooms or the archive's budget applies live", () => {
+  /** The zoom the models draw from is read each frame, as the bias is, and the budget trims the store in place. */
+  test("a change of the models' zoom or the archive's budget applies live", () => {
     const previous = settings.modelArchive("https://tiles.example.com/models.pmtiles");
-    expect(previous.data.modelArchive).toMatchObject({ minimumZoom: 13, mediumDetailZoom: 15, highDetailZoom: 16, detailSwitchMargin: 0.15 });
-    const zooms = planSettingsApplication(previous, previous.modelArchiveSettings({ minimumZoom: 14, mediumDetailZoom: 14.5, highDetailZoom: 16, detailSwitchMargin: 0 }));
-    expect(zooms.changedDomains).toEqual(domains("modelArchive"));
-    expect(zooms.actions).toEqual(actions("liveApply"));
-    expect(zooms.requiresRendererRecreation).toBe(false);
-    const budget = planSettingsApplication(previous, previous.modelArchiveSettings({ highDetailZoom: 17, memoryBudgetInBytes: 1000 }));
+    expect(previous.data.modelArchive).toMatchObject({ minimumZoom: 13 });
+    const zoom = planSettingsApplication(previous, previous.modelArchiveSettings({ minimumZoom: 14 }));
+    expect(zoom.changedDomains).toEqual(domains("modelArchive"));
+    expect(zoom.actions).toEqual(actions("liveApply"));
+    expect(zoom.requiresRendererRecreation).toBe(false);
+    const budget = planSettingsApplication(previous, previous.modelArchiveSettings({ minimumZoom: 15, memoryBudgetInBytes: 1000 }));
     expect(budget.actions).toEqual(actions("liveApply"));
   });
 

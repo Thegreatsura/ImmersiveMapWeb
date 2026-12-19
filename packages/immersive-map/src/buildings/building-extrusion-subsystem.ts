@@ -7,11 +7,12 @@
  * geometry straight into the world pass, before the ground, which then fails
  * its depth test under them, and the same geometry depth-only from the
  * light's camera into each window of the shadow map whose pass runs. Each
- * frame it names the building tiles in view, takes the ones the store has on
- * the GPU and what stands in for the rest (`placeBuildingTiles`): each tile
- * in its own square and never two over one ground, so nothing keeps tiles
- * apart per pixel, and a building casts once a window. A map without a
- * source of buildings draws none.
+ * frame it names the building tiles in view, each of the zoom the map's rings
+ * give its ground (`pyramidSquares`), takes the ones the store has on the GPU
+ * and what stands in for the rest (`placeBuildingTiles`): each tile in its
+ * own square and never two over one ground, so nothing keeps tiles apart per
+ * pixel, and a building casts once a window. A map without a source of
+ * buildings draws none.
  *
  * The buildings a drawn model stands in for
  * (`SceneModelFrameState.drawnModelIDs`) are left out of both the world pass
@@ -59,6 +60,7 @@ import type { StandingBuildings } from "../scene-models/model-tiles/model-tile-r
 import { TileSourceStencilPriority } from "../tile/drawers/depth-rank.ts";
 import type { VersionedTileStore } from "../tile/loading/versioned/versioned-tile-store.ts";
 import { visibleTileKey, type VisibleTile } from "../tile/placement/place-tile.ts";
+import { pyramidSquares } from "../tile/placement/pyramid-coverage.ts";
 import { BUILDING_LIFT_UNIFORM_BYTES, type StandingPipelines } from "../tile/pipelines/standing-pipelines.ts";
 import { squaresOverlap, standingCeiling, type StandingFrame, type StandingFrameState } from "../tile/subsystems/standing-frame.ts";
 import { quarterRuns } from "../tile/tile-quarters.ts";
@@ -66,10 +68,11 @@ import { type Tile, tileKey } from "../tile/tile.ts";
 import { quartersOutsideDisc, visibleQuarters } from "../tile/visibility/quarter-frustum.ts";
 import { TileDemandPriorityMath } from "../tile/visibility/tile-demand-priority-math.ts";
 import { ExtrusionRise } from "../utils/extrusion-rise.ts";
-import { BuildingRoofCoverage, coarsestRaisedZoom, placeBuildingTiles, wantedBuildingTiles } from "./building-coverage.ts";
+import { BuildingRoofCoverage, coarsestRaisedZoom, placeBuildingTiles } from "./building-coverage.ts";
 import { BuildingIndexCopier } from "./building-index-copier.ts";
 import { type BuildingLifts, BuildingReliefLifts } from "./building-relief-lifts.ts";
 import type { BuildingTile } from "./building-tile.ts";
+import { buildingTileZooms } from "./building-tile-zooms.ts";
 import { HiddenBuildingIndexBuffers, type HiddenBuildingIndices } from "./hidden-building-index-buffers.ts";
 
 /** The caster identity of a tile drawing nothing: every building of it is hidden. */
@@ -202,7 +205,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
 
   update(context: FrameContext): void {
     const { groundPlacements, relief, timeSeconds } = this.state();
-    const placements = this.planPlacements();
+    const placements = this.planPlacements(context.planningZoom);
     const extrusion = this.extrusion();
     const cameraRaises = context.planningZoom >= extrusion.buildingsMinimumZoom;
     const coarsestRaised = coarsestRaisedZoom(extrusion.buildingsMinimumZoom);
@@ -257,7 +260,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
   }
 
   /** The frame's building tiles: asks the store for the ones in view, nearest first, and places what is in. */
-  private planPlacements(): { placeIn: VisibleTile; quarters: number; tile: BuildingTile }[] {
+  private planPlacements(cameraZoom: number): { placeIn: VisibleTile; quarters: number; tile: BuildingTile }[] {
     this.tiles = 0;
     this.pending = 0;
     const store = this.store();
@@ -265,8 +268,9 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
       this.shown = [];
       return [];
     }
-    const { visibleTiles, centerWorldMercator, renderSurfaceMode } = this.state();
-    const wanted = TileDemandPriorityMath.sortedByCameraProximity(wantedBuildingTiles(visibleTiles, renderSurfaceMode === "flat"), centerWorldMercator, renderSurfaceMode);
+    const { visibleTiles, tileZoomLevel, centerWorldMercator, renderSurfaceMode } = this.state();
+    const squares = renderSurfaceMode === "flat" ? pyramidSquares(visibleTiles, tileZoomLevel, cameraZoom, buildingTileZooms) : [];
+    const wanted = TileDemandPriorityMath.sortedByCameraProximity(squares, centerWorldMercator, renderSurfaceMode);
     const unique = new Map<string, Tile>();
     for (const { tile } of wanted) if (!unique.has(tileKey(tile))) unique.set(tileKey(tile), tile);
     const { ready, pending } = store.contents([...unique.values()]);

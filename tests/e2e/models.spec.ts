@@ -77,16 +77,14 @@ async function settledModelFrame(page: Page, drawnModels: number): Promise<Model
   );
 }
 
-test("the model tiles and the app's glTF models draw on the flat map, and a tap on a model selects it", async ({ page }) => {
+test("the app's glTF models draw on the flat map, and a tap on a model selects it", async ({ page }) => {
   const errors = collectErrors(page);
-  // The camera over the sample tower, the Kremlin's model tile around it.
+  // The camera over the sample tower.
   await page.goto(`/?archive=${ARCHIVE}&modelArchive=${MODELS}&lon=37.6175&lat=55.752&zoom=16.4&pitch=40&globe=0&models=1&hud=0`);
   const frame = await settledModelFrame(page, 1);
   expect(frame.pendingSceneModelMeshes).toBe(0);
   expect(frame.renderedTiles).toBeGreaterThan(0);
   expect(frame.draws).toBeGreaterThan(0);
-  // The Kremlin's model tile stands in for its buildings: the frame names the models drawn.
-  expect(await page.evaluate(() => (window as any).map.renderer.models.state.drawnModelIDs.size)).toBeGreaterThan(0);
   // The tower stands at the point the camera looks at: the centre of the canvas.
   const box = (await page.locator("#map canvas").boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
@@ -95,6 +93,16 @@ test("the model tiles and the app's glTF models draw on the flat map, and a tap 
   expect(events.lastTapped).toBe(1);
   expect(events.selections).toBeGreaterThanOrEqual(1);
   expect(await page.evaluate(() => (window as any).map.selection.currentSelection())).toEqual({ kind: "sceneModel", objectID: 1 });
+  expect(errors).toEqual([]);
+});
+
+test("the model tiles draw on the ground of their own zoom", async ({ page }) => {
+  const errors = collectErrors(page);
+  // The fixture's model tiles are of zoom 14 alone, so the camera is at that zoom over the Kremlin.
+  await page.goto(`/?archive=${ARCHIVE}&modelArchive=${MODELS}&lon=37.6175&lat=55.752&zoom=14.4&pitch=40&globe=0&hud=0`);
+  await settledModelFrame(page, 0);
+  // The Kremlin's model tile stands in for its buildings: the frame names the models drawn.
+  expect(await page.evaluate(() => (window as any).map.renderer.models.state.drawnModelIDs.size)).toBeGreaterThan(0);
   expect(errors).toEqual([]);
 });
 

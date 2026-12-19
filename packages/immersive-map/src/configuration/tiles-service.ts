@@ -51,14 +51,14 @@ export const ImmersiveMapTilesService = Object.freeze({
   modelArchiveURL: "https://tiles.immersivemap.dev/models.pmtiles",
 
   /**
-   * The tiles of the hosted models by address, at zooms 14, 15 and 16.
+   * The tiles of the hosted models by address, at zooms 13 to 16.
    * HTTP 204 is a tile with no models, and each tile carries an ETag of its
    * own that a later request sends back.
    */
   modelTileURLTemplate: "https://tiles.immersivemap.dev/models/{z}/{x}/{y}.tile",
 
   /**
-   * The hosted buildings by address, zooms 13 to 15, with the models that
+   * The hosted buildings by address, zooms 13 to 16, with the models that
    * stand in for some of them named (`ImmersiveMapBuildingTileSource`). The
    * `1` is the format's version. HTTP 204 is a tile with no buildings, and
    * each tile carries an ETag that a later request sends back.

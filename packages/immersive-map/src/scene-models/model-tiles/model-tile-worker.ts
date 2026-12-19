@@ -32,8 +32,8 @@ import { TileAddressClient } from "../../tile/loading/tile-address-client.ts";
 import { clearPreparedTileDatabase, openPreparedTileDatabase, PreparedTileDiskCache } from "../../tile/loading/prepared-tile-cache.ts";
 import { VersionedTileSource, versionedTileFailure, type VersionedTileOutcome } from "../../tile/loading/versioned/versioned-tile-source.ts";
 import type { Tile } from "../../tile/tile.ts";
-import { modelTileDetailOfZoom } from "./model-tile-detail.ts";
 import { type FromModelTileWorker, type ModelTileMeta, modelTileDatabaseName, type ModelTileWorkerConfig, type ToModelTileWorker } from "./model-tile-worker-protocol.ts";
+import { modelTileZooms } from "./model-tile-zooms.ts";
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -67,7 +67,7 @@ async function initialize(config: ModelTileWorkerConfig): Promise<State> {
   const origin =
     config.tileAddresses === undefined
       ? { archive: new PMTilesArchiveClient(module, config.archiveURL, config.requestHeaders) }
-      : { addresses: new TileAddressClient(config.tileAddresses, config.requestHeaders), hasZoom: (zoom: number) => modelTileDetailOfZoom(zoom) !== undefined };
+      : { addresses: new TileAddressClient(config.tileAddresses, config.requestHeaders), hasZoom: (zoom: number) => zoom >= modelTileZooms.coarsest && zoom <= modelTileZooms.deepest };
   return { source: new VersionedTileSource(origin, cache), textureMode: config.textureMode === "astc" ? 0 : 1 };
 }
 

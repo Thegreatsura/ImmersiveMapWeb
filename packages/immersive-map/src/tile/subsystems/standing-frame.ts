@@ -24,6 +24,8 @@ import { TreeFrameUniformLayout, type StandingPipelines } from "../pipelines/sta
 export interface StandingFrameState {
   /** The frame's targets, what the building tiles are asked for by (`VisibleContentState.visibleTiles`). */
   readonly visibleTiles: readonly VisibleTile[];
+  /** The zoom of the finest targets (`VisibleContentState.tileZoomLevel`). */
+  readonly tileZoomLevel: number;
   /** The camera's centre, normalized world Mercator: the nearest building tiles load first. */
   readonly centerWorldMercator: Vec2;
   /** The ground's placements (`TilePlacementState.placeTilesContext`): the terrain the buildings are lifted by is theirs. */

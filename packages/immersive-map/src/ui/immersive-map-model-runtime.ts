@@ -107,7 +107,7 @@ export class ImmersiveMapModelRuntime {
       () => {
         const settings = options.settings();
         const modelArchive = settings.data.modelArchive;
-        return { zooms: modelArchive, riseSeconds: settings.scene.extrusion.riseSeconds, depthBias: (zoom) => modelDepthBias(modelArchive, zoom) };
+        return { minimumZoom: modelArchive.minimumZoom, riseSeconds: settings.scene.extrusion.riseSeconds, depthBias: (zoom) => modelDepthBias(modelArchive, zoom) };
       },
       options.modelTileFrame,
       this.state,

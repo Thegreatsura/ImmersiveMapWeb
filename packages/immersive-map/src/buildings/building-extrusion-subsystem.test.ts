@@ -6,6 +6,7 @@
 // out, from zoom 13 on.
 
 import { beforeAll, describe, expect, test } from "vitest";
+import type { ViewMode } from "../camera/view-mode.ts";
 import type { ExtrusionSettings } from "../configuration/scene-settings.ts";
 import { ImmersiveMapProjection } from "../geo/immersive-map-projection.ts";
 import { DrawParameters } from "../render/core/draw-parameters.ts";
@@ -16,6 +17,7 @@ import type { VisibleTile } from "../tile/placement/place-tile.ts";
 import { StandingPipelines } from "../tile/pipelines/standing-pipelines.ts";
 import type { StandingFrame, StandingFrameState } from "../tile/subsystems/standing-frame.ts";
 import { type Tile, tileKey } from "../tile/tile.ts";
+import { quarterChild } from "../tile/tile-quarters.ts";
 import { daySettings } from "../testing/day-settings.ts";
 import { makeTestParser, prepareBuildings, type TestBuilding } from "../testing/building-tiles.ts";
 import { makeFakeDevice, makeFakePass } from "../testing/fake-gpu.ts";
@@ -65,12 +67,12 @@ function makeScene(tiles: readonly Tile[], options: Partial<ExtrusionSettings> =
     removeSource: () => void (source = undefined),
     change: (next: Partial<ExtrusionSettings>) => void (extrusion = { ...extrusion, ...next }),
     /** One frame looking at `visibleTiles`. */
-    update(visibleTiles: VisibleTile[], planningZoom: number, timeSeconds: number): void {
+    update(visibleTiles: VisibleTile[], planningZoom: number, timeSeconds: number, renderSurfaceMode: ViewMode = "flat"): void {
       // A camera that sees the whole of the tiles from straight above.
       const { tile } = visibleTiles[0]!;
       const [x, y, size] = ImmersiveMapProjection.flatTileOriginAndSize(tile.x, tile.y, tile.z, 0, [0, 0], 1);
       const projectionView = new Float64Array([1 / size, 0, 0, 0, 0, 1 / size, 0, 0, 0, 0, 0, 0, -(x + size / 2) / size, -(y + size / 2) / size, 0.5, 1]);
-      state = { visibleTiles, centerWorldMercator: [0.6, 0.3], groundPlacements: [], treePlacements: [], renderSurfaceMode: "flat", flatRenderState: { pan: [0, 0], renderMapSize: 1 }, timeSeconds, projectionView };
+      state = { visibleTiles, tileZoomLevel: tile.z, centerWorldMercator: [0.6, 0.3], groundPlacements: [], treePlacements: [], renderSurfaceMode, flatRenderState: { pan: [0, 0], renderMapSize: 1 }, timeSeconds, projectionView };
       subsystem.update({ ...context, planningZoom });
     },
     draw() {
@@ -152,6 +154,28 @@ describe("BuildingExtrusionSubsystem", () => {
     expect(scene.subsystem.pendingCount).toBe(1);
     expect(scene.subsystem.standing.map((s) => s.placeIn.tile)).toEqual([tile14]);
     expect(scene.subsystem.casters[0]!.riseStep).toBe(1);
+  });
+
+  test("past the map's deepest zoom the zoom 15 tile stands until the zoom 16 tiles are in, quarter by quarter", () => {
+    const finer = [0, 1, 2, 3].map((quarter) => quarterChild(tile15, quarter));
+    const scene = makeScene([tile15, finer[0]!]);
+    scene.update(lookingAt(tile15), 15.9, 0);
+    expect(scene.subsystem.tileCount).toBe(1);
+    scene.update(lookingAt(tile15), 16, 1);
+    expect(scene.subsystem.tileCount).toBe(4);
+    expect(scene.subsystem.pendingCount).toBe(3);
+    expect(scene.subsystem.casters.map(({ placeIn, quarters }) => [placeIn.tile.z, quarters]).sort()).toEqual([[15, 0b1110], [16, 0b1111]]);
+
+    const arrived = makeScene(finer);
+    arrived.update(lookingAt(tile15), 17.5, 0);
+    expect(arrived.subsystem.standing.map((s) => s.placeIn.tile), "a closer camera stretches zoom 16").toEqual(expect.arrayContaining(finer));
+  });
+
+  test("off the flat map no building tile is asked for", () => {
+    const scene = makeScene([tile14]);
+    scene.update(lookingAt(tile14), 14, 0, "spherical");
+    expect(scene.subsystem.tileCount).toBe(0);
+    expect(scene.draw()).toEqual([]);
   });
 
   test("a map without a source of buildings draws none", () => {

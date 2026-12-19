@@ -1,0 +1,103 @@
+// Copyright (c) 2025-2026 Artem Bobkin.
+// SPDX-License-Identifier: MIT
+
+// The tiles the buildings and the models show over the map's rings, as the
+// engine asks the core for them (the Swift `PyramidCoverageTests`): each
+// ground in the tile of its own zoom, and no ground in two.
+
+import { describe, expect, test } from "vitest";
+import { buildingTileZooms } from "../../buildings/building-tile-zooms.ts";
+import { modelTileZooms } from "../../scene-models/model-tiles/model-tile-zooms.ts";
+import { type Tile, tilesShareGround } from "../tile.ts";
+import { quarterChild } from "../tile-quarters.ts";
+import { type VisibleTile, visibleTileKey } from "./place-tile.ts";
+import { pyramidNeighbours, pyramidSquares } from "./pyramid-coverage.ts";
+
+const cell: Tile = { z: 14, x: 9908, y: 5140 };
+const near: Tile = { z: 15, x: 19900, y: 10300 };
+const children = (tile: Tile): Tile[] => [0, 1, 2, 3].map((quarter) => quarterChild(tile, quarter));
+const visible = (tiles: readonly Tile[], worldWrap = 0): VisibleTile[] => tiles.map((tile) => ({ tile, worldWrap }));
+const squares = (targets: readonly VisibleTile[], base: number, camera: number) => pyramidSquares(targets, base, camera, buildingTileZooms);
+const keys = (tiles: readonly VisibleTile[]) => new Set(tiles.map(visibleTileKey));
+
+function expectNoSharedGround(tiles: readonly VisibleTile[]): void {
+  const shared = tiles.flatMap((a, i) => tiles.slice(i + 1).filter((b) => a.worldWrap === b.worldWrap && tilesShareGround(a.tile, b.tile)).map((b) => [a, b]));
+  expect(shared).toEqual([]);
+}
+
+describe("pyramidSquares", () => {
+  test("both pyramids have the same zooms", () => {
+    expect(buildingTileZooms).toEqual({ coarsest: 13, deepest: 16 });
+    expect(modelTileZooms).toEqual(buildingTileZooms);
+  });
+
+  test("each target shows the tile of its own zoom, and nothing under zoom 13", () => {
+    const far: Tile = { z: 13, x: 4000, y: 2000 };
+    const farther: Tile = { z: 12, x: 1000, y: 1000 };
+    expect(squares(visible([near, cell, far, farther]), 15, 15.4)).toEqual(visible([near, cell, far]));
+    const copies = [...visible([cell]), ...visible([cell], 1)];
+    expect(squares(copies, 14, 14)).toEqual(copies);
+    expect(squares([], 14, 14)).toEqual([]);
+  });
+
+  /** The map's tiles end at zoom 15 and are stretched from there on. The pyramid has zoom 16, and only the finest targets stand for it. */
+  test("the finest targets show the camera's zoom", () => {
+    expect(squares(visible([near, cell]), 15, 15.9)).toEqual(visible([near, cell]));
+    expect(squares(visible([near, cell]), 15, 16)).toEqual(visible([...children(near), cell]));
+    expect(squares(visible([near]), 15, 19), "none deeper than the pyramid").toEqual(visible(children(near)));
+  });
+
+  test("targets deeper than the pyramid share its deepest tile", () => {
+    const deepest: Tile = { z: 16, x: 39616, y: 20480 };
+    expect(squares(visible(children(deepest)), 17, 17.5)).toEqual(visible([deepest]));
+  });
+
+  /** A far ring's tile partly under a nearer ring's: the ground left to it goes to its children. */
+  test("a coarse tile gives its ground to its children where a finer one is", () => {
+    const quarters = children(cell);
+    expect(keys(squares(visible([quarters[0]!, cell]), 15, 15))).toEqual(keys(visible(quarters)));
+    const result = squares(visible([quarters[0]!, { z: 13, x: cell.x >> 1, y: cell.y >> 1 }]), 15, 17);
+    expectNoSharedGround(result);
+    // The near tile in zoom 16, its siblings, and the siblings of the tile over them.
+    expect(result).toHaveLength(4 + 3 + 3);
+  });
+
+  /** The rings of a tilted camera, as the map lays them, at each zoom. */
+  test.each([13, 14, 15])("no ground is in two tiles, whatever the rings of base zoom %d", (baseZoom) => {
+    for (let offset = 0; offset < 4; offset++) {
+      const x = (19830 >> (15 - baseZoom)) + offset;
+      const y = (10242 >> (15 - baseZoom)) + (offset >> 1);
+      const targets: VisibleTile[] = [];
+      for (const [drop, rings] of [[0, 1], [1, 3], [2, 5]] as const) {
+        for (let dy = -rings; dy <= rings; dy++) {
+          for (let dx = -rings; dx <= rings; dx++) targets.push({ tile: { z: baseZoom - drop, x: (x + dx) >> drop, y: (y + dy) >> drop }, worldWrap: 0 });
+        }
+      }
+      const result = squares(targets, baseZoom, baseZoom + 1.5);
+      expectNoSharedGround(result);
+      const neighbours = pyramidNeighbours(result, baseZoom, [x, y], undefined);
+      expect(neighbours.length).toBeGreaterThan(0);
+      expectNoSharedGround([...result, ...neighbours]);
+    }
+  });
+});
+
+describe("pyramidNeighbours", () => {
+  test("are the ring around the squares, and end at the reach", () => {
+    const alone = visible([cell]);
+    const ring = pyramidNeighbours(alone, 14, [cell.x, cell.y], undefined);
+    expect(ring).toHaveLength(8);
+    expect(keys(ring)).not.toContain(visibleTileKey(alone[0]!));
+    expect(pyramidNeighbours(alone, 14, [cell.x, cell.y], 0), "nothing stands past the last ring").toEqual([]);
+    expect(pyramidNeighbours(alone, 14, [cell.x - 1, cell.y], 1), "the column past the ring is left out").toHaveLength(5);
+    expect(pyramidNeighbours([], 14, [cell.x, cell.y], undefined)).toEqual([]);
+  });
+
+  /** The world wraps in x and ends in y. */
+  test("cross the seam into the next copy and stop at the edge", () => {
+    const at = (x: number, y: number, worldWrap = 0): VisibleTile => ({ tile: { z: 14, x, y }, worldWrap });
+    const ring = pyramidNeighbours([at(0, 0)], 14, [0, 0], 1);
+    expect(ring).toHaveLength(5);
+    expect(keys(ring)).toEqual(keys([at(16383, 0, -1), at(16383, 1, -1), at(1, 0), at(0, 1), at(1, 1)]));
+  });
+});

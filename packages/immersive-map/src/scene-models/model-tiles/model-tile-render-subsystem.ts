@@ -12,17 +12,14 @@
  * the flat map as the buildings do. Like the buildings, they draw on the
  * flat map only.
  *
- * The archive holds the models at up to three levels of detail, each in
- * the tiles of one zoom (`ModelTileDetail`), and a frame shows one: the
- * camera zoom's, by the zooms of `ModelArchiveSettings`, read from the
- * frame's settings so a change applies live. Which tiles draw while the
- * camera crosses from one level to the next is the planner's answer
- * (`planModelTiles`): the level on screen stays until the next one is
- * loaded over the same ground.
+ * Which tiles those are follows the map's rings: each piece of ground shows
+ * the archive's tile of the zoom the map gives it, so the models far from the
+ * camera are the light ones of the coarse tiles. Which tiles draw while some
+ * are on their way is the planner's answer (`planModelTiles`).
  *
  * A tile draws from the models' zoom on (`ModelArchiveSettings.minimumZoom`),
  * coming up out of the ground whole (`ExtrusionRise`); a tile taking over
- * the ground of standing models, another level's, or of standing buildings
+ * the ground of standing models, another zoom's, or of standing buildings
  * keeps their height. The ids of the models of a drawn tile go into the
  * frame (`SceneModelFrameState.drawnModelIDs`), and the buildings' drawer
  * leaves out the buildings that name them, in the same frame. The models of
@@ -65,9 +62,8 @@ import type { FlatRenderState } from "../../presentation/resolved-presentation-s
 import type { ViewMode } from "../../camera/view-mode.ts";
 import type { ModelPipelines } from "../pipelines/model-pipelines.ts";
 import type { ModelTileMesh, ModelTileUploader } from "./model-tile-mesh.ts";
-import type { ModelTileDetail } from "./model-tile-detail.ts";
-import { modelTilePlacement, wantedModelTiles } from "./model-tile-placement.ts";
-import { type ModelTileDetailZooms, modelTileDetailAtZoom, modelTileZoomOfDetail, planModelTiles } from "./model-tile-planner.ts";
+import { type ModelTileCoverage, modelTilePlacement, wantedModelTiles } from "./model-tile-placement.ts";
+import { planModelTiles } from "./model-tile-planner.ts";
 import { runTriangleCount, type SampleGrid, sampleGrid, visibleModelRuns } from "./model-tile-culling.ts";
 import type { ModelTileTriangleCuller, TriangleCullJob } from "./model-tile-triangle-culler.ts";
 
@@ -75,10 +71,8 @@ import type { ModelTileTriangleCuller, TriangleCullJob } from "./model-tile-tria
 export interface ModelTileFrameInput {
   readonly renderSurfaceMode: ViewMode;
   readonly planningZoom: number;
-  /** The coverage's map tiles, finest first (`VisibleContentState.visibleTiles`). */
-  readonly visibleTiles: readonly VisibleTile[];
-  /** The zoom of the coverage's finest map tiles (`VisibleContentState.tileZoomLevel`). */
-  readonly tileZoomLevel: number;
+  /** The frame's coverage, what the model tiles are asked for by. */
+  readonly visibleContent: ModelTileCoverage;
   readonly flatRenderState: FlatRenderState;
   readonly projectionView: Mat4;
   readonly timeSeconds: number;
@@ -88,10 +82,10 @@ export interface ModelTileFrameInput {
   readonly shadowFrameState: ShadowFrameState | undefined;
 }
 
-/** How the models draw, read each frame so a change of the bias or of the zooms applies live. */
+/** How the models draw, read each frame so a change of the bias or of the zoom applies live. */
 export interface ModelTileDrawSettings {
-  /** The zooms the models draw from and their levels of detail show from (`ModelArchiveSettings`). */
-  readonly zooms: ModelTileDetailZooms;
+  /** The camera zoom the models draw from (`ModelArchiveSettings.minimumZoom`). */
+  readonly minimumZoom: number;
   /** `ExtrusionSettings.riseSeconds`. */
   readonly riseSeconds: number;
   /** `modelDepthBias` at a camera zoom. */
@@ -137,9 +131,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
   private depthBias = 0;
   /** How many model tiles the last frame waited for (`FrameEvent.pendingSceneModelMeshes` adds them). */
   pendingCount = 0;
-  /** The level of detail the last frame showed (`modelTileDetailAtZoom`). */
-  private detail: ModelTileDetail | undefined;
-  /** The tiles the last frame drew, which stay on screen while the tiles of another level load (`planModelTiles`). */
+  /** The tiles the last frame drew, which stay on screen while the tiles in their place load (`planModelTiles`). */
   private shownTiles: VisibleTile[] = [];
   /** The models' ids of the meshes last drawn (`modelIDs`). */
   private namedModels: { readonly meshes: ReadonlySet<ModelTileMesh>; readonly ids: ReadonlySet<string> } = { meshes: new Set(), ids: new Set() };
@@ -173,14 +165,9 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     this.uploader?.pump();
     const input = this.input();
     const settings = this.settings();
-    const isRaised = input.renderSurfaceMode === "flat" && context.planningZoom >= settings.zooms.minimumZoom;
-    const detail = modelTileDetailAtZoom(context.planningZoom, this.detail, settings.zooms);
-    this.detail = detail;
-    const zoom = modelTileZoomOfDetail(detail, store.missingZooms);
-    // Below the models' zoom the map's base tiles are coarser than every
-    // level and want none: nothing is loaded ahead.
-    const baseMapZoom = isRaised ? input.tileZoomLevel : Number.POSITIVE_INFINITY;
-    const wanted = zoom === undefined ? [] : wantedModelTiles(input.visibleTiles, zoom, baseMapZoom);
+    const isRaised = input.renderSurfaceMode === "flat" && context.planningZoom >= settings.minimumZoom;
+    // Below the models' zoom nothing is loaded ahead.
+    const wanted = isRaised ? wantedModelTiles(input.visibleContent, context.planningZoom) : [];
     const tiles: Tile[] = [];
     const seenTiles = new Set<string>();
     for (const w of wanted) {
@@ -210,14 +197,14 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
       this.shownTiles,
     );
     const state = this.sceneModelState;
-    // Below their zoom the tiles draw nothing and stand in for no building:
-    // the buildings, if they draw there, stay whole.
-    const drawn: VisibleTile[] = isRaised ? plan.drawn : [];
+    // Below their zoom no tile is wanted, so none draws or stands in for a
+    // building: the buildings, if they draw there, stay whole.
+    const { drawn } = plan;
     this.shownTiles = drawn;
     const time = input.timeSeconds;
-    // A tile of one level of detail takes the height of the tiles of another
-    // it comes in over. A model coming in over standing buildings replaces
-    // them at their height, at once.
+    // A tile takes the height of the tiles of another zoom it comes in over. A
+    // model coming in over standing buildings replaces them at their height,
+    // at once.
     this.rise.advance(drawn, time, settings.riseSeconds, squaresOverlap, (tile) => {
       let since: number | undefined;
       for (const buildings of input.standingBuildings) {

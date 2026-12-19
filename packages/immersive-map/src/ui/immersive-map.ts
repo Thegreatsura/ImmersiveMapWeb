@@ -637,7 +637,7 @@ export class ImmersiveMapRenderer {
     });
     const flattening = settings.tiles.groundFlattening;
     this.tileState = { placements: [], renderSurfaceMode: "flat", flatRenderState: { pan: [0, 0], renderMapSize: 1 }, globe: { panX: 0, panY: 0, radius: 1, transition: 1 } };
-    this.standingState = { visibleTiles: [], centerWorldMercator: [0.5, 0.5], groundPlacements: [], treePlacements: [], renderSurfaceMode: "flat", flatRenderState: this.tileState.flatRenderState, timeSeconds: 0, projectionView: new Float64Array(16) };
+    this.standingState = { visibleTiles: [], tileZoomLevel: 0, centerWorldMercator: [0.5, 0.5], groundPlacements: [], treePlacements: [], renderSurfaceMode: "flat", flatRenderState: this.tileState.flatRenderState, timeSeconds: 0, projectionView: new Float64Array(16) };
     const tileState = (): TileFrameState => this.tileState;
     const standingState = (): StandingFrameState => this.standingState;
     const sceneState = (): SceneFrameState | undefined => this.sceneState;
@@ -1518,6 +1518,7 @@ export class ImmersiveMapRenderer {
     };
     this.standingState = {
       visibleTiles: visibleContent.visibleTiles,
+      tileZoomLevel: visibleContent.tileZoomLevel,
       centerWorldMercator: center,
       groundPlacements: placement.placeTilesContext.tilePlacements,
       treePlacements: placement.treePlaceTilesContext.tilePlacements,
@@ -1550,8 +1551,7 @@ export class ImmersiveMapRenderer {
     this.modelTileFrame = {
       renderSurfaceMode: presentation.renderSurfaceMode,
       planningZoom: cameraFrame.planningZoom,
-      visibleTiles: visibleContent.visibleTiles,
-      tileZoomLevel: visibleContent.tileZoomLevel,
+      visibleContent,
       flatRenderState: presentation.flatRenderState,
       projectionView: cameraFrame.cameraMatrices.projectionView,
       timeSeconds: now,

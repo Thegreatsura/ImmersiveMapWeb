@@ -10,7 +10,7 @@ import { describe, expect, test } from "vitest";
 import type { VisibleTile } from "../tile/placement/place-tile.ts";
 import { quartersAll } from "../tile/tile-quarters.ts";
 import { type Tile, tileKey } from "../tile/tile.ts";
-import { type BuildingTileState, coarsestRaisedZoom, placeBuildingTiles, wantedBuildingTiles } from "./building-coverage.ts";
+import { type BuildingTileState, coarsestRaisedZoom, placeBuildingTiles } from "./building-coverage.ts";
 
 const v = (z: number, x: number, y: number, worldWrap = 0): VisibleTile => ({ tile: { z, x, y }, worldWrap });
 const parent = v(14, 10706, 7004);
@@ -23,17 +23,8 @@ const stateOf =
   };
 const none = (): Tile[] => [];
 
-describe("wantedBuildingTiles", () => {
-  test("asks for the buildings' own zooms, a deeper target for the deepest, none under 13 or off the flat map", () => {
-    expect(wantedBuildingTiles([v(13, 5353, 3502), v(14, 10707, 7005, 1)], true)).toEqual([v(13, 5353, 3502), v(14, 10707, 7005, 1)]);
-    expect(wantedBuildingTiles([v(16, 42824, 28016), v(16, 42825, 28017)], true)).toEqual([v(15, 21412, 14008)]);
-    expect(wantedBuildingTiles([v(12, 2676, 1751)], true)).toEqual([]);
-    expect(wantedBuildingTiles([parent], false)).toEqual([]);
-  });
-
-  test("buildings rise from 13 on for a camera that raises them there", () => {
-    expect(coarsestRaisedZoom(13)).toBe(13);
-  });
+test("buildings rise from 13 on for a camera that raises them there, and never from past the deepest zoom", () => {
+  expect([13, 15.9, 16.5, 18].map(coarsestRaisedZoom)).toEqual([13, 15, 16, 16]);
 });
 
 describe("placeBuildingTiles", () => {
@@ -52,6 +43,15 @@ describe("placeBuildingTiles", () => {
     const finer = placed.filter((p) => p.placeIn.tile.z === 15);
     expect(finer.length === 0 ? coarse.quarters : coarse.quarters & 1, "one tile a piece of ground").toBe(finer.length === 0 ? quartersAll : 0);
     expect(placeBuildingTiles(children, stateOf(children), [parent], none).map((p) => p.placeIn)).toEqual(children);
+  });
+
+  test("tiles of two zooms draw together, each whole on its own ground", () => {
+    const mixed = [v(16, 42824, 28016), v(16, 42825, 28016), v(16, 42824, 28017), v(16, 42825, 28017), ...children.slice(1)];
+    expect(placeBuildingTiles(mixed, stateOf(mixed), [], none)).toEqual(mixed.map((placeIn) => ({ placeIn, quarters: quartersAll })));
+  });
+
+  test("nothing stands in for a tile the source does not have", () => {
+    expect(placeBuildingTiles([children[0]!], stateOf([], [children[0]!]), [parent], () => [parent.tile])).toEqual([]);
   });
 
   test("zooming out, the finer tiles stand until the coarser one is in", () => {

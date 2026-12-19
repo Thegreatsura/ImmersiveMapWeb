@@ -19,7 +19,7 @@ import initModels, { Archive as ModelArchive } from "../packages/immersive-map/s
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ARCHIVE = "https://tiles.immersivemap.dev/20260922.pmtiles";
 const TERRAIN = "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp";
-// The published model archive: PMTiles v3, gzip tiles and directories, zoom 14 only (the high level of detail alone: the map shows it in place of the levels it lacks).
+// The published model archive: PMTiles v3, gzip tiles and directories, zoom 14 only, so its models show on the ground the map shows at zoom 14 and nowhere else.
 const MODELS = "https://tiles.immersivemap.dev/models.pmtiles";
 const out = join(root, "fixtures");
 

@@ -75,18 +75,15 @@ describe("VersionedTileStore", () => {
     expect(loads).toBe(1);
   });
 
-  it("remembers a zoom the source lacks, so the frame shows another level in its place", async () => {
+  it("asks for a tile of a zoom the source lacks once", async () => {
     const coarse: Tile = { x: 2476, y: 1280, z: 12 };
     const { store, invalidations } = makeStore((tile) => Promise.resolve(tile.z === 14 ? { kind: "missing" } : { kind: "zoomMissing" }));
     store.contents([tileA, coarse]);
     await invalidations(2);
-    // A tile the source lacks says nothing of its zoom.
-    expect([...store.missingZooms]).toEqual([12]);
-    // And the tile is not asked for again.
     expect(store.contents([coarse]).pending).toEqual([]);
   });
 
-  it("answers a tile of another level only if it is loaded, and holds it for the frame that draws it", async () => {
+  it("answers a tile of another zoom only if it is loaded, and holds it for the frame that draws it", async () => {
     const { store, invalidations } = makeStore(tileLoad, { costLimitBytes: 1 });
     expect(store.heldContents(tileA)).toBeUndefined();
     // Nothing was loaded for the asking.

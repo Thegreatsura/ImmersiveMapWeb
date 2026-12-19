@@ -4,13 +4,11 @@
 import { describe, expect, it } from "vitest";
 import type { VisibleTile } from "../../tile/placement/place-tile.ts";
 import { type Tile, tileKey } from "../../tile/tile.ts";
-import { modelTileDetailOfZoom, modelTileDetailZoom } from "./model-tile-detail.ts";
-import { type ModelTileDetailZooms, modelTileDetailAtZoom, modelTileZoomOfDetail, planModelTiles } from "./model-tile-planner.ts";
-import { daySettings } from "../../testing/day-settings.ts";
+import { planModelTiles } from "./model-tile-planner.ts";
 
 /**
- * Swift `ModelTilePlannerTests`: which level of detail a frame shows, and
- * which model tiles it draws while the tiles of that level are on their way.
+ * Swift `ModelTilePlannerTests`: which model tiles a frame draws while the
+ * ones it wants are on their way.
  */
 
 /** A zoom 14 tile, its four zoom 15 tiles and the zoom 16 tiles of the first of them. */
@@ -33,57 +31,6 @@ function plan(wantedTiles: readonly Tile[], sets: { ready?: readonly Tile[]; pen
   );
 }
 
-const zooms = (options: Partial<ModelTileDetailZooms>): ModelTileDetailZooms => ({ minimumZoom: 12, mediumDetailZoom: 14, highDetailZoom: 15.5, detailSwitchMargin: 0.15, ...options });
-
-describe("the levels of detail", () => {
-  it("are the tiles of zooms 14, 15 and 16", () => {
-    expect([modelTileDetailZoom("low"), modelTileDetailZoom("medium"), modelTileDetailZoom("high")]).toEqual([14, 15, 16]);
-    expect(modelTileDetailOfZoom(15)).toBe("medium");
-    expect(modelTileDetailOfZoom(13)).toBeUndefined();
-  });
-
-  it("are the camera zoom's", () => {
-    const settings = daySettings.data.modelArchive;
-    expect(modelTileDetailAtZoom(14.5, undefined, settings)).toBe("low");
-    expect(modelTileDetailAtZoom(15, undefined, settings)).toBe("medium");
-    expect(modelTileDetailAtZoom(15.9, undefined, settings)).toBe("medium");
-    expect(modelTileDetailAtZoom(16, undefined, settings)).toBe("high");
-    expect(modelTileDetailAtZoom(19, undefined, settings)).toBe("high");
-  });
-
-  /** Below the models' zoom the level is the one that zoom shows, so its tiles are the ones loaded when the camera arrives. */
-  it("below the minimum zoom are the one it shows", () => {
-    expect(modelTileDetailAtZoom(12, undefined, zooms({ minimumZoom: 14.5, mediumDetailZoom: 14, highDetailZoom: 16 }))).toBe("medium");
-  });
-
-  /** A camera resting on a level's zoom keeps the level it has. */
-  it("return only past the margin", () => {
-    const settings = zooms({ detailSwitchMargin: 0.2 });
-    // Up at the zoom.
-    expect(modelTileDetailAtZoom(14, "low", settings)).toBe("medium");
-    expect(modelTileDetailAtZoom(13.9, "medium", settings)).toBe("medium");
-    expect(modelTileDetailAtZoom(13.79, "medium", settings)).toBe("low");
-    expect(modelTileDetailAtZoom(15.4, "high", settings)).toBe("high");
-    // Two levels at once.
-    expect(modelTileDetailAtZoom(13, "high", settings)).toBe("low");
-    expect(modelTileDetailAtZoom(16, "low", settings)).toBe("high");
-  });
-
-  /** An archive baked without a level shows the nearest it has. */
-  it("missing from the archive are the nearest it holds", () => {
-    expect(modelTileZoomOfDetail("low", new Set())).toBe(14);
-    expect(modelTileZoomOfDetail("medium", new Set())).toBe(15);
-    expect(modelTileZoomOfDetail("high", new Set())).toBe(16);
-    // An archive of zoom 16 alone.
-    expect(modelTileZoomOfDetail("low", new Set([14, 15]))).toBe(16);
-    // A finer one before a coarser.
-    expect(modelTileZoomOfDetail("medium", new Set([15]))).toBe(16);
-    expect(modelTileZoomOfDetail("high", new Set([16]))).toBe(15);
-    expect(modelTileZoomOfDetail("high", new Set([15, 16]))).toBe(14);
-    expect(modelTileZoomOfDetail("medium", new Set([14, 15, 16]))).toBeUndefined();
-  });
-});
-
 describe("planModelTiles", () => {
   it("draws the loaded tiles, and the pending ones wait", () => {
     const result = plan(fine, { ready: [fine[0]!, fine[1]!], pending: [fine[2]!] });
@@ -100,7 +47,7 @@ describe("planModelTiles", () => {
     expect(arrived.drawn).toEqual(wanted([fine[0]!, fine[1]!]));
   });
 
-  /** The nearest loaded level stands in, and only over its own ground. */
+  /** The nearest loaded zoom stands in, and only over its own ground. */
   it("lets the nearest coarser tile stand in over its own ground", () => {
     const other: Tile = { x: 39618, y: 20480, z: 16 };
     const result = plan([...fine, other], { ready: [fine[0]!, other], pending: [fine[1]!], loaded: [middle[0]!] });
@@ -108,13 +55,13 @@ describe("planModelTiles", () => {
     expect(result.drawn).toEqual(wanted([middle[0]!, other]));
   });
 
-  /** Zooming in from the middle level: its tiles on screen stand in for the full ones, not the lightest tile over them, loaded as it is. */
-  it("lets the level on screen stand in before a coarser one", () => {
+  /** Zooming in from zoom 15: its tiles on screen stand in for the finer ones, not the coarser tile over them, loaded as it is. */
+  it("lets the tiles on screen stand in before a coarser one", () => {
     const result = plan(fine, { pending: fine, loaded: [coarse, middle[0]!], shown: [middle[0]!] });
     expect(result.drawn).toEqual(wanted([middle[0]!]));
   });
 
-  /** Zooming out from the full level: its tiles on screen stand in for the middle one, not the lightest tile over them. */
+  /** Zooming out from zoom 16: its tiles on screen stand in for the coarser one, not the tile over them. */
   it("lets the finer tiles on screen stand in before a coarser one", () => {
     const result = plan([middle[0]!], { pending: [middle[0]!], loaded: [coarse, ...fine], shown: fine });
     expect(new Set(result.drawn.map((t) => tileKey(t.tile)))).toEqual(keys(fine));
@@ -144,5 +91,17 @@ describe("planModelTiles", () => {
   it("keeps a stand-in in the copy of the world", () => {
     const result = planModelTiles(wanted([fine[0]!], 1), () => "pending", (tile) => tileKey(tile) === tileKey(coarse));
     expect(result.drawn).toEqual(wanted([coarse], 1));
+  });
+
+  /** The near ring and the far one at once: each tile draws itself, and a coarser one stands in for the tiles of both zooms under it. */
+  it("draws tiles of two zooms together", () => {
+    const mixed = [...fine, ...middle.slice(1)];
+    expect(new Set(plan(mixed, { ready: mixed }).drawn.map((t) => tileKey(t.tile)))).toEqual(keys(mixed));
+    expect(plan(mixed, { ready: mixed.slice(0, -1), pending: [middle[3]!], loaded: [coarse] }).drawn).toEqual(wanted([coarse]));
+  });
+
+  /** Ground whose own tile has no models shows no other zoom's. */
+  it("lets nothing stand in for a tile the archive does not have", () => {
+    expect(plan([middle[0]!], { loaded: [coarse, fine[0]!] }).drawn).toEqual([]);
   });
 });

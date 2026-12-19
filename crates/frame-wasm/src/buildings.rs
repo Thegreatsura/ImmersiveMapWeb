@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 //! The binding of what a frame does with the building tiles
-//! (`map_frame::buildings`): which tiles it wants and draws, in which
-//! quarters, the roofs over a point of the ground, the trees off those
+//! (`map_frame::buildings`): which tiles it draws, in which quarters, the roofs over a point of the ground, the trees off those
 //! roofs, and a tile's indices without the buildings a model stands in for.
 //! The squares and the draws cross as flat Int32Arrays, whose records
 //! `map_frame::buildings::coverage` states. The TypeScript side is
@@ -25,13 +24,8 @@ pub fn coarsest_raised_building_zoom(minimum_zoom: f64) -> i32 {
     coverage::coarsest_raised_zoom(minimum_zoom)
 }
 
-/// The building tiles under the frame's targets, in their order, each once.
-#[wasm_bindgen(js_name = wantedBuildingTiles)]
-pub fn wanted_building_tiles(targets: &[i32], on_flat_map: bool) -> Vec<i32> {
-    coverage::wanted_flat(targets, on_flat_map)
-}
-
-/// The frame's draws. `states` is a byte for each wanted square (0 on the
+/// The frame's draws. `wanted` are squares of which no two share ground
+/// (`pyramid::pyramid_squares`), of any zooms. `states` is a byte for each wanted square (0 on the
 /// GPU, 1 known to be empty, 2 not in), `shown` the squares the last frame
 /// drew, `held` every building tile on the GPU.
 #[wasm_bindgen(js_name = placeBuildingTiles)]

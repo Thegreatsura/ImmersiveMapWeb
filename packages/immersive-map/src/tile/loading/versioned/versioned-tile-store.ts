@@ -18,8 +18,7 @@
  * budget, and then the longest unused go first.
  *
  * A tile the source does not have is remembered as empty and never asked
- * again. A zoom the source does not have is remembered too
- * (`missingZooms`). A tile that could not be fetched is asked again after a
+ * again, and so is a tile of a zoom the source does not have. A tile that could not be fetched is asked again after a
  * pause that grows with each failure, or as long as the host asks, for as
  * long as a frame wants it. A tile whose bytes are not a tile this engine
  * reads is reported once and not asked again (the worker drops the copy it
@@ -94,7 +93,6 @@ export class VersionedTileStore<Contents extends VersionedTileContents> {
   private readonly states = new Map<string, LoadState>();
   private readonly emptyTiles = new Set<string>();
   private wantedTiles: Set<string> = new Set();
-  private readonly zoomsTheSourceLacks = new Set<number>();
   /**
    * The tiles taken over from the store before this one, let go once every
    * wanted tile is this store's own. One map however many stores follow each
@@ -201,11 +199,6 @@ export class VersionedTileStore<Contents extends VersionedTileContents> {
     return this.emptyTiles.has(tileKey(tile));
   }
 
-  /** The zooms the source holds no tiles of, as far as the loads so far have found. */
-  get missingZooms(): ReadonlySet<number> {
-    return this.zoomsTheSourceLacks;
-  }
-
   /** Releases what the last frame did not want (the Swift memory warning). */
   handleMemoryWarning(): void {
     this.release(this.cache.trim(0, this.wantedTiles));
@@ -262,10 +255,7 @@ export class VersionedTileStore<Contents extends VersionedTileContents> {
 
   private startLoad(tile: Tile, key: string): void {
     this.options.load(tile).then(
-      (outcome) => {
-        if (outcome.kind === "zoomMissing") this.zoomsTheSourceLacks.add(tile.z);
-        this.finishLoad(key, outcome.kind === "contents" ? outcome.contents : undefined);
-      },
+      (outcome) => this.finishLoad(key, outcome.kind === "contents" ? outcome.contents : undefined),
       (error: unknown) => {
         const failure = error instanceof VersionedTileLoadFailure ? error : new VersionedTileLoadFailure("unavailable", String(error));
         const notice = this.destroyed ? undefined : this.options.notice?.(tile, failure);

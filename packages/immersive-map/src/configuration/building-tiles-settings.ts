@@ -9,9 +9,9 @@ import type { Options } from "./deep.ts";
  * its own, or all of them in one PMTiles archive
  * (`ImmersiveMapSettings.buildingTiles`).
  *
- * A tile is MVT with one layer, `buildings`, of polygons, at zooms 13, 14
- * and 15. At zooms 13 and 14 the buildings of a block may be one shape, and
- * one with a model is always a shape of its own. At zoom 15 each building
+ * A tile is MVT with one layer, `buildings`, of polygons, at zooms 13 to
+ * 16. At zooms 13 and 14 the buildings of a block may be one shape, and one
+ * with a model is always a shape of its own. At zooms 15 and 16 each building
  * is. A shape's id is its OSM element as the map's own tiles have it, which
  * is how a name finds the roof it stands on. Its tags:
  *
@@ -40,7 +40,7 @@ export type ImmersiveMapBuildingTileSource =
     };
 
 /**
- * Where the map's buildings come from: tiles of their own, zooms 13 to 15,
+ * Where the map's buildings come from: tiles of their own, zooms 13 to 16,
  * read apart from the map's tiles and from the models'
  * (`ModelArchiveSettings`). From zoom 13 on the buildings of the map's own
  * tiles are never drawn, so a map with no source here stands no building
