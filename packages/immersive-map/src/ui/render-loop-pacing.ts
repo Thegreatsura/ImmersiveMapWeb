@@ -36,6 +36,14 @@ const invalidationReasonDescriptions: Readonly<Record<RenderInvalidationReason, 
  *   keeps the loop running the way a gesture does, instead of stopping it
  *   after each one-shot frame and starting it again on the next jump, which
  *   loses refreshes.
+ * - `pointerApproach`: a pointer moving over the map, pressed on it or
+ *   turning the wheel, held for a short grace period after each of them.
+ *   Not in Swift. A GPU left without work for a second or two lowers its
+ *   clock, and the first frames after it are several times slower until it
+ *   is back up: the gesture's first frames then miss their refresh, most
+ *   visibly where the frame is heavy. A pointer is on the map a moment
+ *   before it moves it, so the frames drawn meanwhile, the same picture
+ *   again, take that slowness instead of the gesture.
  */
 export type RenderLoopActivity =
   | "interaction"
@@ -45,7 +53,8 @@ export type RenderLoopActivity =
   | "sceneModelAnimation"
   | "extrusionRise"
   | "animatedZoom"
-  | "externalCameraDrive";
+  | "externalCameraDrive"
+  | "pointerApproach";
 
 /** Every activity, in the order the reason description lists them. */
 export const renderLoopActivities: readonly RenderLoopActivity[] = Object.freeze([
@@ -57,6 +66,7 @@ export const renderLoopActivities: readonly RenderLoopActivity[] = Object.freeze
   "extrusionRise",
   "animatedZoom",
   "externalCameraDrive",
+  "pointerApproach",
 ]);
 
 const activityDescriptions: Readonly<Record<RenderLoopActivity, string>> = {
@@ -68,6 +78,7 @@ const activityDescriptions: Readonly<Record<RenderLoopActivity, string>> = {
   extrusionRise: "extrusion rise",
   animatedZoom: "animated zoom",
   externalCameraDrive: "external camera drive",
+  pointerApproach: "pointer approach",
 };
 
 /** Whether an activity runs at the interaction frame rate (all but the label fade). */
@@ -137,7 +148,15 @@ export class RenderLoopPacing {
   private powerConstraints: PowerConstraintState = PowerConstraintState.unconstrained;
   private requestedFrameReason: RenderInvalidationReason | null = null;
   private readonly activeRenderingActivities = new Set<RenderLoopActivity>();
+  /**
+   * How long the loop keeps drawing after a pointer event on the map, in
+   * seconds. The GPU is back at its full clock within about 0.2 s of frames,
+   * and a pointer that stopped for longer than this is as likely to leave.
+   */
+  static readonly pointerApproachGraceSeconds = 0.3;
+
   private externalCameraDriveDeadline: number | null = null;
+  private pointerApproachDeadline: number | null = null;
   /**
    * A parked map has nothing to present into: rendering is fully gated off
    * regardless of pending requests or activities, which stops the loop.
@@ -229,16 +248,29 @@ export class RenderLoopPacing {
   }
 
   /**
-   * Called once per loop tick: drops the external camera drive activity once
-   * its grace period has passed, so the loop can stop again.
+   * A pointer moved over the map, was pressed on it or turned the wheel at
+   * `now` (seconds): holds the `pointerApproach` activity for its grace
+   * period from `now`. Every further event restarts the period.
    */
-  expireExternalCameraDrive(now: number): void {
-    const deadline = this.externalCameraDriveDeadline;
-    if (deadline === null || !(now >= deadline)) {
-      return;
+  notePointerApproach(now: number): void {
+    this.pointerApproachDeadline = now + RenderLoopPacing.pointerApproachGraceSeconds;
+    this.activeRenderingActivities.add("pointerApproach");
+  }
+
+  /**
+   * Called once per loop tick: drops the external camera drive and the
+   * pointer approach once their grace periods have passed, so the loop can
+   * stop again.
+   */
+  expireGracePeriods(now: number): void {
+    if (this.externalCameraDriveDeadline !== null && now >= this.externalCameraDriveDeadline) {
+      this.externalCameraDriveDeadline = null;
+      this.activeRenderingActivities.delete("externalCameraDrive");
     }
-    this.externalCameraDriveDeadline = null;
-    this.activeRenderingActivities.delete("externalCameraDrive");
+    if (this.pointerApproachDeadline !== null && now >= this.pointerApproachDeadline) {
+      this.pointerApproachDeadline = null;
+      this.activeRenderingActivities.delete("pointerApproach");
+    }
   }
 
   /** What keeps the loop running, for the debug panel. Null when nothing does. */
@@ -284,6 +316,8 @@ export interface CameraRenderRequests {
   setInteractionRenderingActive(isActive: boolean): void;
   /** A camera position set from outside: keeps the loop awake for the grace period. */
   noteExternalCameraDrive(): void;
+  /** A pointer event on the map: keeps the loop drawing for the grace period, so the GPU is at its full clock when the gesture moves the map. */
+  notePointerApproach(): void;
 }
 
 /** The browser's frame callback, injectable for tests. */
@@ -323,7 +357,7 @@ const frameIntervalTolerance = 0.9;
  * `RenderLoopPacing.needsFrameRendering` says so and stops otherwise, and
  * any request or activity wakes it.
  *
- * Each callback: the external camera drive expires, the loop stops if
+ * Each callback: the grace periods expire, the loop stops if
  * nothing needs a frame, and otherwise the frame is drawn when it is due. A
  * browser cannot be asked for a refresh rate, so the rate is met by skipping
  * callbacks: with the headroom allowed (interaction-class activities) every
@@ -384,6 +418,11 @@ export class RenderLoopDriver implements CameraRenderRequests {
     this.wake();
   }
 
+  notePointerApproach(): void {
+    this.pacing.notePointerApproach(this.clock());
+    this.wake();
+  }
+
   applyConfiguration(configuration: RenderLoopSettings): void {
     this.pacing.applyConfiguration(configuration);
     this.wake();
@@ -433,7 +472,7 @@ export class RenderLoopDriver implements CameraRenderRequests {
   private tick(timestamp?: number): void {
     this.scheduledHandle = null;
     const now = this.usesFrameTimestamps && timestamp !== undefined && Number.isFinite(timestamp) ? timestamp / 1000 : this.clock();
-    this.pacing.expireExternalCameraDrive(now);
+    this.pacing.expireGracePeriods(now);
     if (!this.pacing.needsFrameRendering) {
       this.lastFrameTime = null;
       return;

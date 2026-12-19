@@ -257,6 +257,7 @@ export class MapGestureController {
     if (this.host.cameraRuntime.currentCameraState() === null) {
       return;
     }
+    this.host.interactionRuntime.notePointerApproach();
     this.rect = this.surface.getBoundingClientRect();
     const point = this.pointOf(event);
     const time = this.now();
@@ -309,6 +310,8 @@ export class MapGestureController {
   }
 
   private handlePointerMove(event: PointerEvent): void {
+    // A mouse only passing over counts too: it is what comes before a press or the wheel.
+    this.host.interactionRuntime.notePointerApproach();
     const pointer = this.pointers.get(event.pointerId);
     if (pointer === undefined) {
       return;
@@ -724,6 +727,7 @@ export class MapGestureController {
     if (cameraRuntime.currentCameraState() === null) {
       return;
     }
+    this.host.interactionRuntime.notePointerApproach();
     this.rect = this.surface.getBoundingClientRect();
     const anchor = this.pointOf(event);
 

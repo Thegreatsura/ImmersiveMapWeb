@@ -68,6 +68,11 @@ export class ImmersiveMapInteractionRuntime {
     }
   }
 
+  /** A pointer event on the map, a gesture or not yet one (`RenderLoopActivity`'s `pointerApproach`). */
+  notePointerApproach(): void {
+    this.render.notePointerApproach();
+  }
+
   /**
    * Clears every active source when the map parks or loses its pointer
    * stream: an interrupted gesture never delivers its end, and a source stuck

@@ -47,6 +47,35 @@ describe("RenderLoopPacing parked", () => {
  * the loop between two frames, while a lone jump still lets it stop once the
  * grace has passed.
  */
+describe("RenderLoopPacing pointer approach", () => {
+  const grace = RenderLoopPacing.pointerApproachGraceSeconds;
+
+  test("a pointer event keeps the loop drawing every refresh until its grace has passed", () => {
+    const pacing = new RenderLoopPacing(daySettings.data.renderLoop);
+    pacing.notePointerApproach(10);
+    expect(pacing.needsFrameRendering).toBe(true);
+    expect(pacing.allowsFrameRateHeadroom).toBe(true);
+    pacing.expireGracePeriods(10 + grace / 2);
+    expect(pacing.needsFrameRendering, "still inside the grace").toBe(true);
+    pacing.notePointerApproach(10 + grace / 2);
+    pacing.expireGracePeriods(10 + grace);
+    expect(pacing.needsFrameRendering, "the second event extended the grace").toBe(true);
+    pacing.expireGracePeriods(10 + grace * 1.6);
+    expect(pacing.needsFrameRendering).toBe(false);
+  });
+
+  test("its expiry leaves an external camera drive alone, and the other way round", () => {
+    const pacing = new RenderLoopPacing(daySettings.data.renderLoop);
+    pacing.notePointerApproach(10);
+    pacing.noteExternalCameraDrive(10 + grace);
+    pacing.expireGracePeriods(10 + grace);
+    expect(pacing.renderingReasonDescription).toBe("external camera drive");
+    pacing.notePointerApproach(20);
+    pacing.expireGracePeriods(20 + RenderLoopPacing.externalCameraDriveGraceSeconds);
+    expect(pacing.renderingReasonDescription).toBe("pointer approach");
+  });
+});
+
 describe("RenderLoopPacing external camera drive", () => {
   const grace = RenderLoopPacing.externalCameraDriveGraceSeconds;
 
@@ -63,9 +92,9 @@ describe("RenderLoopPacing external camera drive", () => {
   test("the drive expires once its grace has passed", () => {
     const pacing = new RenderLoopPacing(daySettings.data.renderLoop);
     pacing.noteExternalCameraDrive(10);
-    pacing.expireExternalCameraDrive(10 + grace / 2);
+    pacing.expireGracePeriods(10 + grace / 2);
     expect(pacing.needsFrameRendering, "still inside the grace").toBe(true);
-    pacing.expireExternalCameraDrive(10 + grace);
+    pacing.expireGracePeriods(10 + grace);
     expect(pacing.needsFrameRendering).toBe(false);
     expect(pacing.shouldPauseDisplayLink).toBe(true);
   });
@@ -73,11 +102,11 @@ describe("RenderLoopPacing external camera drive", () => {
   test("consecutive jumps push the deadline", () => {
     const pacing = new RenderLoopPacing(daySettings.data.renderLoop);
     pacing.noteExternalCameraDrive(10);
-    pacing.expireExternalCameraDrive(10 + grace * 0.8);
+    pacing.expireGracePeriods(10 + grace * 0.8);
     pacing.noteExternalCameraDrive(10 + grace * 0.8);
-    pacing.expireExternalCameraDrive(10 + grace * 1.5);
+    pacing.expireGracePeriods(10 + grace * 1.6);
     expect(pacing.needsFrameRendering, "the second jump extended the grace").toBe(true);
-    pacing.expireExternalCameraDrive(10 + grace * 1.8);
+    pacing.expireGracePeriods(10 + grace * 1.8);
     expect(pacing.needsFrameRendering).toBe(false);
   });
 
@@ -85,7 +114,7 @@ describe("RenderLoopPacing external camera drive", () => {
     const pacing = new RenderLoopPacing(daySettings.data.renderLoop);
     pacing.setRenderingActivity("labelFade", true);
     pacing.noteExternalCameraDrive(10);
-    pacing.expireExternalCameraDrive(10 + grace);
+    pacing.expireGracePeriods(10 + grace);
     expect(pacing.needsFrameRendering).toBe(true);
     expect(pacing.targetFramesPerSecond).toBe(daySettings.data.renderLoop.labelFadeFramesPerSecond);
   });
