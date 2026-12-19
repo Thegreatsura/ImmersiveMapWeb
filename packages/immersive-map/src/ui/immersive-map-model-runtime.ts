@@ -3,9 +3,9 @@
 
 /**
  * The map's side of the 3D models, the Swift `ImmersiveMapSceneModelRuntime`
- * and the model archive's part of the renderer graph: the app's scene models
+ * and the model tiles' part of the renderer graph: the app's scene models
  * (the controller attached to one map, their mesh store, their subsystem and
- * their selection) and the models of the model archive (the model tile
+ * their selection) and the models of the model tiles (the model tile
  * worker, the store, the uploader and their subsystem), with the frame's
  * model state both write and the buildings read (`SceneModelFrameState`).
  *
@@ -15,7 +15,6 @@
  */
 
 import { modelDepthBias } from "../configuration/model-archive-settings.ts";
-import { ImmersiveMapTilesService } from "../configuration/tiles-service.ts";
 import type { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
 import type { GpuContext } from "../render/core/gpu-context.ts";
 import { SceneModelFrameState } from "../render/core/scene-model-frame-state.ts";
@@ -26,7 +25,8 @@ import { ImmersiveMapSceneModelsController } from "../scene-models/immersive-map
 import type { ModelTileDarknessSource } from "../scene-models/model-tiles/lighting/model-tile-darkness.ts";
 import { ModelTileMesh, ModelTileUploader } from "../scene-models/model-tiles/model-tile-mesh.ts";
 import { type ModelTileFrameInput, ModelTileRenderSubsystem } from "../scene-models/model-tiles/model-tile-render-subsystem.ts";
-import { ModelTileSource } from "../scene-models/model-tiles/model-tile-source.ts";
+import { ModelTileSource, modelTileWorkerConfig } from "../scene-models/model-tiles/model-tile-source.ts";
+import type { ModelTileWorkerConfig } from "../scene-models/model-tiles/model-tile-worker-protocol.ts";
 import { ModelTileTriangleCuller } from "../scene-models/model-tiles/model-tile-triangle-culler.ts";
 import { ModelPipelines } from "../scene-models/pipelines/model-pipelines.ts";
 import { SceneModelGpuMesh, SceneModelGpuMeshFactory } from "../scene-models/scene-model-gpu-mesh.ts";
@@ -58,11 +58,9 @@ export interface ImmersiveMapModelRuntimeOptions {
   readonly syncSelection: () => void;
 }
 
-/** What a model archive's store is made of: another value of it replaces the store. */
-function archiveIdentity(settings: ImmersiveMapSettings): string {
-  const archive = settings.data.modelArchive;
-  const cache = settings.tiles.cache;
-  return JSON.stringify([archive.archiveURL, archive.requestHeaders, cache.preparedTileCacheEnabled ? archive.diskCacheSizeInBytes : 0, cache.clearDiskCachesOnLaunch]);
+/** What the model tiles' store is made of, the source, its headers and its disk cache: another value of it replaces the store. */
+function archiveIdentity(config: ModelTileWorkerConfig | undefined): string {
+  return JSON.stringify(config ?? null);
 }
 
 export class ImmersiveMapModelRuntime {
@@ -72,7 +70,7 @@ export class ImmersiveMapModelRuntime {
   readonly state = new SceneModelFrameState();
   readonly sceneModels: SceneModelRenderSubsystem;
   readonly modelTiles: ModelTileRenderSubsystem;
-  /** The archive's tiles, undefined for a map without a model archive. */
+  /** The model tiles, undefined for a map without a source of them. */
   private modelTileStore: VersionedTileStore<ModelTileMesh> | undefined;
   readonly selection: SceneModelSelection;
   private readonly tapListeners = new Set<(event: ImmersiveMapSceneModelTapEvent) => void>();
@@ -129,17 +127,18 @@ export class ImmersiveMapModelRuntime {
 
   private destroySource: () => void = () => undefined;
   private readonly pipelines: ModelPipelines;
-  /** What the archive's store, source and uploader were made of (`archiveIdentity`). */
+  /** What the store, the source and the uploader were made of (`archiveIdentity`). */
   private archiveMadeOf: string | undefined;
 
   /**
-   * The model archive's settings applied to the open map: a new budget
-   * trims the loaded tiles, and another archive (its URL, its headers, its
-   * disk cache) replaces the store, the source and the uploader, the
-   * pipelines kept. How the models draw is read each frame already.
+   * The model tiles' settings applied to the open map: a new budget trims
+   * the loaded tiles, and another source (its template or its archive, its
+   * headers, its disk cache) replaces the store, the source and the
+   * uploader, the pipelines kept. How the models draw is read each frame
+   * already.
    */
   applySettings(settings: ImmersiveMapSettings): void {
-    if (archiveIdentity(settings) !== this.archiveMadeOf) {
+    if (archiveIdentity(this.workerConfig(settings)) !== this.archiveMadeOf) {
       this.destroySource();
       this.destroySource = () => undefined;
       const { store, uploader } = this.makeArchive(settings);
@@ -150,34 +149,27 @@ export class ImmersiveMapModelRuntime {
     this.modelTileStore?.setCostLimit(settings.data.modelArchive.memoryBudgetInBytes);
   }
 
-  /** The archive's store and uploader for the settings, none for a map without one (`modelArchive(null)`). */
+  private workerConfig(settings: ImmersiveMapSettings): ModelTileWorkerConfig | undefined {
+    // Decision B14: the tiles' ASTC blocks where the GPU samples them, RGBA8 decoded in the worker elsewhere.
+    return modelTileWorkerConfig(settings, location.href, this.options.gpu.capabilities.textureCompressionASTC ? "astc" : "rgba8");
+  }
+
+  /** The store and the uploader of the settings' model tiles, none for a map without a source of them (`modelArchive(null)`). */
   private makeArchive(settings: ImmersiveMapSettings): { store: VersionedTileStore<ModelTileMesh> | undefined; uploader: ModelTileUploader | undefined } {
     const { options, pipelines } = this;
     const { device } = options.gpu;
-    this.archiveMadeOf = archiveIdentity(settings);
+    const config = this.workerConfig(settings);
+    this.archiveMadeOf = archiveIdentity(config);
     this.modelTileStore = undefined;
-    const archive = settings.data.modelArchive;
-    if (archive.archiveURL === null) return { store: undefined, uploader: undefined };
-    const source = new ModelTileSource({
-      archiveURL: new URL(archive.archiveURL, location.href).href,
-      // The hosted archive's tiles are at addresses a CDN keeps. Another archive's are read out of it.
-      tileAddresses:
-        archive.archiveURL === ImmersiveMapTilesService.modelArchiveURL
-          ? { template: ImmersiveMapTilesService.modelTileURLTemplate, base: location.href, maximumZoom: Infinity }
-          : undefined,
-      requestHeaders: { ...archive.requestHeaders },
-      diskCacheSizeInBytes: settings.tiles.cache.preparedTileCacheEnabled ? archive.diskCacheSizeInBytes : 0,
-      clearsDiskCache: settings.tiles.cache.clearDiskCachesOnLaunch,
-      // Decision B14: the archive's ASTC blocks where the GPU samples them, RGBA8 decoded in the worker elsewhere.
-      textureMode: options.gpu.capabilities.textureCompressionASTC ? "astc" : "rgba8",
-    });
+    if (config === undefined) return { store: undefined, uploader: undefined };
+    const source = new ModelTileSource(config);
     const uploader = new ModelTileUploader(device, pipelines.modelTileTextureLayout, pipelines.modelTileSampler, options.requestFrame);
     const store = new VersionedTileStore<ModelTileMesh>({
-      costLimitBytes: archive.memoryBudgetInBytes,
+      costLimitBytes: settings.data.modelArchive.memoryBudgetInBytes,
       invalidate: options.requestFrame,
       notice: (tile, { kind, reason }) => {
-        if (kind === "unreadable") return `ImmersiveMap: model tile ${tileKey(tile)} cannot be read (${reason}). Its models are not drawn. Check that the model archive was baked for this version of the engine.`;
-        return reason.startsWith("archive unreadable") ? `ImmersiveMap: the model archive could not be read (${reason}). Check that modelArchive points at a PMTiles v3 archive of model tiles.` : undefined;
+        if (kind === "unreadable") return `ImmersiveMap: model tile ${tileKey(tile)} cannot be read (${reason}). Its models are not drawn. Check that the model tiles were baked for this version of the engine.`;
+        return reason.startsWith("archive unreadable") ? `ImmersiveMap: the model tiles could not be read (${reason}). Check that modelArchive points at a PMTiles v3 archive of model tiles, or modelTileURLTemplate at model tiles.` : undefined;
       },
       load: async (tile) => {
         const answer = await source.load(tile);
@@ -215,7 +207,7 @@ export class ImmersiveMapModelRuntime {
     if (results.length > 0) this.controller.applyPathAnimationResults(results);
   }
 
-  /** The models still on their way: the app's meshes and the archive's tiles (a capture waits for both). */
+  /** The models still on their way: the app's meshes and the model tiles (a capture waits for both). */
   get pendingCount(): number {
     return this.sceneModels.pendingCount + this.modelTiles.pendingCount;
   }

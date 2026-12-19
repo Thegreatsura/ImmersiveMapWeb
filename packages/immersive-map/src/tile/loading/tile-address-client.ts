@@ -3,8 +3,8 @@
 
 /**
  * Reads tiles by address, one request each, at a URL template with `{z}`,
- * `{x}` and `{y}` in it (`NetworkSettings.tileURLTemplate`, the hosted
- * models' tiles). A port of the Swift `TileURLClient`. A tile at its address
+ * `{x}` and `{y}` in it (`NetworkSettings.tileURLTemplate`,
+ * `ModelArchiveSettings.tileURLTemplate`). A port of the Swift `TileURLClient`. A tile at its address
  * is a file a CDN keeps, with no directory to read before it, and the
  * browser's own HTTP cache keeps it too. It answers and fails as the archive
  * client does, so the loader tells the two apart no more than the retry

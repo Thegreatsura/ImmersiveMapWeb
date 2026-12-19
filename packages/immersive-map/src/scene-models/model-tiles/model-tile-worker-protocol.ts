@@ -17,11 +17,11 @@ export const modelTileDatabaseName = "immersive-map-model-tiles";
 export type ModelTileTextureMode = "astc" | "rgba8";
 
 export interface ModelTileWorkerConfig {
-  /** The archive's absolute URL. */
-  readonly archiveURL: string;
-  /** Where the tiles the archive lists are by address, undefined for an archive they are read out of. */
-  readonly tileAddresses: TileAddresses | undefined;
+  /** The tiles by address, or the absolute URL of the archive they are read out of. */
+  readonly source: { readonly addresses: TileAddresses } | { readonly archiveURL: string };
   readonly requestHeaders: Readonly<Record<string, string>>;
+  /** Names the source on disk (`versionedTileSourceIdentity`). */
+  readonly identity: string;
   /** The byte quota of the tiles kept on disk, 0 for none. */
   readonly diskCacheSizeInBytes: number;
   /** Clear the tiles kept on disk before the first load (`TileCacheSettings.clearDiskCachesOnLaunch`). */
@@ -86,6 +86,6 @@ export type FromModelTileWorker =
   | { readonly type: "init-error"; readonly message: string }
   | { readonly type: "tile"; readonly id: number; readonly tile: DecodedModelTile; readonly decodeMilliseconds: number }
   | { readonly type: "missing"; readonly id: number }
-  /** The archive holds no tiles of the tile's zoom at all: it was baked without that zoom. */
+  /** The source holds no tiles of the tile's zoom at all. */
   | { readonly type: "zoom-missing"; readonly id: number }
   | { readonly type: "failed"; readonly id: number; readonly kind: "unreadable" | "unavailable"; readonly reason: string; readonly retryAfter?: number | undefined };

@@ -13,8 +13,9 @@ import { ImmersiveMapAttribution } from "./attribution.ts";
  * (`.groundRelief({ isEnabled: true })`, `ImmersiveMapTerrainSource.mapterhorn`).
  * Pointing the map elsewhere is one
  * `.tileURLTemplate(template, maximumZoom, headers)`,
- * `.tileArchive(url, headers)`, `.buildingTiles(source, headers)` or
- * `.modelArchive(url, headers)` call.
+ * `.tileArchive(url, headers)`, `.buildingTiles(source, headers)`,
+ * `.modelTileURLTemplate(template, headers)` or `.modelArchive(url, headers)`
+ * call.
  */
 export const ImmersiveMapTilesService = Object.freeze({
   /**
@@ -44,16 +45,11 @@ export const ImmersiveMapTilesService = Object.freeze({
   maximumTileZoomLevel: 15,
 
   /**
-   * The hosted building models (`ModelArchiveSettings`). The URL names them
-   * in settings and style files: the engine reads their tiles by address
-   * (`modelTileURLTemplate`), not out of this archive.
-   */
-  modelArchiveURL: "https://tiles.immersivemap.dev/models.pmtiles",
-
-  /**
-   * The tiles of the hosted models by address, at zooms 13 to 16.
-   * HTTP 204 is a tile with no models, and each tile carries an ETag of its
-   * own that a later request sends back.
+   * The tiles of the hosted building models by address, at zooms 13 to 16,
+   * what a map of the style files the engine ships reads
+   * (`ModelArchiveSettings.tileURLTemplate`). HTTP 204 is a tile with no
+   * models, and each tile carries an ETag of its own that a later request
+   * sends back.
    */
   modelTileURLTemplate: "https://tiles.immersivemap.dev/models/{z}/{x}/{y}.tile",
 

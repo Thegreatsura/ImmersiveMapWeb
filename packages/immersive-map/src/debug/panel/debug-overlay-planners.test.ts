@@ -138,7 +138,9 @@ describe("the smaller planners", () => {
     const planner = DebugOverlayModelArchiveSettingsPlanner;
     expect(planner.depthBiasAxes.valueRange.upperBound).toBe(maximumModelDepthBias);
     expect(planner.depthBiasTitle(zoomCurve(0.05), 14)).toBe("Depth bias 0.050");
-    expect(planner.depthBias({ ...daySettings.data.modelArchive, archiveURL: null })).toBeUndefined();
+    expect(planner.depthBias(daySettings.data.modelArchive)).toEqual(daySettings.data.modelArchive.depthBias);
+    expect(planner.depthBias(daySettings.modelArchive("/models.pmtiles").data.modelArchive)).toEqual(daySettings.data.modelArchive.depthBias);
+    expect(planner.depthBias(daySettings.modelArchive(null).data.modelArchive)).toBeUndefined();
     expect(planner.edited(zoomCurve(1))).toEqual(zoomCurve(maximumModelDepthBias));
     expect(planner.darknessTitle(0.4)).toBe("Darkness 0.40");
   });

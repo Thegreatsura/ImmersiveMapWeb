@@ -5,18 +5,42 @@
  * Where model tiles come from, the main thread's side of the model tile
  * worker (`model-tile-worker.ts`, the Swift `ModelTileSource`): a tile is
  * requested apart from the map's own tiles, by a worker of its own with its
- * own archive client, its own Wasm and its own disk cache. What comes back
+ * own client, its own Wasm and its own disk cache. What comes back
  * is the tile decoded and checked, ready for the GPU, `missing` for a
- * tile the archive does not hold, or `zoomMissing` for a tile of a zoom the
- * archive holds none of. A failure is a `VersionedTileLoadFailure`.
+ * tile the source does not hold, or `zoomMissing` for a tile of a zoom the
+ * source holds none of. A failure is a `VersionedTileLoadFailure`.
  */
 
+import type { ImmersiveMapSettings } from "../../configuration/immersive-map-settings.ts";
+import { versionedTileSourceIdentity } from "../../tile/loading/versioned/versioned-tile-source.ts";
 import { VersionedTileLoadFailure } from "../../tile/loading/versioned/versioned-tile-store.ts";
 import type { Tile } from "../../tile/tile.ts";
 import { workerFailure } from "../../worker/worker-failure.ts";
-import type { DecodedModelTile, FromModelTileWorker, ModelTileWorkerConfig, ToModelTileWorker } from "./model-tile-worker-protocol.ts";
+import type { DecodedModelTile, FromModelTileWorker, ModelTileTextureMode, ModelTileWorkerConfig, ToModelTileWorker } from "./model-tile-worker-protocol.ts";
 
 type Answer = { readonly kind: "tile"; readonly tile: DecodedModelTile; readonly decodeMilliseconds: number } | { readonly kind: "missing" } | { readonly kind: "zoomMissing" };
+
+/**
+ * What the worker reads the settings' model tiles by, the archive before the
+ * addresses, `undefined` for a map without a source of them. A relative URL
+ * is resolved against `page`.
+ */
+export function modelTileWorkerConfig(settings: ImmersiveMapSettings, page: string, textureMode: ModelTileTextureMode): ModelTileWorkerConfig | undefined {
+  const { archiveURL, tileURLTemplate, requestHeaders, diskCacheSizeInBytes } = settings.data.modelArchive;
+  const named = archiveURL ?? tileURLTemplate;
+  if (named === null) return undefined;
+  const { cache } = settings.tiles;
+  const url = new URL(named, page).href;
+  return {
+    // An address is resolved once its tile is written in: a resolved template has its braces encoded.
+    source: archiveURL !== null ? { archiveURL: url } : { addresses: { template: named, base: page, maximumZoom: Infinity } },
+    requestHeaders: { ...requestHeaders },
+    identity: versionedTileSourceIdentity(url, requestHeaders),
+    diskCacheSizeInBytes: cache.preparedTileCacheEnabled ? diskCacheSizeInBytes : 0,
+    clearsDiskCache: cache.clearDiskCachesOnLaunch,
+    textureMode,
+  };
+}
 
 export class ModelTileSource {
   private readonly worker: Worker;
@@ -32,7 +56,7 @@ export class ModelTileSource {
     this.post({ type: "init", config });
   }
 
-  /** The tile decoded, `missing`, or `zoomMissing` for a zoom the archive holds no tiles of. Rejects with a `VersionedTileLoadFailure`. */
+  /** The tile decoded, `missing`, or `zoomMissing` for a zoom the source holds no tiles of. Rejects with a `VersionedTileLoadFailure`. */
   load(tile: Tile): Promise<Answer> {
     if (this.failure !== undefined) return Promise.reject(new VersionedTileLoadFailure("unavailable", this.failure.message));
     const id = this.nextId++;

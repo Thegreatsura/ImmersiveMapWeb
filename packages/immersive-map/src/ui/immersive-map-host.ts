@@ -436,7 +436,7 @@ export class ImmersiveMap {
    * map.useStyleDarkness();    // back to the style file's
    * ```
    *
-   * The 3D models of the model archive follow it: their walls darken evenly,
+   * The 3D models of the model tiles follow it: their walls darken evenly,
    * and their windows and signs light up and go out at the thresholds of the
    * style's table (`ModelLightingSettings`). The extruded buildings, the
    * ground and the roads take the style's colours and do not, so an app that

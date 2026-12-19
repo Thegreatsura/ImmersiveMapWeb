@@ -31,7 +31,7 @@ export interface DebugOverlaySettingsOverride {
   /** The air over the mountains, itself optional: `null` is the panel having switched it off, `undefined` no drag. */
   readonly mountainGroundFog?: GroundFogSettings | null | undefined;
   readonly terrainSurroundings?: TerrainSurroundingsSettings | undefined;
-  /** The models' depth bias, for a map with a model archive. */
+  /** The models' depth bias, for a map with model tiles. */
   readonly modelDepthBias?: ImmersiveMapZoomCurve | undefined;
   /** How dark it is for the models (`ModelLightingSettings.darkness`). */
   readonly modelDarkness?: number | undefined;

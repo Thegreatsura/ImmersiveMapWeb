@@ -17,7 +17,7 @@ import { DebugOverlayHUDContentRequest } from "../../render/debug/debug-overlay-
  * (`GlobeLightSettings`). `air` is the air over the flat map, the ground
  * fog's curves and its heights on the relief (`GroundFogSettings`).
  * `buildingModels` is the depth bias of the buildings' models from the
- * model archive (`ModelArchiveSettings.depthBias`) and how dark it is for
+ * model tiles (`ModelArchiveSettings.depthBias`) and how dark it is for
  * them (`ModelLightingSettings.darkness`). Nothing else has either.
  */
 export type DebugOverlayPanelCategory =

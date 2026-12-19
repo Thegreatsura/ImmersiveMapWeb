@@ -424,7 +424,7 @@ export class ImmersiveMapRenderer {
   private readonly sceneModelTapListeners = new Set<(event: ImmersiveMapSceneModelTapEvent) => void>();
   /** What the pins read of the frame being drawn. */
   private pinFrame: PinFrameInput | undefined;
-  /** The 3D models: the app's scene models and the model archive's (`ImmersiveMapModelRuntime`). */
+  /** The 3D models: the app's scene models and the model tiles' (`ImmersiveMapModelRuntime`). */
   private readonly models: ImmersiveMapModelRuntime;
   /** The darkness the app set for the models (`ImmersiveMapRendererOptions.darkness`). */
   private readonly darkness: ModelTileDarknessSource | undefined;

@@ -14,13 +14,12 @@ import { promisify } from "node:util";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import init, { Archive, LocateKind } from "../packages/immersive-map/src/wasm/worker_wasm/worker_wasm.js";
-import initModels, { Archive as ModelArchive } from "../packages/immersive-map/src/wasm/model_wasm/model_wasm.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ARCHIVE = "https://tiles.immersivemap.dev/20260922.pmtiles";
 const TERRAIN = "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp";
-// The published model archive: PMTiles v3, gzip tiles and directories, zoom 14 only, so its models show on the ground the map shows at zoom 14 and nowhere else.
-const MODELS = "https://tiles.immersivemap.dev/models.pmtiles";
+// The hosted model tiles, by address. The fixtures take zoom 14 alone, so their models show on the ground the map shows at zoom 14 and nowhere else.
+const MODELS = "https://tiles.immersivemap.dev/models/{z}/{x}/{y}.tile";
 const out = join(root, "fixtures");
 
 function tileAt(lon, lat, z) {
@@ -60,13 +59,9 @@ const mapTiles = [
   ...block("ocean", -140, 0, [8], 0),
 ];
 const terrainTiles = [...block("zermatt-terrain", 7.653, 45.977, [10, 11, 12], 1)];
-// Model tiles of the archive's 16: small Moscow (about 1.4 MB inflated), one
-// with two texture layers (about 2.5 MB), a small neighbour, and the Kremlin
-// (about 44 MB), the heaviest geometry.
+// The Kremlin, the heaviest geometry, and the tile north of it.
 const modelTiles = [
   { set: "moscow-models", z: 14, x: 9904, y: 5120 },
-  { set: "moscow-models", z: 14, x: 9916, y: 5126 },
-  { set: "moscow-models", z: 14, x: 9917, y: 5126 },
   { set: "kremlin-models", z: 14, x: 9904, y: 5121 },
 ];
 
@@ -130,30 +125,16 @@ for (const tile of terrainTiles) {
   }
   manifest.terrainTiles.push({ ...tile, file });
 }
-// The model archive's directories are walked by the model worker's own Wasm.
-await initModels({ module_or_path: await readFile(join(root, "packages/immersive-map/src/wasm/model_wasm/model_wasm_bg.wasm")) });
-let models;
 for (const tile of modelTiles) {
   const file = `models/${tile.z}-${tile.x}-${tile.y}.immt`;
   if (!(await exists(join(out, file)))) {
-    if (!models) {
-      const modelHead = await range(0, 16384, MODELS);
-      models = new ModelArchive(modelHead.subarray(0, 127));
-      models.setRoot(await gunzip(modelHead.subarray(models.rootOffset, models.rootOffset + models.rootLength)));
-    }
-    let located = models.locate(tile.z, tile.x, tile.y);
-    while (located.kind === LocateKind.NeedLeaf) {
-      const { offset, length } = located;
-      models.addLeaf(offset, await gunzip(await range(offset, length, MODELS)));
-      located = models.locate(tile.z, tile.x, tile.y);
-    }
-    if (located.kind === LocateKind.Missing) {
+    const bytes = await download(MODELS.replace("{z}", tile.z).replace("{x}", tile.x).replace("{y}", tile.y));
+    // HTTP 204: a tile with no models.
+    if (bytes.length === 0) {
       console.log(`missing ${file}`);
       continue;
     }
-    // Tile compression 2 is gzip, 1 none.
-    const stored = await range(located.offset, located.length, MODELS);
-    await writeFile(join(out, file), models.tileCompression === 2 ? await gunzip(stored) : stored);
+    await writeFile(join(out, file), bytes[0] === 0x1f && bytes[1] === 0x8b ? await gunzip(bytes) : bytes);
   }
   manifest.modelTiles.push({ ...tile, file });
 }

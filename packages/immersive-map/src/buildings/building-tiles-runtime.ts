@@ -11,9 +11,9 @@
 
 import { buildingTileSource } from "../configuration/building-tiles-settings.ts";
 import type { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
+import { versionedTileSourceIdentity } from "../tile/loading/versioned/versioned-tile-source.ts";
 import { VersionedTileLoadFailure, VersionedTileStore } from "../tile/loading/versioned/versioned-tile-store.ts";
 import type { Tile } from "../tile/tile.ts";
-import { StableFNV1aHasher } from "../utils/fnv1a.ts";
 import { BuildingTile } from "./building-tile.ts";
 import type { BuildingTileAnswer, BuildingTileWorkerSource } from "./building-tile-loader.ts";
 
@@ -26,17 +26,6 @@ export interface BuildingTileWorkers {
 /** More than a store's default: a building tile is small, and a street view stands a few dozen of them. */
 const concurrentBuildingLoads = 8;
 
-/**
- * Names a source on disk: the address or the archive, and the names of the
- * headers. The URL is hashed, since a key may live in it, and the headers'
- * values are left out, since a token that changes is the same source.
- */
-export function buildingTileSourceIdentity(url: string, requestHeaders: Readonly<Record<string, string>>): string {
-  const hasher = new StableFNV1aHasher().combineString(url);
-  for (const field of Object.keys(requestHeaders).sort()) hasher.combineString(`header:${field}`);
-  return `b${hasher.finalize().toString(16)}`;
-}
-
 /** What the workers read the settings' building tiles by, `undefined` for a map without a source of them. */
 export function buildingTileWorkerSource(settings: ImmersiveMapSettings, page: string): BuildingTileWorkerSource | undefined {
   const { requestHeaders, diskCacheSizeInBytes } = settings.data.buildingTiles;
@@ -48,7 +37,7 @@ export function buildingTileWorkerSource(settings: ImmersiveMapSettings, page: s
     source,
     base: page,
     requestHeaders: { ...requestHeaders },
-    identity: buildingTileSourceIdentity(url, requestHeaders),
+    identity: `b${versionedTileSourceIdentity(url, requestHeaders)}`,
     diskCacheSizeInBytes: settings.tiles.cache.preparedTileCacheEnabled ? diskCacheSizeInBytes : 0,
   };
 }

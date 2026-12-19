@@ -30,7 +30,7 @@ export class SceneModelFrameState {
    */
   staticShadowCasters: ShadowCasterKeyPlacement[] = [];
   /**
-   * The ids of the models of the model archive the frame draws. A building
+   * The ids of the models of the model tiles the frame draws. A building
    * that names one is left out of the same frame, its shadow too. A model is
    * here only once it is loaded and shown, so there is never a frame with
    * neither.

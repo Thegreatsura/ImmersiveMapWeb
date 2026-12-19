@@ -26,7 +26,7 @@ export interface BuildingTileWorkerSource {
   /** What a relative template is resolved against: the page's URL. */
   readonly base: string;
   readonly requestHeaders: Readonly<Record<string, string>>;
-  /** Names the source on disk (`buildingTileSourceIdentity`). */
+  /** Names the source on disk (`versionedTileSourceIdentity`). */
   readonly identity: string;
   /** The byte quota of the tiles kept on disk, 0 for none. */
   readonly diskCacheSizeInBytes: number;

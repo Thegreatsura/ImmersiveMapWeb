@@ -44,17 +44,29 @@ describe("planSettingsApplication", () => {
     expect(value.data.modelArchive.requestHeaders).toEqual({ Authorization: "Bearer x" });
     expect(value.data.modelArchive.memoryBudgetInBytes).toBe(1000);
     expect(value.data.modelArchive.diskCacheSizeInBytes).toBe(2000);
-    // The hosted archive in the day's file, as in every engine.
-    expect(settings.data.modelArchive.archiveURL).toBe(ImmersiveMapTilesService.modelArchiveURL);
-    expect(value.modelArchive(null).data.modelArchive.archiveURL).toBeNull();
+    // The hosted tiles in the day's file, as in every engine.
+    expect(settings.data.modelArchive).toMatchObject({ tileURLTemplate: ImmersiveMapTilesService.modelTileURLTemplate, archiveURL: null });
 
     const tunedFirst = settings
       .modelArchiveSettings({ depthBias: 0.02, minimumZoom: 15 })
       .modelArchive("https://tiles.example.com/b.pmtiles");
     expect(tunedFirst.data.modelArchive.depthBias).toEqual(zoomCurve(0.02));
     expect(tunedFirst.data.modelArchive.minimumZoom).toBe(15);
-    expect(settings.modelArchive(null).modelArchive(ImmersiveMapTilesService.modelArchiveURL).data.modelArchive).toEqual(modelArchiveSettings());
-    expect(settings.modelArchive(ImmersiveMapTilesService.modelArchiveURL).data.modelArchive.archiveURL).toBe(ImmersiveMapTilesService.modelArchiveURL);
+    expect(settings.modelArchive(null).modelTileURLTemplate(ImmersiveMapTilesService.modelTileURLTemplate).data.modelArchive).toEqual(modelArchiveSettings());
+  });
+
+  /** The map has one source of models: naming one lets go of the other, and null is none. */
+  test("the model tiles' addresses and the archive replace each other", () => {
+    const template = "https://tiles.example.com/models/{z}/{x}/{y}.tile";
+    const archived = settings.modelArchive("https://tiles.example.com/models.pmtiles");
+    expect(archived.data.modelArchive).toMatchObject({ tileURLTemplate: null, archiveURL: "https://tiles.example.com/models.pmtiles" });
+    const addressed = archived.modelTileURLTemplate(template, { Authorization: "Bearer x" });
+    expect(addressed.data.modelArchive).toMatchObject({ tileURLTemplate: template, archiveURL: null, requestHeaders: { Authorization: "Bearer x" } });
+    expect(addressed.modelArchive(null).data.modelArchive).toMatchObject({ tileURLTemplate: null, archiveURL: null, requestHeaders: {} });
+
+    const plan = planSettingsApplication(settings, settings.modelTileURLTemplate(template));
+    expect(plan.changedDomains).toEqual(domains("modelArchive"));
+    expect(plan.actions).toEqual(actions("liveApply"));
   });
 
   /** Hiding the controls hides views over the map: nothing is rebuilt, and the debug panel stays enabled. */

@@ -5,24 +5,23 @@
 
 /**
  * The model tile worker, the Swift `ModelTileSource` and the decoding half
- * of `ModelTileStore`'s load: a tile comes from the disk cache, or from the
- * model archive and is then kept on disk, and is decoded and checked in the
+ * of `ModelTileStore`'s load: a tile comes from the disk cache, or from its
+ * source and is then kept on disk, and is decoded and checked in the
  * worker's own Wasm (crates/model-wasm, the port of `ModelTileFormat`).
  * What goes back is the tile as the GPU takes it: its vertex and index
  * blocks and its texture, the ASTC blocks as stored, or decoded to RGBA8 on
  * a GPU without ASTC, each transferred.
  *
  * Where a tile comes from and when its copy on disk still serves is the
- * versioned tiles' own rule (`VersionedTileSource`): the hosted archive's
- * tiles are at addresses of their own, which a CDN keeps close to whoever
- * asks (`ModelTileWorkerConfig.tileAddresses`), and another archive is a
- * PMTiles file like the map's, read by the same client: the header and the
- * directory once, then one range request per tile. A tile the directory does
- * not list costs no request, which matters here because most of the map has
- * no models.
+ * versioned tiles' own rule (`VersionedTileSource`): tiles by address are
+ * files a CDN keeps close to whoever asks, and an archive is a PMTiles file
+ * like the map's, read by the same client: the header and the directory
+ * once, then one range request per tile. A tile the directory does not list
+ * costs no request, which matters here because most of the map has no
+ * models.
  *
- * The disk cache (IndexedDB) is a database of its own, under the archive's
- * URL, with its own quota. A tile on disk whose bytes do not decode is
+ * The disk cache (IndexedDB) is a database of its own, under the source's
+ * identity, with its own quota. A tile on disk whose bytes do not decode is
  * dropped, so the next request asks the source again.
  */
 
@@ -55,19 +54,19 @@ async function initialize(config: ModelTileWorkerConfig): Promise<State> {
     try {
       if (config.clearsDiskCache) await clearPreparedTileDatabase(modelTileDatabaseName);
       const db = await openPreparedTileDatabase(modelTileDatabaseName);
-      // No time to live: an entry goes by the quota, or when its archive was uploaded again.
-      cache = new PreparedTileDiskCache<null>(db, config.archiveURL, { byteQuota: config.diskCacheSizeInBytes, timeToLive: Infinity });
+      // No time to live: an entry goes by the quota, or when its source has another upload.
+      cache = new PreparedTileDiskCache<null>(db, config.identity, { byteQuota: config.diskCacheSizeInBytes, timeToLive: Infinity });
     } catch {
-      // The cache is an optimisation: without it every tile comes from the archive.
+      // The cache is an optimisation: without it every tile comes from its source.
       cache = undefined;
     }
   }
   post({ type: "ready" });
   const module: ArchiveModule = { Archive, LocateKind, tileId: (z, x, y) => Archive.tileId(z, x, y) };
   const origin =
-    config.tileAddresses === undefined
-      ? { archive: new PMTilesArchiveClient(module, config.archiveURL, config.requestHeaders) }
-      : { addresses: new TileAddressClient(config.tileAddresses, config.requestHeaders), hasZoom: (zoom: number) => zoom >= modelTileZooms.coarsest && zoom <= modelTileZooms.deepest };
+    "archiveURL" in config.source
+      ? { archive: new PMTilesArchiveClient(module, config.source.archiveURL, config.requestHeaders) }
+      : { addresses: new TileAddressClient(config.source.addresses, config.requestHeaders), hasZoom: (zoom: number) => zoom >= modelTileZooms.coarsest && zoom <= modelTileZooms.deepest };
   return { source: new VersionedTileSource(origin, cache), textureMode: config.textureMode === "astc" ? 0 : 1 };
 }
 

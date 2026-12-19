@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { closedRange } from "../../math/closed-range.ts";
-import { clampedModelDepthBias, maximumModelDepthBias } from "../../configuration/model-archive-settings.ts";
+import { clampedModelDepthBias, hasModelTiles, maximumModelDepthBias } from "../../configuration/model-archive-settings.ts";
 import type { ModelArchiveSettings } from "../../configuration/model-archive-settings.ts";
 import { zoomCurveValue } from "../../configuration/zoom-curve.ts";
 import type { ImmersiveMapZoomCurve } from "../../configuration/zoom-curve.ts";
@@ -14,17 +14,17 @@ const depthBiasAxes = DebugOverlayZoomCurveAxes.of(closedRange(0, 22), closedRan
 /**
  * The 3D buildings tab's graph axes and titles (the Swift
  * `DebugOverlayModelArchiveSettingsPlanner`). The panel edits the depth bias
- * of the buildings' models from the model archive
+ * of the buildings' models from the model tiles
  * (`ModelArchiveSettings.depthBias`) live, on a graph over the zoom like the
  * air's, and how dark it is for them (`ModelLightingSettings.darkness`) on
- * a slider. Nothing else has either. A map without an archive shows
+ * a slider. Nothing else has either. A map without model tiles shows
  * `absentTitle`.
  */
 export const DebugOverlayModelArchiveSettingsPlanner = {
   /** The bias over the zoom, zero to the setting's own ceiling. */
   depthBiasAxes,
   groupTitle: "3D building models",
-  absentTitle: "No model archive on this map",
+  absentTitle: "No model tiles on this map",
   /** The day to the night. */
   darknessRange: closedRange(0, 1),
 
@@ -40,12 +40,12 @@ export const DebugOverlayModelArchiveSettingsPlanner = {
     return `Depth bias ${formatFixed(depthBias, 3)}`;
   },
 
-  /** The bias the panel shows: the archive's, `undefined` on a map without one. */
+  /** The bias the panel shows: the settings', `undefined` on a map without one. */
   depthBias(archive: ModelArchiveSettings): ImmersiveMapZoomCurve | undefined {
-    return archive.archiveURL === null ? undefined : archive.depthBias;
+    return hasModelTiles(archive) ? archive.depthBias : undefined;
   },
 
-  /** The curve the graph draws: the settings' bias, faintly on a map without an archive (the graph then disabled). */
+  /** The curve the graph draws: the settings' bias, faintly on a map without model tiles (the graph then disabled). */
   displayedDepthBias(archive: ModelArchiveSettings): ImmersiveMapZoomCurve {
     return archive.depthBias;
   },

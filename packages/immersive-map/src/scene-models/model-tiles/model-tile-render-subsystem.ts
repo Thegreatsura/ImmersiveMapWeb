@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Draws the models of the model archive (`ImmersiveMapSettings.modelArchive`),
+ * Draws the models of the model tiles (`ImmersiveMapSettings.modelArchive`),
  * a port of the Swift `ModelTileRenderSubsystem` and `ModelTileDrawer`: each
  * frame it names the model tiles in and around the view
  * (`wantedModelTiles`), takes the ones the store has on the GPU, and draws
@@ -13,7 +13,7 @@
  * flat map only.
  *
  * Which tiles those are follows the map's rings: each piece of ground shows
- * the archive's tile of the zoom the map gives it, so the models far from the
+ * the model tile of the zoom the map gives it, so the models far from the
  * camera are the light ones of the coarse tiles. Which tiles draw while some
  * are on their way is the planner's answer (`planModelTiles`).
  *
@@ -147,7 +147,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
   constructor(
     private readonly pipelines: ModelPipelines,
     private readonly frame: StandingFrame,
-    /** `undefined` for a map without a model archive: the subsystem then does nothing. */
+    /** `undefined` for a map without a source of model tiles: the subsystem then does nothing. */
     private store: VersionedTileStore<ModelTileMesh> | undefined,
     private uploader: ModelTileUploader | undefined,
     private readonly settings: () => ModelTileDrawSettings,

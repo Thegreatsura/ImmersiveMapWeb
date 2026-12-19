@@ -5,8 +5,8 @@
 //! scripts/fetch-fixtures.mjs) into fixtures/fixtures.pmtiles, the local
 //! archive the e2e tests and the e2e app read with no network, and the
 //! fixture model tiles (fixtures/models/<z>-<x>-<y>.immt, decompressed) into
-//! fixtures/models.pmtiles, a local model archive of the same format as the
-//! hosted one (gzip tiles, tile type unknown):
+//! fixtures/models.pmtiles, a local model archive (gzip tiles, tile type
+//! unknown):
 //!   cargo run -p fixture-archive
 
 use std::fs;
@@ -32,7 +32,7 @@ fn main() -> Result<(), String> {
     write_model_archive(&root)
 }
 
-/// The model tiles, gzipped as the hosted archive stores them. A fixture set
+/// The model tiles, gzipped. A fixture set
 /// without model tiles writes no model archive.
 fn write_model_archive(root: &Path) -> Result<(), String> {
     let Ok(entries) = fs::read_dir(root.join("models")) else {

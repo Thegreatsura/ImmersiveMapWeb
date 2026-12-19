@@ -75,9 +75,10 @@ export interface ImmersiveMapSettingsData {
   /** The controls drawn over the map, see `ControlsSettings`. */
   readonly controls: ControlsSettings;
   /**
-   * The archive the map loads building models from by tile
-   * (`ModelArchiveSettings.archiveURL`, null for none, and then no models),
-   * and how the models load and draw. See `ModelArchiveSettings`.
+   * The tiles the map's building models come from, and how the models load
+   * and draw. The hosted tiles in the day's file
+   * (`ModelArchiveSettings.tileURLTemplate`). With no source named the map
+   * draws no models. See `ModelArchiveSettings`.
    */
   readonly modelArchive: ModelArchiveSettings;
   /**
@@ -646,32 +647,55 @@ export class ImmersiveMapSettings {
   }
 
   /**
-   * Points the map at an archive of model tiles, null for no models, keeping
-   * how the models load and draw as set (`modelArchiveSettings`), whichever
-   * order the two are written in. The hosted archive
-   * (`ImmersiveMapTilesService.modelArchiveURL`) in the day's file. The
-   * archive is one PMTiles v3 file whose tiles hold models ready for the GPU,
-   * in the tiles of zooms 13 to 16, lighter in the coarser ones. It is read
-   * over HTTP range requests like the map's archive, and apart from it: the
-   * models of the tiles in view are requested as the camera moves, kept on
-   * disk once loaded, and released from memory when the camera has left them
-   * and the budget is passed. `headers` are added to every request.
+   * Points the map at model tiles by address, each at a URL of its own, such
+   * as `https://tiles.example.com/models/{z}/{x}/{y}.tile`: a URL with `{z}`,
+   * `{x}` and `{y}` in it, in the XYZ scheme. A relative one is resolved
+   * against the page. The query string is sent as written, so a key can live
+   * in the URL, and `headers` are added to every request. An HTTP 204 or 404
+   * is a tile with no models. A tile may change under its address: it is kept
+   * on disk with its ETag, which a later request sends back.
+   *
+   * The tiles take the place of an archive named before (`modelArchive`), and
+   * how the models load and draw stays as set (`modelArchiveSettings`),
+   * whichever order the two are written in. The hosted tiles come this way in
+   * the day's file (`ImmersiveMapTilesService.modelTileURLTemplate`).
+   *
+   * A tile holds models ready for the GPU, at zooms 13 to 16, lighter in the
+   * coarser ones. The models of the tiles in view are requested as the camera
+   * moves, apart from the map's own tiles, kept on disk once loaded, and
+   * released from memory when the camera has left them and the budget is
+   * passed.
    *
    * A model stands in for the building that names it (`buildingTiles`): the
    * building is drawn until its model is loaded, and left out from that frame
-   * on, so the map is never missing either. An archive of your own hides no
-   * building by itself: name its models in the `model` tag of building tiles
+   * on, so the map is never missing either. Models of your own hide no
+   * building by themselves: name them in the `model` tag of building tiles
    * of your own. The models show on the flat map, lighter toward the
    * horizon.
    */
-  modelArchive(archiveURL: string | null, headers: Readonly<Record<string, string>> = {}): ImmersiveMapSettings {
-    return this.with({ modelArchive: { ...this.data.modelArchive, archiveURL, requestHeaders: headers } });
+  modelTileURLTemplate(template: string, headers: Readonly<Record<string, string>> = {}): ImmersiveMapSettings {
+    return this.with({ modelArchive: { ...this.data.modelArchive, tileURLTemplate: template, archiveURL: null, requestHeaders: headers } });
   }
 
   /**
-   * How the models of the model archive load and draw, an omitted value
-   * left as configured, and the values hold whichever archive
-   * `modelArchive(...)` names, before or after it. A full
+   * Points the map at an archive of model tiles, in place of tiles by address
+   * (`modelTileURLTemplate`), or with null at none: `modelArchive(null)` is a
+   * map without models. How the models load and draw stays as set
+   * (`modelArchiveSettings`), whichever order the two are written in.
+   *
+   * The archive is one PMTiles v3 file of the tiles `modelTileURLTemplate`
+   * reads one by one. It is read over HTTP range requests like the map's
+   * archive, and apart from it. `headers` are added to every request.
+   */
+  modelArchive(archiveURL: string | null, headers: Readonly<Record<string, string>> = {}): ImmersiveMapSettings {
+    return this.with({ modelArchive: { ...this.data.modelArchive, tileURLTemplate: null, archiveURL, requestHeaders: headers } });
+  }
+
+  /**
+   * How the models of the model tiles load and draw, an omitted value
+   * left as configured, and the values hold whichever source
+   * `modelTileURLTemplate(...)` or `modelArchive(...)` names, before or after
+   * it. A full
    * `ModelArchiveSettings` replaces the group.
    *
    * `memoryBudgetInBytes` is the GPU memory the loaded model tiles may hold
@@ -702,7 +726,7 @@ export class ImmersiveMapSettings {
    * Each is kept on disk with its ETag, and a session asks the host once
    * whether it has changed. `headers` are added to every request.
    *
-   * A building may name the model of the model archive that stands in for it:
+   * A building may name the model of the model tiles that stands in for it:
    * the building is drawn until the model is, and not drawn while the model
    * is. See `ImmersiveMapBuildingTileSource` for what a tile holds.
    */
@@ -1100,7 +1124,7 @@ export class ImmersiveMapSettings {
   }
 
   /**
-   * The extruded buildings and the models of a model archive: the camera
+   * The extruded buildings and the models of the model tiles: the camera
    * zoom the buildings draw from, and how long a layer takes to rise out of
    * the ground when the camera reaches its zoom, held to zero and up
    * (`ExtrusionSettings`). At zero a layer stands up at once. An omitted
@@ -1137,7 +1161,7 @@ export class ImmersiveMapSettings {
   }
 
   /**
-   * The evening and the night of the 3D models of a model archive
+   * The evening and the night of the 3D models of the model tiles
    * (`ModelLightingSettings`): how dark it is, from 0 for the day to 1 for
    * the night, what the models' colour is multiplied by at the darkest, and
    * the table of the lights their windows and signs name. An omitted value

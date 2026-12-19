@@ -68,7 +68,7 @@ export interface FrameEvent {
   readonly pendingTerrainTiles: number;
   /** The layers of the app's data the frame draws whose meshes are not ready yet: their source being read or their mesh being built. */
   readonly pendingLayerMeshes: number;
-  /** The 3D models still on their way: the app's scene model meshes and the model archive's tiles (a capture waits for both). */
+  /** The 3D models still on their way: the app's scene model meshes and the model tiles (a capture waits for both). */
   readonly pendingSceneModelMeshes: number;
   /** The building tiles the frame wants that are still on their way. */
   readonly pendingBuildingTiles: number;

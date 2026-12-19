@@ -270,7 +270,7 @@ export interface FogSettings {
   readonly horizonColor: RgbCurve;
 }
 
-/** When the extruded buildings and the models of a model archive stand up out of the flat map. */
+/** When the extruded buildings and the models of the model tiles stand up out of the flat map. */
 export interface ExtrusionSettings {
   /**
    * The camera zoom the extruded buildings draw from. Below it the map is
@@ -283,7 +283,7 @@ export interface ExtrusionSettings {
    * How long a layer takes to rise out of the ground when the camera reaches
    * its zoom, in seconds, zero in the day's file: it stands up at once. Leaving
    * the zoom, the layer is gone at once. The extruded buildings grow from
-   * the ground to their height, the models of a model archive come up out of
+   * the ground to their height, the models of the model tiles come up out of
    * it whole, from `ModelArchiveSettings.minimumZoom`.
    */
   readonly riseSeconds: number;
@@ -538,7 +538,7 @@ export interface SceneSettings {
   readonly extrusion: ExtrusionSettings;
   /** The trees of the woods and the parks (`TreeSettings`). */
   readonly trees: TreeSettings;
-  /** How the models of a model archive look in the evening and at night (`ModelLightingSettings`). */
+  /** How the models of the model tiles look in the evening and at night (`ModelLightingSettings`). */
   readonly modelLighting: ModelLightingSettings;
 }
 

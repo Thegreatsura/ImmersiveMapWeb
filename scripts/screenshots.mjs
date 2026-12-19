@@ -52,8 +52,7 @@ for (const frame of frames) {
     // The reference renders every view with the ground relief on (Tools/ReadmeFrames).
     relief: "1",
     ...(frame.theme === "night" ? { night: "1" } : {}),
-    // The map draws no building models by default:
-    // the views made for the models name the hosted archive.
+    // The views made for the models name the hosted tiles.
     ...(/kremlin|bolshoi|scene-models/.test(frame.name) ? { modelArchive: "hosted" } : {}),
   });
   await tab.goto(`${base}/?${query}`);

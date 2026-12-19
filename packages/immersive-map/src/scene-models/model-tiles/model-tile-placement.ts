@@ -7,7 +7,7 @@
  *
  * What is in view is the map's own answer: the rings the map draws its
  * ground by give each piece of ground its zoom, and the models there come
- * from the archive's tile of that zoom (`pyramidSquares`), as the buildings
+ * from the model tile of that zoom (`pyramidSquares`), as the buildings
  * do. The tiles next to those are wanted too: a model reaches over its
  * tile's edge, and its shadow further still.
  */

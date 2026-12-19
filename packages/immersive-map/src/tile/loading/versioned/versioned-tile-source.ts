@@ -27,8 +27,20 @@
 
 import { type Tile, tileKey } from "../../tile.ts";
 import { ArchiveFailure, type ArchiveOutcome } from "../archive-client.ts";
+import { StableFNV1aHasher } from "../../../utils/fnv1a.ts";
 import type { PreparedTileEntry } from "../prepared-tile-cache.ts";
 import type { ConditionalOutcome } from "../tile-address-client.ts";
+
+/**
+ * Names a source on disk: the address or the archive, and the names of the
+ * headers. The URL is hashed, since a key may live in it, and the headers'
+ * values are left out, since a token that changes is the same source.
+ */
+export function versionedTileSourceIdentity(url: string, requestHeaders: Readonly<Record<string, string>>): string {
+  const hasher = new StableFNV1aHasher().combineString(url);
+  for (const field of Object.keys(requestHeaders).sort()) hasher.combineString(`header:${field}`);
+  return hasher.finalize().toString(16);
+}
 
 /** The disk cache, as far as a source uses it. */
 export interface VersionedTileCache<Meta> {
