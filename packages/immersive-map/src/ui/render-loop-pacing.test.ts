@@ -1,7 +1,7 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { PowerConstraintState, RenderLoopDriver, RenderLoopPacing } from "./render-loop-pacing.ts";
 import { daySettings, renderLoopSettings } from "../testing/day-settings.ts";
 
@@ -260,5 +260,214 @@ describe("RenderLoopDriver", () => {
     driver.setParked(false);
     refresh(1 / 60);
     expect(rendered.length).toBe(1);
+  });
+});
+
+describe("interactive frames scheduled after the refresh callback", () => {
+  test.each(["postTask", "no postTask", "no scheduler"])("the browser scheduler uses available APIs (%s)", (support) => {
+    const callbacks: ((time: number) => void)[] = [];
+    const postTask = vi.fn((_draw: () => void, _options: SchedulerPostTaskOptions) => Promise.resolve());
+    const renderFrame = vi.fn(() => true);
+    try {
+      const scheduler = support === "postTask" ? { postTask } : {};
+      vi.stubGlobal("scheduler", support === "no scheduler" ? undefined : scheduler);
+      vi.stubGlobal("requestAnimationFrame", (callback: (time: number) => void) => callbacks.push(callback));
+      const driver = new RenderLoopDriver({ configuration: daySettings.data.renderLoop, renderFrame });
+      driver.setInteractionRenderingActive(true);
+      callbacks.shift()!(500);
+      if (support === "postTask") {
+        expect(renderFrame).not.toHaveBeenCalled();
+        expect(postTask).toHaveBeenCalledExactlyOnceWith(expect.any(Function), { priority: "user-blocking" });
+        postTask.mock.calls[0]![0]();
+      } else {
+        expect(postTask).not.toHaveBeenCalled();
+      }
+      expect(renderFrame).toHaveBeenCalledExactlyOnceWith(0.5);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  function harness() {
+    const frames: number[] = [];
+    const tasks: (() => void)[] = [];
+    const refreshes = new Map<number, (time: number) => void>();
+    let next = 0;
+    const driver = new RenderLoopDriver({
+      configuration: daySettings.data.renderLoop,
+      scheduler: {
+        requestAnimationFrame(callback) {
+          refreshes.set(++next, callback);
+          return next;
+        },
+        cancelAnimationFrame: (handle) => refreshes.delete(handle),
+        postFrameTask: (draw) => tasks.push(draw),
+      },
+      renderFrame(time) {
+        frames.push(time);
+        return true;
+      },
+    });
+    function refresh(timestamp: number) {
+      const due = [...refreshes.values()];
+      refreshes.clear();
+      for (const callback of due) callback(timestamp);
+    }
+    return { driver, frames, tasks, refreshes, refresh };
+  }
+
+  test("one pending draw absorbs subsequent requests and retains the refresh time", () => {
+    const { driver, frames, tasks, refreshes, refresh } = harness();
+    driver.setInteractionRenderingActive(true);
+    refresh(1000);
+    expect(driver.isRunning).toBe(true);
+    driver.requestFrame("tileAvailable");
+    driver.requestFrame();
+    expect(refreshes.size).toBe(0);
+    expect(tasks).toHaveLength(1);
+    expect(frames).toEqual([]);
+    tasks.shift()!();
+    expect(frames).toEqual([1]);
+    expect(refreshes.size).toBe(1);
+    refresh(1017);
+    tasks.shift()!();
+    expect(frames).toEqual([1, 1.017]);
+    driver.setInteractionRenderingActive(false);
+    refresh(1034);
+    expect(driver.isRunning).toBe(false);
+  });
+
+  test.each(["stop", "park"])("a stale task after %s cannot consume the new frame", (action) => {
+    const { driver, frames, tasks, refresh } = harness();
+    driver.setCameraAnimationRenderingActive(true);
+    refresh(500);
+    if (action === "stop") driver.stop();
+    else driver.setParked(true);
+    driver.requestFrame();
+    expect(driver.isRunning).toBe(false);
+    if (action === "stop") driver.start();
+    else driver.setParked(false);
+    refresh(2000);
+    expect(tasks).toHaveLength(2);
+    tasks.shift()!();
+    expect(frames).toEqual([]);
+    expect(driver.isRunning).toBe(true);
+    tasks.shift()!();
+    expect(frames).toEqual([2]);
+  });
+
+  test("a pending draw ends with its activity unless a final frame was requested", () => {
+    const { driver, frames, tasks, refresh } = harness();
+    driver.setInteractionRenderingActive(true);
+    refresh(200);
+    driver.setInteractionRenderingActive(false);
+    tasks.shift()!();
+    expect(frames).toEqual([]);
+    driver.setInteractionRenderingActive(true);
+    refresh(400);
+    driver.requestFrame();
+    driver.setInteractionRenderingActive(false);
+    tasks.shift()!();
+    expect(frames).toEqual([0.4]);
+    expect(driver.isRunning).toBe(false);
+  });
+
+  test("one-shot frames and label fades draw directly, parking cancels a scheduled refresh", () => {
+    const { driver, frames, tasks, refreshes, refresh } = harness();
+    driver.requestFrame();
+    driver.setParked(true);
+    expect(refreshes.size).toBe(0);
+    driver.setParked(false);
+    refresh(1000);
+    driver.setRenderingActivity("labelFade", true);
+    refresh(1017);
+    refresh(1034);
+    expect(frames).toEqual([1, 1.034]);
+    expect(tasks).toEqual([]);
+  });
+
+  test("a 120 Hz gesture uses every refresh and respects a 60 Hz power ceiling", () => {
+    const { driver, frames, tasks, refresh } = harness();
+    driver.setInteractionRenderingActive(true);
+    for (let i = 0; i < 12; i++) {
+      refresh(i * 1000 / 120);
+      expect(tasks).toHaveLength(1);
+      tasks.shift()!();
+    }
+    expect(frames).toHaveLength(12);
+    driver.applyPowerConstraintState(PowerConstraintState.resolve("serious", false));
+    for (let i = 12; i < 24; i++) refresh(i * 1000 / 120);
+    expect(tasks).toEqual([]);
+    expect(frames).toHaveLength(18);
+  });
+
+  function interactiveLoop() {
+    const { driver, frames, tasks, refresh } = harness();
+    driver.setInteractionRenderingActive(true);
+    let time = 0;
+    function step(intervalMs: number) {
+      time += intervalMs;
+      refresh(time);
+      const task = tasks.shift();
+      task?.();
+      return task ? "task" : "direct";
+    }
+    return { driver, frames, step };
+  }
+
+  test("the task path survives steady refresh rate changes", () => {
+    const { step } = interactiveLoop();
+    for (const hz of [60, 120, 60, 120, 90, 60, 144, 75]) {
+      for (let i = 0; i < 40; i++) expect(step(1000 / hz)).toBe("task");
+    }
+  });
+
+  test("jitter around 60 Hz does not establish a high refresh rate", () => {
+    const { step } = interactiveLoop();
+    for (let i = 0; i < 20; i++) {
+      for (const dt of [16, 12, 21, 17]) expect(step(dt)).toBe("task");
+    }
+  });
+
+  test("isolated gaps in a fast stream do not build up across the gesture", () => {
+    const { step } = interactiveLoop();
+    for (let i = 0; i < 5; i++) {
+      for (let j = 0; j < 20; j++) expect(step(8)).toBe("task");
+      expect(step(16)).toBe("task");
+    }
+  });
+
+  test("repeated gaps at high refresh switch to direct draw without losing a frame or changing its time", () => {
+    const { step, frames } = interactiveLoop();
+    for (let i = 0; i < 8; i++) expect(step(8)).toBe("task");
+    for (const dt of [25, 8, 16, 8]) expect(step(dt)).toBe("task");
+    expect(step(16)).toBe("direct");
+    expect(frames).toHaveLength(13);
+    expect(frames.at(-1)).toBe(0.137);
+    for (let i = 0; i < 60; i++) expect(step(8)).toBe("direct");
+    for (let i = 0; i < 20; i++) step(16);
+    expect(step(16)).toBe("task");
+  });
+
+  test.each(["idle", "stop", "park", "power limit"])("after %s the next interaction starts fresh", (pause) => {
+    const { driver, step } = interactiveLoop();
+    for (const dt of [8, 8, 8, 8, 8, 8, 8, 16, 8, 16, 8]) step(dt);
+    expect(step(16)).toBe("direct");
+    if (pause === "idle") {
+      driver.setInteractionRenderingActive(false);
+      step(8);
+      driver.setInteractionRenderingActive(true);
+    } else if (pause === "stop") {
+      driver.stop();
+      driver.start();
+    } else if (pause === "park") {
+      driver.setParked(true);
+      driver.setParked(false);
+    } else {
+      driver.applyPowerConstraintState(PowerConstraintState.resolve("serious", false));
+      step(16);
+      driver.applyPowerConstraintState(PowerConstraintState.unconstrained);
+    }
+    expect(step(8)).toBe("task");
   });
 });
