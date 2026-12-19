@@ -1411,6 +1411,7 @@ export class ImmersiveMapRenderer {
     // Nothing to draw into: the resize asks for the next frame.
     if (width === 0 || height === 0) return true;
     const { cameraRuntime, cameraAnimationRuntime } = this.cameraRuntimes;
+    this.gestures.flushPendingTouch();
     cameraAnimationRuntime.advanceAnimationsIfNeeded(now);
     const renderCamera = cameraRuntime.renderCamera;
     if (renderCamera === null) return false;

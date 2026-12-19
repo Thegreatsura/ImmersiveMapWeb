@@ -36,6 +36,33 @@ test("the map draws the fixture tiles with no error", async ({ page }) => {
   await drawsWithoutError(page, "lon=37.6175&lat=55.752&zoom=14.2", 4);
 });
 
+test("the next frame includes a turn around a stationary finger", async ({ page }) => {
+  await page.goto(`/?archive=${ARCHIVE}&lon=2.35&lat=48.85&zoom=6.5&globe=0`);
+  // Before the app is ready, window.map is the container with id="map".
+  await page.waitForFunction(() => (window as any).map?.canvas instanceof HTMLCanvasElement);
+  const { bearing, sensitivity } = await page.evaluate(async () => {
+    const map = (window as any).map;
+    const touch = (type: string, id: number, y: number) => {
+      map.canvas.dispatchEvent(new PointerEvent(type, {
+        pointerType: "touch", pointerId: id, clientX: id === 1 ? 550 : 650, clientY: y,
+      }));
+    };
+    touch("pointerdown", 1, 300);
+    touch("pointerdown", 2, 300);
+    touch("pointermove", 2, 330);
+    const bearing = await new Promise<number>((resolve) => {
+      const off = map.onFrame(() => {
+        off();
+        resolve(map.view.bearing);
+      });
+    });
+    touch("pointerup", 2, 330);
+    touch("pointerup", 1, 300);
+    return { bearing, sensitivity: map.settings.camera.rotationGestureSensitivity };
+  });
+  expect(bearing).toBeCloseTo(Math.atan2(30, 100) * sensitivity, 5);
+});
+
 test("the globe draws the fixture tiles with no error", async ({ page }) => {
   await drawsWithoutError(page, "lon=18.1&lat=48.1&zoom=2", 4);
 });

@@ -196,6 +196,70 @@ describe("MapGestureController", () => {
     expect(map.cameraRuntime.currentCameraState()!.bearing, "the map turns with the fingers").toBeGreaterThan(0);
   });
 
+  test.each([1, 2])("an extra report from finger %i cannot delay a turn by a frame", (finger) => {
+    const map = makeMap();
+    map.pointer("pointerdown", 1, 140, 150);
+    map.pointer("pointerdown", 2, 260, 150);
+    map.pointer("pointermove", finger, finger === 1 ? 140 : 260, 150);
+    map.gestures.flushPendingTouch();
+
+    const turn = (degrees: number): number => {
+      map.advance(1 / 60);
+      const angle = degrees * Math.PI / 180;
+      map.pointer("pointermove", 1, 140, 150);
+      map.pointer("pointermove", 2, 140 + 120 * Math.cos(angle), 150 + 120 * Math.sin(angle));
+      map.gestures.flushPendingTouch();
+      return map.cameraRuntime.currentCameraState()!.bearing * 180 / Math.PI;
+    };
+    const sensitivity = daySettings.camera.rotationGestureSensitivity;
+    expect(turn(2.52), "still below the threshold").toBe(0);
+    expect(turn(11.05)).toBeCloseTo(11.05 * sensitivity, 4);
+    expect(turn(21.3)).toBeCloseTo(21.3 * sensitivity, 4);
+  });
+
+  test("a fast two-finger tilt after a lone report never looks like a twist", () => {
+    const map = makeMap();
+    map.pointer("pointerdown", 1, 150, 100);
+    map.pointer("pointerdown", 2, 250, 100);
+    map.pointer("pointermove", 1, 150, 101);
+    map.gestures.flushPendingTouch();
+    map.advance(1 / 60);
+    map.pointer("pointermove", 1, 150, 126);
+    expect(map.interactionRuntime.hasActiveUserInteraction).toBe(false);
+    map.pointer("pointermove", 2, 250, 126);
+    map.gestures.flushPendingTouch();
+    expect(map.interactionRuntime.isActive("mapTilt")).toBe(true);
+    expect(map.interactionRuntime.isActive("mapRotation")).toBe(false);
+    expect(map.cameraRuntime.currentCameraState()!.bearing).toBe(0);
+  });
+
+  test("a turn around a stationary finger takes the latest position once, before drawing", () => {
+    const map = makeMap();
+    map.pointer("pointerdown", 1, 150, 100);
+    map.pointer("pointerdown", 2, 250, 100);
+    map.pointer("pointermove", 2, 250, 105);
+    map.pointer("pointermove", 2, 250, 120);
+    map.pointer("pointermove", 2, 250, 130);
+    map.gestures.flushPendingTouch();
+    expect(map.interactionRuntime.isActive("mapRotation")).toBe(true);
+    const expected = Math.atan2(30, 100) * daySettings.camera.rotationGestureSensitivity;
+    expect(map.cameraRuntime.currentCameraState()!.bearing).toBeCloseTo(expected, 6);
+    map.gestures.flushPendingTouch();
+    expect(map.cameraRuntime.currentCameraState()!.bearing).toBeCloseTo(expected, 6);
+  });
+
+  test.each(["pointerup", "pointercancel", "detach"])("a pending touch cannot start a gesture after %s", (end) => {
+    const map = makeMap();
+    map.pointer("pointerdown", 1, 150, 100);
+    map.pointer("pointerdown", 2, 250, 100);
+    map.pointer("pointermove", 1, 150, 130);
+    if (end === "detach") map.gestures.detach();
+    else map.pointer(end, 1, 150, 130);
+    map.gestures.flushPendingTouch();
+    expect(map.interactionRuntime.hasActiveUserInteraction).toBe(false);
+    expect(map.cameraRuntime.currentCameraState()!.bearing).toBe(0);
+  });
+
   test("a side-by-side vertical two-finger drag tilts, a stacked one never does", () => {
     const map = makeMap();
     const before = map.cameraRuntime.currentCameraState()!;

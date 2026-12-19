@@ -114,8 +114,8 @@ interface TwoFingerState {
   tiltTranslation: Vec2;
   /** Which one meaning the fingers have: zoom and rotation, or tilt, never both. */
   readonly arbiter: TwoFingerGestureArbiter;
-  /** The finger that moved since the arbiter last looked, while it waits for the other's report. */
-  unobservedPointer: number | null;
+  /** A single finger's latest report while the other can still report in this frame. */
+  pendingMove: { pointer: number; time: number } | null;
   tiltActive: boolean;
   pinchActive: boolean;
   rotationActive: boolean;
@@ -328,9 +328,16 @@ export class MapGestureController {
       this.moveZonePointer(pointer);
       return;
     }
-    if (this.twoFinger !== null) {
-      if (pointer.id === this.twoFinger.first || pointer.id === this.twoFinger.second) {
-        this.moveTwoFinger(time, pointer.id);
+    const twoFinger = this.twoFinger;
+    if (twoFinger !== null) {
+      if (pointer.id === twoFinger.first || pointer.id === twoFinger.second) {
+        // Half a two-finger drag can look like a turn. While deciding, wait
+        // for the other finger or this frame's draw, whichever comes first.
+        if (twoFinger.arbiter.mode === "undecided" && (twoFinger.pendingMove === null || twoFinger.pendingMove.pointer === pointer.id)) {
+          twoFinger.pendingMove = { pointer: pointer.id, time };
+        } else {
+          this.moveTwoFinger(twoFinger, time);
+        }
       }
       return;
     }
@@ -483,6 +490,18 @@ export class MapGestureController {
 
   // Two fingers
 
+  /**
+   * Called before the frame resolves the camera. A finger may stay still
+   * while the other pivots around it. Pairing that move with the first
+   * report of the next frame would leave the two fingers out of step.
+   */
+  flushPendingTouch(): void {
+    const state = this.twoFinger;
+    if (state !== null && state.pendingMove !== null) {
+      this.moveTwoFinger(state, state.pendingMove.time);
+    }
+  }
+
   private beginTwoFinger(first: number, second: number, time: number): void {
     const a = this.pointers.get(first)!;
     const b = this.pointers.get(second)!;
@@ -497,7 +516,7 @@ export class MapGestureController {
       lastCentroid: centroid(a.position, b.position),
       tiltTranslation: [0, 0],
       arbiter: new TwoFingerGestureArbiter(a.position, b.position),
-      unobservedPointer: null,
+      pendingMove: null,
       tiltActive: false,
       pinchActive: false,
       rotationActive: false,
@@ -505,8 +524,8 @@ export class MapGestureController {
     };
   }
 
-  private moveTwoFinger(time: number, movedPointer: number): void {
-    const state = this.twoFinger!;
+  private moveTwoFinger(state: TwoFingerState, time: number): void {
+    state.pendingMove = null;
     const a = this.pointers.get(state.first);
     const b = this.pointers.get(state.second);
     if (a === undefined || b === undefined) {
@@ -520,16 +539,7 @@ export class MapGestureController {
     const deltaTime = time - state.lastTime;
     state.lastTime = time;
 
-    // The browser reports the fingers one at a time, and between the two
-    // reports of a drag the fingers look turned. The arbiter looks once the
-    // other finger has reported too, or once this one moves again while the
-    // other stays.
-    if (state.unobservedPointer === null) {
-      state.unobservedPointer = movedPointer;
-    } else {
-      state.unobservedPointer = null;
-      state.arbiter.observe(a.position, b.position);
-    }
+    state.arbiter.observe(a.position, b.position);
     const mode = state.arbiter.mode;
 
     // Pinch: the spread's ratio since the last event, at the fingers' centre.
