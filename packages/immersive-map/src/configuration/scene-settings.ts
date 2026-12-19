@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { Vector3 } from "./color.ts";
+import type { ModelLightingSettings } from "./model-lighting-settings.ts";
 import { zoomCurve, zoomCurveValue } from "./zoom-curve.ts";
 import type { ImmersiveMapZoomCurve, RgbaCurve, RgbCurve, ZoomCurveInput } from "./zoom-curve.ts";
 
@@ -537,5 +538,7 @@ export interface SceneSettings {
   readonly extrusion: ExtrusionSettings;
   /** The trees of the woods and the parks (`TreeSettings`). */
   readonly trees: TreeSettings;
+  /** How the models of a model archive look in the evening and at night (`ModelLightingSettings`). */
+  readonly modelLighting: ModelLightingSettings;
 }
 

@@ -36,6 +36,7 @@ import { ImmersiveMapPinsController } from "../pins/immersive-map-pins-controlle
 import type { ImmersiveMapPinTapEvent } from "../pins/selection/pin-selection.ts";
 import { ImmersiveMapSceneModelsController } from "../scene-models/immersive-map-scene-models-controller.ts";
 import type { ImmersiveMapSceneModelTapEvent } from "../scene-models/immersive-map-scene-model-tap-event.ts";
+import { ModelTileDarkness } from "../scene-models/model-tiles/lighting/model-tile-darkness.ts";
 import type { ImmersiveMapSelectionController } from "../selection/immersive-map-selection.ts";
 import type { ImmersiveMapTileGridController } from "../tile-grid/immersive-map-tile-grid-controller.ts";
 import { TileArchiveDepths } from "../tile/loading/archive-depths.ts";
@@ -102,6 +103,8 @@ export class ImmersiveMap {
   private readonly sceneModelsController: ImmersiveMapSceneModelsController;
   private selectionController: ImmersiveMapSelectionController | null;
   private tileGridController: ImmersiveMapTileGridController | null;
+  /** The darkness the app set for the models, over the settings' and across every renderer. */
+  private readonly modelDarkness = new ModelTileDarkness(() => this.requestFrame());
   private attachedTourVideoRecorder: ImmersiveMapTourVideoRecorder | null = null;
   /** The settings the map runs by, the debug panel's drags on top and the archive's depth resolved (the Swift `cameraRuntime.currentSettings`). */
   private currentSettings: ImmersiveMapSettings;
@@ -213,6 +216,7 @@ export class ImmersiveMap {
       tourVideoRecorder: null,
       canvas: this.canvas,
       annotationsController: this.annotations,
+      darkness: this.modelDarkness,
       isRecreation,
       onArchiveDepthChange: (next) => this.applySettings(next),
       debugHooks: this.debug.frameHooks,
@@ -407,6 +411,54 @@ export class ImmersiveMap {
     return () => this.deviceRestoredListeners.delete(listener);
   }
 
+  // MARK: Darkness
+
+  /**
+   * How dark it is on the map, the number the models draw by: the app's
+   * (`setDarkness`), or the style's (`ModelLightingSettings.darkness`)
+   * while the app has set none.
+   */
+  get darkness(): number {
+    return this.modelDarkness.appDarkness ?? this.currentSettings.scene.modelLighting.darkness;
+  }
+
+  /** Whether the darkness is the app's (`setDarkness`) and not the style's. */
+  get isDarknessSetByApp(): boolean {
+    return this.modelDarkness.appDarkness !== undefined;
+  }
+
+  /**
+   * Sets how dark it is, one number from 0 for the day to 1 for the night,
+   * the evening about 0.4:
+   *
+   * ```ts
+   * map.setDarkness(0.4);      // the evening
+   * map.useStyleDarkness();    // back to the style file's
+   * ```
+   *
+   * The 3D models of the model archive follow it: their walls darken evenly,
+   * and their windows and signs light up and go out at the thresholds of the
+   * style's table (`ModelLightingSettings`). The extruded buildings, the
+   * ground and the roads take the style's colours and do not, so an app that
+   * brings the night changes its style file as well.
+   *
+   * The app's darkness holds over the style's, through a change of the
+   * settings too, until `useStyleDarkness()`. It can be set on every frame:
+   * it is a uniform of the next frame, which the map draws by itself, and
+   * nothing is loaded or prepared again. A value outside `0...1` is held to
+   * it, and one that is not a finite number is refused, the darkness staying
+   * as it was. A still (`captureStill`) and a tour's video are drawn at the
+   * darkness the map has when they start.
+   */
+  setDarkness(darkness: number): void {
+    this.modelDarkness.setDarkness(darkness);
+  }
+
+  /** Gives the darkness back to the style file (`setDarkness`). */
+  useStyleDarkness(): void {
+    this.modelDarkness.useStyleDarkness();
+  }
+
   // MARK: Debug panel
 
   /**
@@ -534,7 +586,7 @@ export class ImmersiveMap {
   /**
    * The recorder whose tour exports draw this map (the Swift
    * `tourVideoRecorder(_:)` modifier): the export takes the map's settings,
-   * camera, pins, layers and annotations as they are when it starts, and
+   * camera, darkness, pins, layers and annotations as they are when it starts, and
    * renders offscreen while this map stays interactive. Null detaches it.
    */
   get tourVideoRecorder(): ImmersiveMapTourVideoRecorder | null {
@@ -546,7 +598,7 @@ export class ImmersiveMap {
     this.attachedTourVideoRecorder?.detachRuntime(this);
     this.attachedTourVideoRecorder = recorder;
     recorder?.attachRuntime(this, {
-      currentSettings: () => this.settings,
+      currentSettings: () => this.settings.modelLighting({ darkness: this.modelDarkness.appDarkness }),
       currentCameraPosition: () => this.renderer?.cameraPositionForRecreation() ?? null,
       currentPinsController: () => this.pins,
       currentLayersController: () => this.layers,
@@ -557,7 +609,7 @@ export class ImmersiveMap {
   /**
    * A still of this map, a PNG unless `options.type` says otherwise (the
    * Swift `ImmersiveMapStillRecorder` handed this map's settings, camera,
-   * pins and layers): rendered offscreen at the configuration's size and
+   * darkness, pins and layers): rendered offscreen at the configuration's size and
    * scale once the scene settled, while this map stays as it is. The camera
    * is this map's unless `options.camera` names another.
    */

@@ -75,7 +75,7 @@ describe("DebugOverlaySettingsOverride", () => {
     expect(DebugOverlaySettingsOverride.retained(override, settingsWithDebugPanel(true))).toBe(override);
   });
 
-  test("the globe light, the airs, the surroundings and the depth bias ride on top", () => {
+  test("the globe light, the airs, the surroundings, the depth bias and the models' darkness ride on top", () => {
     const settings = settingsWithDebugPanel(true);
     const applied = DebugOverlaySettingsOverride.applied(
       {
@@ -84,6 +84,7 @@ describe("DebugOverlaySettingsOverride", () => {
         groundFog: groundFogSettings({ baseAltitudeMeters: 300 }),
         terrainSurroundings: { ...settings.tiles.groundRelief.surroundings, plainBelowMetres: 99 },
         modelDepthBias: zoomCurve({ 14: 0.5 }),
+        modelDarkness: 0.4,
       },
       settings,
     );
@@ -93,6 +94,7 @@ describe("DebugOverlaySettingsOverride", () => {
     expect(applied.tiles.groundRelief.surroundings.plainBelowMetres).toBe(99);
     expect(applied.tiles.groundRelief.isEnabled).toBe(settings.tiles.groundRelief.isEnabled);
     expect(applied.data.modelArchive.depthBias).toEqual(zoomCurve({ 14: 0.25 }));
+    expect(applied.scene.modelLighting).toEqual({ ...settings.scene.modelLighting, darkness: 0.4 });
   });
 
   /** The reset puts the app's own airs back, known from the settings the app sent rather than the panel's requests. */

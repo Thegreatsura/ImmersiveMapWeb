@@ -30,6 +30,7 @@ import shadowLibrary from "../../shadows/shaders/shadow.wgsl?raw";
 import { ShadowCascadeAtlas } from "../../shadows/shadow-cascade-atlas.ts";
 import standingFrame from "../../tile/shaders/standing-frame.wgsl?raw";
 import { TileSourceStencilPriority } from "../../tile/drawers/depth-rank.ts";
+import { ModelTileLightingUniform } from "../model-tiles/lighting/model-tile-lighting-uniform.ts";
 import type { StandingPipelines } from "../../tile/pipelines/standing-pipelines.ts";
 import type { TilePipelineContext } from "../../tile/pipelines/tile-pipeline.ts";
 import modelTileSource from "../shaders/model-tile.wgsl?raw";
@@ -123,6 +124,10 @@ type Built = {
 export class ModelPipelines {
   /** A model tile's texture array and its sampler (group 2). */
   readonly modelTileTextureLayout: GPUBindGroupLayout;
+  /** The frame's lighting of the model tiles (group 3, `ModelTileLighting` in model-tile.wgsl). */
+  readonly modelTileLightingGroup: GPUBindGroup;
+  private readonly modelTileLightingLayout: GPUBindGroupLayout;
+  private readonly modelTileLightingBuffer: GPUBuffer;
   /** A scene model submesh's base colour texture and its sampler (group 2). */
   readonly sceneModelTextureLayout: GPUBindGroupLayout;
   /** The scene models' own per-draw records (group 1): their record is larger than the shared one. */
@@ -148,6 +153,12 @@ export class ModelPipelines {
         { binding: 1, visibility: fragment, sampler: { type: "filtering" } },
       ],
     });
+    this.modelTileLightingLayout = device.createBindGroupLayout({
+      label: "model tile lighting",
+      entries: [{ binding: 0, visibility: fragment, buffer: { minBindingSize: ModelTileLightingUniform.byteLength } }],
+    });
+    this.modelTileLightingBuffer = device.createBuffer({ label: "model tile lighting", size: ModelTileLightingUniform.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.modelTileLightingGroup = device.createBindGroup({ label: "model tile lighting", layout: this.modelTileLightingLayout, entries: [{ binding: 0, resource: { buffer: this.modelTileLightingBuffer } }] });
     this.sceneModelTextureLayout = device.createBindGroupLayout({
       label: "scene model texture",
       entries: [
@@ -169,6 +180,11 @@ export class ModelPipelines {
       maxAnisotropy: 4,
     });
     this.sceneModelSampler = device.createSampler({ label: "scene model textures", minFilter: "linear", magFilter: "linear", mipmapFilter: "linear", addressModeU: "repeat", addressModeV: "repeat" });
+  }
+
+  /** Writes the frame's lighting of the model tiles (`ModelTileLightingUniform.write`). */
+  writeModelTileLighting(lighting: Float32Array<ArrayBuffer>): void {
+    this.context.device.queue.writeBuffer(this.modelTileLightingBuffer, 0, lighting);
   }
 
   /** The shared per-draw records' layout the model tiles read. */
@@ -213,7 +229,7 @@ export class ModelPipelines {
     const tileModule = device.createShaderModule({ label: "model tile", code: tileCode });
     const sceneModule = device.createShaderModule({ label: "scene model", code: sceneCode });
     const s = this.standing;
-    const tileLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, s.drawLayout, this.modelTileTextureLayout] });
+    const tileLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, s.drawLayout, this.modelTileTextureLayout, this.modelTileLightingLayout] });
     const tileCasterLayout = device.createPipelineLayout({ bindGroupLayouts: [s.emptyLayout, s.drawLayout] });
     const sceneLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, this.sceneModelDrawLayout, this.sceneModelTextureLayout] });
     const sceneFootprintLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, this.sceneModelDrawLayout] });

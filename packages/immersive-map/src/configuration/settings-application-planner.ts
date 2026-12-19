@@ -128,8 +128,8 @@ export function planSettingsApplication(
     mark("debug", ["liveApply"]);
   }
 
-  // Light, shadows and the atmosphere are per-frame uniforms read from the
-  // frame's context. The shadow-map texture is reallocated lazily on
+  // Light, shadows, the atmosphere and the models' lighting are per-frame
+  // uniforms read from the frame's context. The shadow-map texture is reallocated lazily on
   // resolution change, so all of them apply live without recreating the
   // renderer. The stars are made again in place when what they are made of
   // changes.
@@ -141,6 +141,7 @@ export function planSettingsApplication(
     differ(previous.scene.fog, next.scene.fog) ||
     differ(previous.scene.groundFog, next.scene.groundFog) ||
     differ(previous.scene.mountainGroundFog, next.scene.mountainGroundFog) ||
+    differ(previous.scene.modelLighting, next.scene.modelLighting) ||
     differ(previous.scene.starfield, next.scene.starfield);
   if (sceneLiveChanged) {
     mark("scene", ["liveApply"]);

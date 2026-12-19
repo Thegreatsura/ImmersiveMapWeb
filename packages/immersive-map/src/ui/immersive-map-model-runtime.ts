@@ -23,6 +23,7 @@ import type { FrameEngine } from "../render/frame-engine.ts";
 import type { ImmersiveMapSceneModelTapEvent } from "../scene-models/immersive-map-scene-model-tap-event.ts";
 import type { ResolvedSceneModelSource } from "../scene-models/immersive-map-scene-model.ts";
 import { ImmersiveMapSceneModelsController } from "../scene-models/immersive-map-scene-models-controller.ts";
+import type { ModelTileDarknessSource } from "../scene-models/model-tiles/lighting/model-tile-darkness.ts";
 import { ModelTileMesh, ModelTileUploader } from "../scene-models/model-tiles/model-tile-mesh.ts";
 import { type ModelTileFrameInput, ModelTileRenderSubsystem } from "../scene-models/model-tiles/model-tile-render-subsystem.ts";
 import { ModelTileSource } from "../scene-models/model-tiles/model-tile-source.ts";
@@ -47,6 +48,8 @@ export interface ImmersiveMapModelRuntimeOptions {
   readonly settings: () => ImmersiveMapSettings;
   /** The app's controller, a new one when left out. */
   readonly controller: ImmersiveMapSceneModelsController | undefined;
+  /** The darkness the app set, `undefined` for an export's map, which draws by its settings' alone. */
+  readonly darkness: ModelTileDarknessSource | undefined;
   readonly sceneModelFrame: () => SceneModelFrameInput;
   readonly modelTileFrame: () => ModelTileFrameInput;
   /** Asks the map for a frame: a mesh or a tile landed, a retry is due, the app changed its models. */
@@ -107,7 +110,14 @@ export class ImmersiveMapModelRuntime {
       () => {
         const settings = options.settings();
         const modelArchive = settings.data.modelArchive;
-        return { minimumZoom: modelArchive.minimumZoom, riseSeconds: settings.scene.extrusion.riseSeconds, depthBias: (zoom) => modelDepthBias(modelArchive, zoom) };
+        const { modelLighting } = settings.scene;
+        return {
+          minimumZoom: modelArchive.minimumZoom,
+          riseSeconds: settings.scene.extrusion.riseSeconds,
+          depthBias: (zoom) => modelDepthBias(modelArchive, zoom),
+          modelLighting,
+          darkness: options.darkness?.appDarkness ?? modelLighting.darkness,
+        };
       },
       options.modelTileFrame,
       this.state,

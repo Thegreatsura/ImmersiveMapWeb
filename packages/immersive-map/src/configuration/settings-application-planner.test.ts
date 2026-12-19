@@ -94,6 +94,13 @@ describe("planSettingsApplication", () => {
     expect(plan.requiresRendererRecreation).toBe(false);
   });
 
+  test("a change of the models' lighting is live applied", () => {
+    const plan = planSettingsApplication(settings, settings.modelLighting({ darkness: 0.4, nightTint: [0.1, 0.1, 0.2], lights: [] }));
+    expect(plan.changedDomains).toEqual(domains("scene"));
+    expect(plan.actions).toEqual(actions("liveApply"));
+    expect(plan.requiresRendererRecreation).toBe(false);
+  });
+
   test("a post-processing FXAA change is live applied", () => {
     const plan = planSettingsApplication(settings, settings.fxaa({ isEnabled: true }));
     expect(plan.changedDomains).toEqual(domains("postProcessing"));

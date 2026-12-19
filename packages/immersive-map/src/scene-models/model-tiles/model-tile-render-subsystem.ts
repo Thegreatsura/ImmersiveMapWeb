@@ -44,6 +44,7 @@
  */
 
 import { Frustum } from "../../camera/frustum.ts";
+import type { ModelLightingSettings } from "../../configuration/model-lighting-settings.ts";
 import { type Mat4, mat4Multiply } from "../../math/matrix.ts";
 import type { RenderLayer } from "../../render/core/render-layer.ts";
 import type { SceneModelFrameState } from "../../render/core/scene-model-frame-state.ts";
@@ -61,6 +62,7 @@ import { ExtrusionRise } from "../../utils/extrusion-rise.ts";
 import type { FlatRenderState } from "../../presentation/resolved-presentation-state.ts";
 import type { ViewMode } from "../../camera/view-mode.ts";
 import type { ModelPipelines } from "../pipelines/model-pipelines.ts";
+import { ModelTileLightingUniform } from "./lighting/model-tile-lighting-uniform.ts";
 import type { ModelTileMesh, ModelTileUploader } from "./model-tile-mesh.ts";
 import { type ModelTileCoverage, modelTilePlacement, wantedModelTiles } from "./model-tile-placement.ts";
 import { planModelTiles } from "./model-tile-planner.ts";
@@ -82,7 +84,7 @@ export interface ModelTileFrameInput {
   readonly shadowFrameState: ShadowFrameState | undefined;
 }
 
-/** How the models draw, read each frame so a change of the bias or of the zoom applies live. */
+/** How the models draw, read each frame so a change of the bias, of the zoom or of the hour applies live. */
 export interface ModelTileDrawSettings {
   /** The camera zoom the models draw from (`ModelArchiveSettings.minimumZoom`). */
   readonly minimumZoom: number;
@@ -90,6 +92,10 @@ export interface ModelTileDrawSettings {
   readonly riseSeconds: number;
   /** `modelDepthBias` at a camera zoom. */
   depthBias(zoom: number): number;
+  /** What the models look like at each darkness (`SceneSettings.modelLighting`). */
+  readonly modelLighting: ModelLightingSettings;
+  /** How dark it is: the app's darkness, or the style's. */
+  readonly darkness: number;
 }
 
 /** The buildings of one square of the ground, and the time they began to rise at. */
@@ -129,6 +135,8 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
   private records: number[] = [];
   /** The frame's depth bias, the settings' at the camera's zoom (read each frame, so a change applies live): the draws and the culling take the same. */
   private depthBias = 0;
+  /** The frame's hour as the shader takes it, written in `prepareGPU`. */
+  private readonly lighting = new Float32Array(ModelTileLightingUniform.byteLength / 4);
   /** How many model tiles the last frame waited for (`FrameEvent.pendingSceneModelMeshes` adds them). */
   pendingCount = 0;
   /** The tiles the last frame drew, which stay on screen while the tiles in their place load (`planModelTiles`). */
@@ -299,8 +307,13 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     this.drawItems.push(item);
   }
 
-  /** The world pass's records, written now so the culled draws name theirs, and the triangle culling. */
+  /** The models' hour, the world pass's records, written now so the culled draws name theirs, and the triangle culling. */
   prepareGPU(context: FrameContext, encoder: GPUCommandEncoder, timestamps: (label: string) => { timestampWrites?: GPUComputePassTimestampWrites }): void {
+    if (this.drawItems.length > 0) {
+      const { modelLighting, darkness } = this.settings();
+      ModelTileLightingUniform.write(this.lighting, modelLighting, darkness, context.planningZoom);
+      this.pipelines.writeModelTileLighting(this.lighting);
+    }
     this.records = this.drawItems.map((item) => this.writeRecord(context, item.model, this.depthBias));
     const culler = this.culler;
     if (culler === undefined) return;
@@ -327,7 +340,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
   /**
    * The models in the world pass: opaque, depth tested and written, raising
    * the surface mask bit where they land, nearer in depth than they stand by
-   * the bias at the camera's zoom. A tile binds its buffers and its texture
+   * the bias at the camera's zoom, lit by the frame's hour. A tile binds its buffers and its texture
    * array once and draws its culled triangles in one indirect call, or its
    * runs of models one call each.
    */
@@ -337,6 +350,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     const records = this.records;
     pass.setBindGroup(0, this.frame.bindGroup());
     pass.setBindGroup(1, context.drawParameters.bindGroup(this.pipelines.standingDrawLayout));
+    pass.setBindGroup(3, this.pipelines.modelTileLightingGroup);
     pass.setStencilReference(TileSourceStencilPriority.surfaceMaskBit);
     // Every standing tile under one pipeline, then the rising ones with what is below the ground dropped.
     for (const rising of [false, true]) {

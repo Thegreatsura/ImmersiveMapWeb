@@ -119,6 +119,7 @@ import { ImmersiveMapModelRuntime } from "./immersive-map-model-runtime.ts";
 import type { ImmersiveMapSceneModelsController } from "../scene-models/immersive-map-scene-models-controller.ts";
 import type { ImmersiveMapSceneModelTapEvent } from "../scene-models/immersive-map-scene-model-tap-event.ts";
 import type { SceneModelFrameInput } from "../scene-models/scene-model-render-subsystem.ts";
+import type { ModelTileDarknessSource } from "../scene-models/model-tiles/lighting/model-tile-darkness.ts";
 import type { ModelTileFrameInput } from "../scene-models/model-tiles/model-tile-render-subsystem.ts";
 import { GeoScreenProjectionFrameConstants } from "../geo/geo-screen-projection-math.ts";
 import type { FrameCameraStateResolver } from "../camera/frame-camera-state-resolver.ts";
@@ -222,6 +223,8 @@ export interface ImmersiveMapRendererOptions extends ImmersiveMapOptions {
   readonly canvas?: HTMLCanvasElement;
   /** The annotations over the canvas, kept by the map across renderers, new ones when left out. */
   readonly annotationsController?: ImmersiveMapAnnotations;
+  /** The darkness the app set for the models, kept by the map across renderers, the settings' alone when left out. */
+  readonly darkness?: ModelTileDarknessSource;
   /** Built again for new settings: the disk cache is not cleared as on launch. */
   readonly isRecreation?: boolean;
   /**
@@ -423,6 +426,8 @@ export class ImmersiveMapRenderer {
   private pinFrame: PinFrameInput | undefined;
   /** The 3D models: the app's scene models and the model archive's (`ImmersiveMapModelRuntime`). */
   private readonly models: ImmersiveMapModelRuntime;
+  /** The darkness the app set for the models (`ImmersiveMapRendererOptions.darkness`). */
+  private readonly darkness: ModelTileDarknessSource | undefined;
   /** What the models read of the frame being drawn. */
   private sceneModelFrame: Omit<SceneModelFrameInput, "shadowFrameState"> | undefined;
   private modelTileFrame: Omit<ModelTileFrameInput, "shadowFrameState" | "standingBuildings"> | undefined;
@@ -653,6 +658,7 @@ export class ImmersiveMapRenderer {
     // buildings, then the model tiles, which take the height of the
     // buildings they come in over. The buildings read the models drawn once
     // every one of them has updated.
+    this.darkness = options.darkness;
     this.models = new ImmersiveMapModelRuntime({
       gpu,
       pipeline: pipelineContextOf(gpu, sampleCount),
@@ -660,6 +666,7 @@ export class ImmersiveMapRenderer {
       standingFrame: this.standingFrame,
       settings: () => this.settings,
       controller: options.sceneModels,
+      darkness: options.darkness,
       sceneModelFrame: () => ({ ...this.sceneModelFrame!, shadowFrameState: this.shadows.resolvedFrameState }),
       modelTileFrame: () => ({ ...this.modelTileFrame!, standingBuildings: this.buildings.standing, shadowFrameState: this.shadows.resolvedFrameState }),
       requestFrame: () => {
@@ -1284,12 +1291,17 @@ export class ImmersiveMapRenderer {
     this.attachedTourVideoRecorder?.detachRuntime(this);
     this.attachedTourVideoRecorder = recorder;
     recorder?.attachRuntime(this, {
-      currentSettings: () => this.settings,
+      currentSettings: () => this.exportSettings,
       currentCameraPosition: () => this.cameraRuntimes.cameraRuntime.currentCameraPosition(),
       currentPinsController: () => this.pins,
       currentLayersController: () => this.layers,
       currentAnnotationContent: () => this.annotations.exportContent(),
     });
+  }
+
+  /** The settings with the app's darkness in them, for an export's map, which has no other way to know it. */
+  private get exportSettings(): ImmersiveMapSettings {
+    return this.settings.modelLighting({ darkness: this.darkness?.appDarkness });
   }
 
   /**
@@ -1303,7 +1315,7 @@ export class ImmersiveMapRenderer {
     const camera = options.camera ?? this.cameraRuntimes.cameraRuntime.currentCameraPosition() ?? undefined;
     return new ImmersiveMapStillRecorder().capture({
       ...options,
-      settings: this.settings,
+      settings: this.exportSettings,
       pins: this.pins,
       layers: this.layers,
       sceneModels: this.models.controller.models(),

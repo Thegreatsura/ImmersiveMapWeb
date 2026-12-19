@@ -186,8 +186,8 @@ describe("the raster tiles' modifier", () => {
 });
 
 describe("the night", () => {
-  /** The night's file is the day's in everything but the palette and the air. */
-  test("the night's file differs from the day's in the palette and the air", () => {
+  /** The night's file is the day's in everything but the palette, the air and the models' darkness. */
+  test("the night's file differs from the day's in the palette, the air and the models' darkness", () => {
     const night = nightSettings;
     expect(night.data.mapStyle).not.toEqual(daySettings.data.mapStyle);
     expect(night.scene.fog).toEqual(fogSettings({ skyColor: [0.03, 0.05, 0.11], horizonColor: [0.09, 0.12, 0.22] }));
@@ -196,6 +196,7 @@ describe("the night", () => {
     const rest = night.edit((draft) => {
       draft.mapStyle = structuredClone(settings.data.mapStyle) as typeof draft.mapStyle;
       draft.scene.fog = structuredClone(settings.data.scene.fog) as typeof draft.scene.fog;
+      draft.scene.modelLighting.darkness = settings.scene.modelLighting.darkness;
     });
     expect(rest.equals(settings), "and nothing else").toBe(true);
   });

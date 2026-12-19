@@ -755,8 +755,15 @@ export class DebugHudView {
       (curve) => this.context.publish({ modelDepthBias: planner.edited(curve) }),
       () => depthBias() !== undefined,
     );
+    // The app's own darkness (`ImmersiveMap.setDarkness`) holds over the slider's.
+    const darkness = debugHudSlider("", planner.darknessRange, () => "", (value) => this.context.publish({ modelDarkness: value }));
+    body.append(darkness.element);
     this.refreshers.push(() => {
       absent.hidden = depthBias() !== undefined;
+      darkness.element.hidden = depthBias() === undefined;
+      const value = this.settingsOf().scene.modelLighting.darkness;
+      darkness.set(value);
+      darkness.element.firstElementChild!.textContent = planner.darknessTitle(value);
     });
   }
 

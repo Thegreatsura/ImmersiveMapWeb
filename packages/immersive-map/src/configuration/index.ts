@@ -15,6 +15,7 @@ export * from "./frame-format.ts";
 export * from "./immersive-map-settings.ts";
 export * from "./label-settings.ts";
 export * from "./model-archive-settings.ts";
+export * from "./model-lighting-settings.ts";
 export * from "./pin-settings.ts";
 export * from "./pin-shape.ts";
 export * from "./presentation-settings.ts";

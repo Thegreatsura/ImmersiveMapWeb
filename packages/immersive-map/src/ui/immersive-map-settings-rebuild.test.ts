@@ -19,6 +19,7 @@ describe("resolveSettingsRebuild", () => {
     expect(rebuild(base.edit((s) => void (s.scene.shadows.isEnabled = !base.scene.shadows.isEnabled)))).toBe("live");
     expect(rebuild(base.edit((s) => void (s.scene.fog.isEnabled = !base.scene.fog.isEnabled)))).toBe("live");
     expect(rebuild(base.edit((s) => void (s.scene.groundFog.isEnabled = !base.scene.groundFog.isEnabled)))).toBe("live");
+    expect(rebuild(base.modelLighting({ darkness: 0.4 }))).toBe("live");
   });
 
   it("applies the debug panel's switch live, where Swift recreates its renderer", () => {

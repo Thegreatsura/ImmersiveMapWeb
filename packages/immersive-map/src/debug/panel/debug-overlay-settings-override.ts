@@ -33,6 +33,8 @@ export interface DebugOverlaySettingsOverride {
   readonly terrainSurroundings?: TerrainSurroundingsSettings | undefined;
   /** The models' depth bias, for a map with a model archive. */
   readonly modelDepthBias?: ImmersiveMapZoomCurve | undefined;
+  /** How dark it is for the models (`ModelLightingSettings.darkness`). */
+  readonly modelDarkness?: number | undefined;
 }
 
 /** The air the app itself runs with, kept for the Air group's reset (the Swift runtime's `appGroundFog` and `appMountainGroundFog`). */
@@ -57,7 +59,8 @@ export const DebugOverlaySettingsOverride = {
       override.groundFog === undefined &&
       override.mountainGroundFog === undefined &&
       override.terrainSurroundings === undefined &&
-      override.modelDepthBias === undefined
+      override.modelDepthBias === undefined &&
+      override.modelDarkness === undefined
     );
   },
 
@@ -78,6 +81,7 @@ export const DebugOverlaySettingsOverride = {
     if (override.globeLight !== undefined) scene = { ...scene, globeLight: override.globeLight };
     if (override.groundFog !== undefined) scene = { ...scene, groundFog: override.groundFog };
     if (override.mountainGroundFog !== undefined) scene = { ...scene, mountainGroundFog: override.mountainGroundFog };
+    if (override.modelDarkness !== undefined) scene = { ...scene, modelLighting: { ...scene.modelLighting, darkness: override.modelDarkness } };
     let tiles = data.tiles;
     if (override.terrainSurroundings !== undefined) {
       tiles = { ...tiles, groundRelief: { ...tiles.groundRelief, surroundings: override.terrainSurroundings } };

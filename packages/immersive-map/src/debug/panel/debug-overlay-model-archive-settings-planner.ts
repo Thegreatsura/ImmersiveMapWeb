@@ -16,14 +16,21 @@ const depthBiasAxes = DebugOverlayZoomCurveAxes.of(closedRange(0, 22), closedRan
  * `DebugOverlayModelArchiveSettingsPlanner`). The panel edits the depth bias
  * of the buildings' models from the model archive
  * (`ModelArchiveSettings.depthBias`) live, on a graph over the zoom like the
- * air's. Nothing else has such a bias. A map without an archive shows
- * `absentTitle` in place of the graph.
+ * air's, and how dark it is for them (`ModelLightingSettings.darkness`) on
+ * a slider. Nothing else has either. A map without an archive shows
+ * `absentTitle`.
  */
 export const DebugOverlayModelArchiveSettingsPlanner = {
   /** The bias over the zoom, zero to the setting's own ceiling. */
   depthBiasAxes,
   groupTitle: "3D building models",
   absentTitle: "No model archive on this map",
+  /** The day to the night. */
+  darknessRange: closedRange(0, 1),
+
+  darknessTitle(darkness: number): string {
+    return `Darkness ${formatFixed(darkness, 2)}`;
+  },
 
   depthBiasTitle(depthBias: ImmersiveMapZoomCurve, cameraZoom: number): string {
     return DebugOverlayModelArchiveSettingsPlanner.depthBiasText(zoomCurveValue(depthBias, cameraZoom));

@@ -23,6 +23,8 @@ import { withBuildingTilesOptions, withBuildingTileSource } from "./building-til
 import type { BuildingTilesSettings, ImmersiveMapBuildingTileSource } from "./building-tiles-settings.ts";
 import { clampedModelDepthBias, withModelArchiveOptions } from "./model-archive-settings.ts";
 import type { ModelArchiveSettings } from "./model-archive-settings.ts";
+import { clampedModelDarkness } from "./model-lighting-settings.ts";
+import type { ModelLightingSettings } from "./model-lighting-settings.ts";
 import type { PinSettings } from "./pin-settings.ts";
 import type { PresentationSettings } from "./presentation-settings.ts";
 import { atmosphereCurveFields, globeLightCurveFields, groundFogCurveFields, shadowCurveFields } from "./scene-settings.ts";
@@ -139,7 +141,9 @@ const curveField = (value: ZoomCurveInput) => zoomCurve(value);
 function normalized(data: ImmersiveMapSettingsData): ImmersiveMapSettingsData {
   const depthBias = clampedModelDepthBias(data.modelArchive.depthBias);
   const modelArchive = deepEqual(depthBias, data.modelArchive.depthBias) ? data.modelArchive : { ...data.modelArchive, depthBias };
-  return deepFreeze({ ...data, modelArchive });
+  const darkness = clampedModelDarkness(data.scene.modelLighting.darkness) ?? 0;
+  const scene = darkness === data.scene.modelLighting.darkness ? data.scene : { ...data.scene, modelLighting: { ...data.scene.modelLighting, darkness } };
+  return deepFreeze({ ...data, modelArchive, scene });
 }
 
 /** What a map is given to draw by: settings, or the bytes of the style file they are made of. */
@@ -1129,6 +1133,28 @@ export class ImmersiveMapSettings {
   trees(options: Options<SceneSettings["trees"]>): ImmersiveMapSettings {
     return this.withScene({
       trees: mergeOptions(this.data.scene.trees, options, { maximumPerTile: (value: number) => Math.max(value, 0) }),
+    });
+  }
+
+  /**
+   * The evening and the night of the 3D models of a model archive
+   * (`ModelLightingSettings`): how dark it is, from 0 for the day to 1 for
+   * the night, what the models' colour is multiplied by at the darkest, and
+   * the table of the lights their windows and signs name. An omitted value
+   * is left as configured, and so is the darkness for one that is not a
+   * finite number. Applies live.
+   *
+   * ```ts
+   * ImmersiveMapSettings.fromStyleFile(nightStyleFile).modelLighting({ darkness: 0.6 });
+   * ```
+   *
+   * A darkness that moves while the map runs is better set by
+   * `ImmersiveMap.setDarkness`, whose value holds over this one.
+   */
+  modelLighting(options: Options<ModelLightingSettings>): ImmersiveMapSettings {
+    const modelLighting = this.data.scene.modelLighting;
+    return this.withScene({
+      modelLighting: mergeOptions(modelLighting, options, { darkness: (value: number) => clampedModelDarkness(value) ?? modelLighting.darkness }),
     });
   }
 

@@ -11,6 +11,7 @@ import { describe, expect, test } from "vitest";
 import { DRAW_RECORD_BYTES } from "../render/core/draw-parameters.ts";
 import { TileSourceStencilPriority } from "../tile/drawers/depth-rank.ts";
 import { SceneModelVertexLayout as AssetVertexLayout } from "./asset/scene-model-asset-data.ts";
+import { ModelTileLightingUniform } from "./model-tiles/lighting/model-tile-lighting-uniform.ts";
 import { MODEL_TILE_VERTEX_STRIDE, SCENE_MODEL_DRAW_BYTES, SceneModelVertexLayout } from "./pipelines/model-pipelines.ts";
 import modelTileSource from "./shaders/model-tile.wgsl?raw";
 import sceneModelSource from "./shaders/scene-model.wgsl?raw";
@@ -31,6 +32,12 @@ describe("the models' GPU contracts", () => {
   test("a model tile draw is the shared record: the matrix, the depth bias and padding", () => {
     expect(structFields(modelTileSource, "ModelTileDraw")).toEqual(["model: mat4x4f", "depthBias: f32", "padding0: f32", "padding1: f32", "padding2: f32"]);
     expect(64 + 4 * 4).toBe(DRAW_RECORD_BYTES);
+  });
+
+  test("the model tiles' lighting is the walls' vector and one a code", () => {
+    expect(structFields(modelTileSource, "ModelTileLighting")).toEqual(["wall: vec4f", "lights: array<vec4f, 24>"]);
+    expect(16 * 25).toBe(ModelTileLightingUniform.byteLength);
+    expect(modelTileSource).toContain("@group(3) @binding(0) var<uniform> modelTileLighting: ModelTileLighting;");
   });
 
   test("a scene model draw is a matrix, the ground plane, the base colour and padding", () => {
