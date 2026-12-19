@@ -215,8 +215,9 @@ function readRoadStyles(arena: ArrayBuffer, styles: ArenaSpan, fades: ArenaSpan,
 
 /**
  * The label slots' views, checked against what the metadata says of them:
- * whole vertices in every slot, one run per run style, every surface
- * record inside the surface glyphs. The metadata of a cached tile is
+ * whole vertices in every slot, one run per run style, the road names'
+ * runs together the whole of the road glyphs, every surface record inside
+ * the surface glyphs. The metadata of a cached tile is
  * untrusted input like its span table (the Swift `MetalTileFactory`).
  */
 export function readLabelSpans(meta: TileArenaMeta): GpuTileLabels {
@@ -243,6 +244,12 @@ export function readLabelSpans(meta: TileArenaMeta): GpuTileLabels {
     throw new Error("label run styles do not match the arena's runs");
   }
   if (roadGlyphs === undefined || surfaceGlyphs === undefined) throw new Error("arena has no label slots");
+  let roadRunVertices = 0;
+  for (const run of meta.labels.road.styleRuns) {
+    if (!Number.isInteger(run.vertexCount) || run.vertexCount < 0) throw new Error("road label run is not whole vertices");
+    roadRunVertices += run.vertexCount;
+  }
+  if (roadRunVertices !== roadGlyphs.vertexCount) throw new Error("road label runs do not match the road glyphs");
   const surfaceCount = surfaceGlyphs.vertexCount;
   for (const record of meta.labels.surface) {
     if (record.vertexStart < 0 || record.vertexCount < 0 || record.vertexStart > surfaceCount - record.vertexCount) throw new Error("surface label outside its glyphs");

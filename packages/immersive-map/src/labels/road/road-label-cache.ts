@@ -17,7 +17,7 @@
 
 import type { GroundRelief } from "../../tile/relief/lifts/ground-relief.ts";
 import type { VisibleTile } from "../../tile/placement/place-tile.ts";
-import type { PreparedLabelTextStyle, RoadLabelAnchor, RoadLabelsMeta } from "../../tile/store/prepared-labels.ts";
+import type { RoadLabelAnchor, RoadLabelsMeta, RoadLabelStyleRun } from "../../tile/store/prepared-labels.ts";
 import type { GpuLabelVertexSpan } from "../../tile/store/tile-gpu.ts";
 import { StableFNV1aHasher } from "../../utils/fnv1a.ts";
 import type { LabelSourceTile } from "../base/base-label-cache.ts";
@@ -25,26 +25,6 @@ import { type BaseLabelSourceEntry, ownerKeyString, sourcePriorityRank } from ".
 import { keyHalves } from "../collisions/base-label-rank.ts";
 import { type LabelBlockMove, LabelWorkingSetChange } from "../common/label-working-set-change.ts";
 import { type RoadLabelGeometry, RoadLabelPlacement } from "./road-label-placer.ts";
-
-/**
- * The style a tile without one of its own stands in for its road names
- * with (the Swift `RoadLabelCache.fallbackStyle`): such a tile has no road
- * name to draw, so its colours are the palette's transparent place.
- */
-export const roadLabelFallbackStyle: PreparedLabelTextStyle = Object.freeze<PreparedLabelTextStyle>({
-  key: 0,
-  fillColor: 0,
-  strokeColor: 0,
-  haloEm: 0,
-  sizePoints: 18,
-  weight: "thin",
-  uppercased: false,
-  emboldenPoints: 0.375,
-  letterSpacingEm: 0,
-  opacity: 1,
-  haloSoftness: 0,
-  isPointOfInterest: false,
-});
 
 /** One tile's road labels in the working set. */
 export class RoadLabelTileRecord {
@@ -57,7 +37,8 @@ export class RoadLabelTileRecord {
     readonly ownerKey: VisibleTile,
     readonly resident: LabelSourceTile,
     public sourcePriority: number,
-    readonly labelStyle: PreparedLabelTextStyle,
+    /** The runs of `glyphVertices` that share a look, in its order. */
+    readonly styleRuns: readonly RoadLabelStyleRun[],
     readonly geometry: RoadLabelGeometry,
     /** The number of roads the record labels. */
     readonly pathCount: number,
@@ -219,7 +200,6 @@ export class RoadLabelCache {
 
   private makeRecord(entry: BaseLabelSourceEntry<LabelSourceTile>, sourcePriority: number): RoadLabelTileRecord {
     const road: RoadLabelsMeta = entry.resident.gpu.meta.labels.road;
-    const style = road.labelStyle ?? roadLabelFallbackStyle;
     const stepTiles = this.reliefSubdivisionStep(entry.resident.tile.z);
     const gridStepUV = stepTiles === undefined ? undefined : stepTiles / 4096;
     const tile = entry.resident.tile;
@@ -334,7 +314,7 @@ export class RoadLabelCache {
       entry.ownerKey,
       entry.resident,
       sourcePriority,
-      style,
+      road.styleRuns,
       geometry,
       pathRanges.length / 2,
       keys,

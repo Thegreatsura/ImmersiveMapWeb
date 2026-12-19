@@ -765,7 +765,7 @@ export class BaseLabelPrepare {
 
   /**
    * Advances the road fades and writes the frame's glyph records: every
-   * record's placement and its instances' fades, one draw per record.
+   * record's placement and its instances' fades, one entry per record.
    */
   private buildRoadLabelState(frame: LabelFrameInput): void {
     const records = this.roadCache.orderedRecords;

@@ -8,16 +8,22 @@
 
 import { describe, expect, test } from "vitest";
 import { makePlaceTile } from "../../tile/placement/place-tile.ts";
-import type { RoadLabelAnchor, RoadLabelsMeta } from "../../tile/store/prepared-labels.ts";
+import type { PreparedLabelTextStyle, RoadLabelAnchor, RoadLabelsMeta, RoadLabelStyleRun } from "../../tile/store/prepared-labels.ts";
 import type { GpuTile } from "../../tile/store/tile-gpu.ts";
 import type { LabelSourceTile } from "../base/base-label-cache.ts";
 import { buildBaseLabelSourceEntries } from "../base/base-label-source-entry.ts";
 import { makeTileTextLabels } from "../base/tile-text-labels.ts";
-import { cutAtGrid, cutPathSegment, RoadLabelCache, roadLabelFallbackStyle } from "./road-label-cache.ts";
+import { cutAtGrid, cutPathSegment, RoadLabelCache } from "./road-label-cache.ts";
 
 function anchor(segmentIndex: number, t: number, anchorOrdinal = 0): RoadLabelAnchor {
   return { pathIndex: 0, segmentIndex, t, anchorOrdinal };
 }
+
+/** A street's look and a river's, their glyphs the halves of the tile's twelve vertices. */
+const styleRuns: RoadLabelStyleRun[] = [
+  { style: { key: 1 } as PreparedLabelTextStyle, vertexCount: 6 },
+  { style: { key: 32 } as PreparedLabelTextStyle, vertexCount: 6 },
+];
 
 /** A tile of one road label on `path`, two glyphs, at `anchors`. */
 function roadTile(x: number, y: number, z: number, path: [number, number][], anchors: RoadLabelAnchor[]): LabelSourceTile {
@@ -25,7 +31,7 @@ function roadTile(x: number, y: number, z: number, path: [number, number][], anc
     pathInputs: path,
     pathRanges: [{ start: 0, count: path.length, labelIndex: 0 }],
     pathLabels: [{ text: "Main", key: "77" }],
-    labelStyle: null,
+    styleRuns,
     glyphBounds: [
       [0, 10, -2, 8],
       [10, 24, -4, 8],
@@ -77,7 +83,7 @@ describe("RoadLabelCache records", () => {
     const record = cache.orderedRecords[0]!;
     expect(change.count).toBe(2);
     expect(cache.instanceCount).toBe(2);
-    expect(record.labelStyle, "a tile without a style of its own").toBe(roadLabelFallbackStyle);
+    expect(record.styleRuns, "the runs of the tile, in its order").toBe(styleRuns);
     expect(record.glyphCount).toBe(4);
     expect(record.hasRenderableGlyphs).toBe(true);
     expect(Array.from(record.geometry.instanceGlyphRanges)).toEqual([0, 2, 2, 4]);

@@ -180,7 +180,11 @@ export class ScreenLabelSubsystem implements RenderSubsystem {
     }
   }
 
-  /** The road names, one draw per road tile, after the base labels. */
+  /**
+   * The road names after the base labels, one draw per run of a look in each
+   * road tile. The runs read the tile's one span of vertices, each from where
+   * the run before it ended (`readLabelSpans` checks they fill it).
+   */
   private encodeRoadLabels(pass: GPURenderPassEncoder, context: FrameContext, draw: LabelDrawFrame): void {
     const draws = this.prepare.roadDraws;
     if (draws.length === 0) return;
@@ -189,17 +193,21 @@ export class ScreenLabelSubsystem implements RenderSubsystem {
     let boundGroup: GPUBindGroup | undefined;
     let boundAtlas: GPUBindGroup | undefined;
     for (const { record, glyphShift } of draws) {
-      const style = record.labelStyle;
-      const entry = parameters.allocate();
-      writeTextStyle(parameters.f32, entry.index, style, context.paletteColors, context.pixelsPerPoint, labelOpacityOf(style, draw.labelOpacity));
-      parameters.i32[entry.index + 16] = glyphShift;
-      const group = drawLayoutOf(parameters, this.gpu);
-      if (group !== boundGroup) pass.setBindGroup(1, (boundGroup = group));
-      const atlas = this.gpu.atlasGroups[style.weight];
-      if (atlas !== boundAtlas) pass.setBindGroup(2, (boundAtlas = atlas));
       const glyphs = record.glyphVertices;
       pass.setVertexBuffer(0, record.resident.gpu.buffer, glyphs.vertexOffset, glyphs.vertexCount * 32);
-      pass.draw(glyphs.vertexCount, 1, 0, entry.instance);
+      let vertexStart = 0;
+      for (const { style, vertexCount } of record.styleRuns) {
+        if (vertexCount === 0) continue;
+        const entry = parameters.allocate();
+        writeTextStyle(parameters.f32, entry.index, style, context.paletteColors, context.pixelsPerPoint, labelOpacityOf(style, draw.labelOpacity));
+        parameters.i32[entry.index + 16] = glyphShift;
+        const group = drawLayoutOf(parameters, this.gpu);
+        if (group !== boundGroup) pass.setBindGroup(1, (boundGroup = group));
+        const atlas = this.gpu.atlasGroups[style.weight];
+        if (atlas !== boundAtlas) pass.setBindGroup(2, (boundAtlas = atlas));
+        pass.draw(vertexCount, 1, vertexStart, entry.instance);
+        vertexStart += vertexCount;
+      }
     }
   }
 }

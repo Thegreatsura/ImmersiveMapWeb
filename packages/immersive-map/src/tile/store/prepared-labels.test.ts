@@ -48,7 +48,12 @@ const placement = { referenceZoom: 3, minimumZoom: 2.5, maximumZoom: null, lette
 
 describe("the label slots of the arena", () => {
   test("each run, the road glyphs and the surface glyphs are views of their spans", () => {
-    const labels = { ...emptyTileLabelsMeta(), text: { ...emptyTileLabelsMeta().text, glyphRunStyles: [style, { ...style, weight: "bold" as const }] } };
+    const empty = emptyTileLabelsMeta();
+    const labels = {
+      ...empty,
+      text: { ...empty.text, glyphRunStyles: [style, { ...style, weight: "bold" as const }] },
+      road: { ...empty.road, styleRuns: [{ style, vertexCount: 24 }] },
+    };
     const meta = metaWith(labels, [12, 6], 24, 0);
     const spans = readLabelSpans(meta);
     expect(spans.glyphRuns.map((r) => r.vertexCount)).toEqual([12, 6]);
@@ -65,9 +70,18 @@ describe("the label slots of the arena", () => {
     expect(() => readLabelSpans(metaWith(emptyTileLabelsMeta(), [6], 0, 0))).toThrow();
   });
 
+  test("the road names' runs fill the road glyphs, or the tile is unreadable", () => {
+    const road = (...counts: number[]) => ({ ...emptyTileLabelsMeta(), road: { ...emptyTileLabelsMeta().road, styleRuns: counts.map((vertexCount) => ({ style, vertexCount })) } });
+    expect(readLabelSpans(metaWith(road(12, 6), [], 18, 0)).roadGlyphs.vertexCount).toBe(18);
+    expect(readLabelSpans(metaWith(road(), [], 0, 0)).roadGlyphs.vertexCount).toBe(0);
+    expect(() => readLabelSpans(metaWith(road(12, 12), [], 18, 0)), "a run past the vertices").toThrow();
+    expect(() => readLabelSpans(metaWith(road(12), [], 18, 0)), "vertices of no run").toThrow();
+    expect(() => readLabelSpans(metaWith(road(24, -6), [], 18, 0)), "a run of less than nothing").toThrow();
+  });
+
   test("a span that is not whole vertices is unreadable", () => {
-    const meta = metaWith(emptyTileLabelsMeta(), [], 6, 0);
-    const spans = meta.spans.map((s, i) => (i === meta.spans.length - 2 ? { ...s, byteCount: s.byteCount - 4 } : s));
+    const meta = metaWith(emptyTileLabelsMeta(), [], 0, 6);
+    const spans = meta.spans.map((s, i) => (i === meta.spans.length - 1 ? { ...s, byteCount: s.byteCount - 4 } : s));
     expect(() => readLabelSpans({ ...meta, spans })).toThrow();
   });
 });
@@ -81,7 +95,7 @@ describe("isTileLabelsMeta", () => {
     const withRun = { ...labels, text: { ...labels.text, glyphRunStyles: [style] } };
     expect(isTileLabelsMeta(withRun, counts)).toBe(false);
     expect(isTileLabelsMeta(withRun, { ...counts, glyphRunCount: 1 })).toBe(true);
-    expect(isTileLabelsMeta({ ...labels, road: { ...labels.road, labelStyle: style } }, counts)).toBe(true);
+    expect(isTileLabelsMeta({ ...labels, road: { ...labels.road, styleRuns: [{ style, vertexCount: 6 }] } }, counts)).toBe(true);
   });
 
   test("anything else is not", () => {
@@ -89,6 +103,6 @@ describe("isTileLabelsMeta", () => {
     expect(isTileLabelsMeta({ text: [], road: [] }, counts)).toBe(false);
     const labels = emptyTileLabelsMeta();
     expect(isTileLabelsMeta({ ...labels, surface: {} }, counts)).toBe(false);
-    expect(isTileLabelsMeta({ ...labels, road: { ...labels.road, labelStyle: 3 } }, counts)).toBe(false);
+    expect(isTileLabelsMeta({ ...labels, road: { ...labels.road, styleRuns: undefined } }, counts)).toBe(false);
   });
 });

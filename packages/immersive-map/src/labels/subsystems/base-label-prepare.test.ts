@@ -28,7 +28,7 @@ interface Label {
   readonly minZoom?: number;
 }
 
-const emptyRoad: RoadLabelsMeta = { pathInputs: [], pathRanges: [], pathLabels: [], labelStyle: null, glyphBounds: [], glyphBoundRanges: [], sizes: [], anchorRanges: [], anchors: [] };
+const emptyRoad: RoadLabelsMeta = { pathInputs: [], pathRanges: [], pathLabels: [], styleRuns: [], glyphBounds: [], glyphBoundRanges: [], sizes: [], anchorRanges: [], anchors: [] };
 
 /** A road named along v = 0.5 from u = 0.1 to u = 0.9, one anchor in its middle, two glyphs. */
 const straightRoad: RoadLabelsMeta = {
@@ -38,7 +38,7 @@ const straightRoad: RoadLabelsMeta = {
   ],
   pathRanges: [{ start: 0, count: 2, labelIndex: 0 }],
   pathLabels: [{ text: "Main", key: "9" }],
-  labelStyle: null,
+  styleRuns: [],
   glyphBounds: [
     [0, 12, -2, 8],
     [12, 24, -2, 8],

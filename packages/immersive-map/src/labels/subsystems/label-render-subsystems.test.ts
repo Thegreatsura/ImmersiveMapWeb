@@ -207,10 +207,10 @@ describe("ScreenLabelSubsystem draws", () => {
     }
   });
 
-  test("the road names draw one per tile record, on the plane's colours, from their first glyph", () => {
+  test("the road names of one look draw once per tile record, on the plane's colours, from their first glyph", () => {
     const parameters = new FakeDrawParameters();
     const style = textStyle({ weight: "thin" });
-    const record = { labelStyle: style, glyphVertices: span(96, 18), resident: { gpu: { buffer: "road buffer" } } };
+    const record = { styleRuns: [{ style, vertexCount: 18 }], glyphVertices: span(96, 18), resident: { gpu: { buffer: "road buffer" } } };
     const prepare = { baseCache: { labelCount: 0, drawBatches: [] }, roadDraws: [{ record, glyphShift: 7 }], hasRenderableLabels: true } as unknown as BaseLabelPrepare;
     const { pass, draws, calls } = recordingPass();
     new ScreenLabelSubsystem(fakeGpu, prepare, () => undefined, () => drawFrame).encode("labels", pass, context(parameters, 2));
@@ -220,6 +220,35 @@ describe("ScreenLabelSubsystem draws", () => {
     expect(text.slice(0, 3), "a road name wears the plane's colour").toEqual([0.1, 0.2, 0.3].map(Math.fround));
     expect(text[12]).toBe(0.25 * 12 * 2);
     expect(parameters.i32[16]).toBe(7);
+  });
+
+  test("each look of a tile's road names draws its own vertices with its own record and atlas", () => {
+    const parameters = new FakeDrawParameters();
+    const street = textStyle({ weight: "thin" });
+    const river = textStyle({ weight: "bold", fillColor: Place.poi, haloEm: 0, opacity: 0.6 });
+    const record = {
+      styleRuns: [
+        { style: street, vertexCount: 18 },
+        { style: street, vertexCount: 0 },
+        { style: river, vertexCount: 12 },
+      ],
+      glyphVertices: span(96, 30),
+      resident: { gpu: { buffer: "road buffer" } },
+    };
+    const prepare = { baseCache: { labelCount: 0, drawBatches: [] }, roadDraws: [{ record, glyphShift: 7 }], hasRenderableLabels: true } as unknown as BaseLabelPrepare;
+    const { pass, draws, calls } = recordingPass();
+    new ScreenLabelSubsystem(fakeGpu, prepare, () => undefined, () => drawFrame).encode("labels", pass, context(parameters, 2));
+    expect(draws(), "an empty run draws nothing").toEqual([
+      { pipeline: "screen:roadText", atlas: "atlas:thin", vertexCount: 18, firstVertex: 0, instance: 0 },
+      { pipeline: "screen:roadText", atlas: "atlas:bold", vertexCount: 12, firstVertex: 18, instance: 1 },
+    ]);
+    expect(calls.filter((call) => call.name === "setVertexBuffer").map((call) => call.args)).toEqual([[0, "road buffer", 96, 30 * 32]]);
+    const [first, second] = [parameters.record(0), parameters.record(1)];
+    expect(first.slice(0, 3), "the street's own colour, the river's written apart").toEqual([0.1, 0.2, 0.3].map(Math.fround));
+    expect(second.slice(0, 3)).toEqual([0.4, 0.5, 0.6].map(Math.fround));
+    expect([first[12], second[12]], "the halo of each").toEqual([0.25 * 12 * 2, 0]);
+    expect([first[14], second[14]], "the opacity of each").toEqual([0.8 * 0.5, 0.6 * 0.5].map(Math.fround));
+    expect([parameters.i32[16], parameters.i32[FLOATS + 16]], "both count their glyphs from the tile's first").toEqual([7, 7]);
   });
 
   test("nothing draws outside the labels' layer or without labels", () => {

@@ -112,6 +112,16 @@ export interface RoadPathLabel {
   readonly key: string;
 }
 
+/**
+ * A run of the road glyph vertices that share a look (the Swift
+ * `RoadLabelStyleRun`): the streets' names, the rivers'. A tile's runs follow
+ * each other in its one slot of vertices, one draw each.
+ */
+export interface RoadLabelStyleRun {
+  readonly style: PreparedLabelTextStyle;
+  readonly vertexCount: number;
+}
+
 /** An anchor of a road label: the segment of its path, the parameter along it, its ordinal among the label's anchors. */
 export interface RoadLabelAnchor {
   readonly pathIndex: number;
@@ -121,7 +131,7 @@ export interface RoadLabelAnchor {
 }
 
 /**
- * The road names (the Swift `RoadLabelsMeta`). Each path label's glyphs are
+ * The names along the lines, the roads' and the rivers' (the Swift `RoadLabelsMeta`). Each path label's glyphs are
  * laid out once on the baseline (`glyphBounds`) and drawn again for each of
  * its anchors: the road glyph slot holds, anchor after anchor, six vertices
  * per glyph, a glyph's `labelIndex` its index among all the tile's placed glyphs.
@@ -131,8 +141,8 @@ export interface RoadLabelsMeta {
   readonly pathInputs: readonly (readonly [number, number])[];
   readonly pathRanges: readonly RoadPathRange[];
   readonly pathLabels: readonly RoadPathLabel[];
-  /** The style every road glyph of the tile draws with, null for a tile without road names. */
-  readonly labelStyle: PreparedLabelTextStyle | null;
+  /** The runs of the road glyph slot that share a look, in its order: their counts sum to its vertices. */
+  readonly styleRuns: readonly RoadLabelStyleRun[];
   /** Each glyph's box about the baseline: min x, max x, min y, max y. */
   readonly glyphBounds: readonly (readonly [number, number, number, number])[];
   /** Each path label's glyphs in `glyphBounds`. */
@@ -189,16 +199,15 @@ export function isTileLabelsMeta(value: unknown, counts: { glyphRunCount: number
   const { text, road } = value;
   if (!isArray(text.placementInputs) || !isArray(text.glyphRunStyles) || !isArray(text.poiIconRunStyles) || !isArray(text.routeShieldRunStyles)) return false;
   if (text.glyphRunStyles.length !== counts.glyphRunCount || text.poiIconRunStyles.length !== counts.poiIconRunCount || text.routeShieldRunStyles.length !== counts.routeShieldRunCount) return false;
-  const roadArrays = [road.pathInputs, road.pathRanges, road.pathLabels, road.glyphBounds, road.glyphBoundRanges, road.sizes, road.anchorRanges, road.anchors];
-  if (!roadArrays.every(isArray)) return false;
-  return road.labelStyle === null || isObject(road.labelStyle);
+  const roadArrays = [road.pathInputs, road.pathRanges, road.pathLabels, road.styleRuns, road.glyphBounds, road.glyphBoundRanges, road.sizes, road.anchorRanges, road.anchors];
+  return roadArrays.every(isArray);
 }
 
 /** A tile without labels: what a test or an empty tile's metadata holds. */
 export function emptyTileLabelsMeta(): TileLabelsMeta {
   return {
     text: { placementInputs: [], glyphRunStyles: [], poiIconRunStyles: [], routeShieldRunStyles: [] },
-    road: { pathInputs: [], pathRanges: [], pathLabels: [], labelStyle: null, glyphBounds: [], glyphBoundRanges: [], sizes: [], anchorRanges: [], anchors: [] },
+    road: { pathInputs: [], pathRanges: [], pathLabels: [], styleRuns: [], glyphBounds: [], glyphBoundRanges: [], sizes: [], anchorRanges: [], anchors: [] },
     surface: [],
   };
 }
