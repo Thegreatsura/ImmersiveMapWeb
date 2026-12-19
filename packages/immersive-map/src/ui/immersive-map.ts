@@ -356,6 +356,8 @@ export class ImmersiveMapRenderer {
    * that, without tiles and names. Rejects with what failed.
    */
   readonly ready: Promise<void>;
+  /** The first usable tile workers, including a pool installed during startup. */
+  private resolveWorkersReady!: () => void;
   /** What the label subsystems read of the frame being drawn. */
   private labelInput: Omit<LabelFrameInput, "roofs" | "roofsSignature"> | undefined;
   private labelDraw: LabelDrawFrame | undefined;
@@ -521,13 +523,12 @@ export class ImmersiveMapRenderer {
             systemGlyphs: glyphAtlas === undefined ? undefined : { texture: glyphAtlas.texture, distanceRange: SYSTEM_GLYPH_DISTANCE_RANGE },
           })
         : undefined;
-      // What a tile is drawn by and prepared by, compiling and loading while the first frames are drawn.
+      // The tile pipelines compile while the first frames are drawn.
       const tilesReady = Promise.all([
         rasterPipeline.ready,
         pipelines.prewarm(settings.tiles.groundRelief.isEnabled),
         spherePipelines.prewarm(),
         standingPipelines.prewarm(),
-        workers.ready,
       ]);
       tilesReady.catch(() => undefined);
       labelGpuLoading?.catch(() => undefined);
@@ -748,7 +749,13 @@ export class ImmersiveMapRenderer {
     });
     const labelsAttached = labelGpuLoading === undefined ? undefined : Promise.all([labelGpuLoading, metricsRead]).then(([labelGpu]) => this.attachLabels(labelGpu));
     const pinsAttached = pinsLoading.then((pins) => this.attachPins(pins));
-    this.ready = Promise.all([tilesReady, metricsRead, labelsAttached, pinsAttached]).then(() => undefined);
+    // A settings change can replace the initial workers before they all
+    // report ready. A terminated worker can no longer settle that promise.
+    const workersReady = new Promise<void>((resolve, reject) => {
+      this.resolveWorkersReady = resolve;
+      this.workers.ready.then(resolve, reject);
+    });
+    this.ready = Promise.all([tilesReady, workersReady, metricsRead, labelsAttached, pinsAttached]).then(() => undefined);
     this.ready.catch(() => undefined);
     // The tile grid, in the overlay over the map's names and under the
     // pins. An export's map shows none: the grid is a tool of the screen.
@@ -1019,6 +1026,7 @@ export class ImmersiveMapRenderer {
       this.parseTimes.clear();
       this.workers = workers;
       this.startTiles(workers);
+      this.resolveWorkersReady();
       // The new store starts with the old tiles, stale: drawn where they were, asked for again.
       for (const resident of kept) this.store.insertStale(resident);
       this.loop.requestFrame("externalStateChanged");

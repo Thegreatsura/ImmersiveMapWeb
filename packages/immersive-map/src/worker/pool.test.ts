@@ -79,6 +79,29 @@ describe("WorkerTilePipeline", () => {
     await expect(read).resolves.toBe("materialized");
   });
 
+  test.each(["disk", "prepare"])("a cancelled %s tile cannot land in the replacement store", async (stage) => {
+    const workers = pipeline("ready");
+    await workers.ready;
+    let open!: () => void;
+    workers.landing = new Promise<void>((resolve) => (open = resolve));
+    const materialize = vi.fn(() => "materialized" as const);
+    workers.materialize = materialize;
+    const controller = new AbortController();
+    const pending = stage === "disk"
+      ? workers.readDisk(tile, controller.signal)
+      : workers.prepare(tile, { handle: { worker: 0, handle: 1 }, etag: undefined }, controller.signal);
+    const worker = FakeWorker.made.find((made) => made.posted.some((message) => message.type === stage))!;
+    const asked = worker.posted.find((message) => message.type === "disk" || message.type === "prepare")!;
+    worker.dispatchEvent(new MessageEvent("message", { data: {
+      type: stage, id: asked.id, prepared: { arena: new ArrayBuffer(0), meta: {} }, timings: { parse: 1 },
+    } }));
+    await Promise.resolve();
+    controller.abort();
+    open();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(materialize).not.toHaveBeenCalled();
+  });
+
   test("a worker whose script does not load rejects ready, saying why, in place of never settling", async () => {
     await expect(pipeline("notLoaded").ready).rejects.toThrow(/tile worker's script did not load.*build\.lib.*base/);
   });

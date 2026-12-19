@@ -162,6 +162,7 @@ export class WorkerTilePipeline implements TileLoadPipeline<DownloadHandle> {
     const answer = await this.call(tile, (id) => ({ type: "disk", id, tile }), signal);
     if (answer.type !== "disk" || !answer.prepared) return undefined;
     await this.landing;
+    signal.throwIfAborted();
     return this.materialize(tile, answer.prepared);
   }
 
@@ -195,6 +196,8 @@ export class WorkerTilePipeline implements TileLoadPipeline<DownloadHandle> {
     this.onParsed?.(tile, answer.timings);
     onParsed?.(noLayerTimings);
     await this.landing;
+    // A new worker pool may have taken over while the GPU pipelines loaded.
+    signal.throwIfAborted();
     return { ok: true, materialize: this.materialize(tile, answer.prepared) };
   }
 

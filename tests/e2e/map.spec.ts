@@ -13,6 +13,11 @@ async function drawsWithoutError(page: Page, view: string, minimumTiles: number)
     if (m.type() === "error" || m.type() === "warning") errors.push(m.text());
   });
   await page.goto(`/?archive=${ARCHIVE}&${view}`);
+  await expectTilesDrawn(page, minimumTiles);
+  expect(errors).toEqual([]);
+}
+
+async function expectTilesDrawn(page: Page, minimumTiles: number): Promise<void> {
   await page.waitForFunction((count) => (window as any).tileStats?.length >= count, minimumTiles, { timeout: 30_000 });
   // A frame asked for after the tiles landed draws them: the placements and their draws.
   const frame = await page.evaluate(
@@ -29,7 +34,6 @@ async function drawsWithoutError(page: Page, view: string, minimumTiles: number)
   expect(frame.visibleTiles).toBeGreaterThan(0);
   expect(frame.renderedTiles).toBeGreaterThan(0);
   expect(frame.draws).toBeGreaterThan(0);
-  expect(errors).toEqual([]);
 }
 
 test("the map draws the fixture tiles with no error", async ({ page }) => {
@@ -84,6 +88,35 @@ test("the ground relief rises on the fixture terrain with no error", async ({ pa
   await drawsWithoutError(page, "lon=7.653&lat=45.977&zoom=12.3&pitch=55&bearing=-120&globe=0&relief=1&terrain=/fixtures/terrain/{z}-{x}-{y}.webp", 4);
   // On the terrain the map reads the country around the camera off the relief's heights: the Alps are mountains.
   await page.waitForFunction(() => (window as any).map.terrainSurroundings?.kind === "mountains", null, { timeout: 30_000 });
+});
+
+test("replacing tile workers during startup lets the map become ready and draw tiles", async ({ page }) => {
+  // One worker in the first pool never answers init. The replacement pool starts normally.
+  await page.addInitScript(() => {
+    let first = true;
+    window.Worker = class extends Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (first && options?.name === "tiles-0") {
+          first = false;
+          this.addEventListener("message", (event) => {
+            if (event.data.type === "ready") {
+              event.stopImmediatePropagation();
+              (window as any).heldWorkerReady = true;
+            }
+          });
+        }
+      }
+    };
+  });
+  await page.goto(`/?archive=${ARCHIVE}&lon=37.6175&lat=55.752&zoom=14.2&globe=0`);
+  await page.waitForFunction(() => (window as any).heldWorkerReady && typeof (window as any).map?.setSettings === "function");
+  await page.evaluate(() => {
+    const map = (window as any).map;
+    return map.setSettings((s: any) => s.tileParsing({ maximumConcurrentParses: s.tiles.parsing.maximumConcurrentParses + 1 }));
+  });
+  await expectTilesDrawn(page, 4);
+  await page.evaluate(() => (window as any).map.ready);
 });
 
 test("a tile worker whose script is not served leaves the map drawing without tiles, saying why, in place of hanging", async ({ page }) => {

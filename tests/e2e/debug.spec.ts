@@ -58,7 +58,7 @@ test("the debug panel opens, draws its overlays and applies live settings with n
   // The app's own settings, applied live and by rebuilding the tiles and the renderer.
   // The night's file has the panel off, and a panel switched off drops its drags.
   await page.evaluate(() => (window as any).map.setSettings((s: any) => s.fog({ isEnabled: false })));
-  await page.evaluate(() => (window as any).map.setSettings(() => (window as any).ImmersiveMapSettings.fromStyleFile((window as any).nightStyleFile).debugPanel(true)));
+  await page.evaluate(() => (window as any).map.setSettings(() => (window as any).settingsFromStyleFile((window as any).nightStyleFile).debugPanel(true)));
   await page.evaluate(() => (window as any).map.setSettings((s: any) => s.msaa({ isEnabled: true })));
   await page.waitForFunction(() => (window as any).map.settings.postProcessing.multisampleCount === 4, null, { timeout: 30_000 });
   // The renderer built again keeps the panel's drag and draws tiles.

@@ -44,8 +44,18 @@ function render(map: ImmersiveMap): void {
   ].join("\n");
 }
 
+const archive = params.get("archive");
+
+// Both styles name hosted sources. Keep fixture runs local across a style
+// change too. The fixture vector tiles include the buildings layer.
+function settingsFromStyleFile(file: Uint8Array): ImmersiveMapSettings {
+  const style = ImmersiveMapSettings.fromStyleFile(file);
+  if (archive !== "/fixtures/fixtures.pmtiles") return style;
+  return style.tileArchive(archive).buildingTiles({ archiveURL: archive }).modelArchive("/fixtures/models.pmtiles");
+}
+
 // The map draws by a style file: the day's, or with `night=1` the night's.
-let settings = ImmersiveMapSettings.fromStyleFile(params.get("night") === "1" ? nightStyleFile : dayStyleFile);
+let settings = settingsFromStyleFile(params.get("night") === "1" ? nightStyleFile : dayStyleFile);
 // `globe=0` keeps the flat map at every zoom (for A/B measurements).
 if (params.get("globe") === "0") settings = settings.globe({ isEnabled: false });
 // Stage 4 switches: the antialiasing and the scene's parts.
@@ -76,7 +86,6 @@ if (fallback === "localFirst" || fallback === "international") settings = settin
 if (glyphs === "baked" || glyphs === "system") settings = settings.labelSettings({ glyphs });
 const terrain = params.get("terrain");
 if (terrain) settings = settings.terrain(ImmersiveMapTerrainSource.make({ tileURLTemplate: terrain, encoding: "terrarium", credit: null }));
-const archive = params.get("archive");
 // The building models are the style file's. `modelArchive=hosted` reads
 // the hosted archive, `modelArchive=<url>` another one (`/fixtures/models.pmtiles`
 // the local fixtures).
@@ -150,6 +159,6 @@ if (params.get("trace") === "1") addTraceRecorder(map);
 // `remotelog=1` sends the console and the map's state to the dev server, for a phone.
 watchMapRemotely(map);
 // What scripts/screenshots.mjs adds the reference's pins and scene models with.
-Object.assign(window, { ImmersiveMapPin, ImmersiveMapSceneModel, ImmersiveMapSettings, dayStyleFile, nightStyleFile });
+Object.assign(window, { ImmersiveMapPin, ImmersiveMapSceneModel, ImmersiveMapSettings, dayStyleFile, nightStyleFile, settingsFromStyleFile });
 // The debug panel stands where the e2e app's own HUD does.
 if (params.get("hud") === "0" || params.get("debug") === "1") document.getElementById("hud")!.style.display = "none";
