@@ -176,14 +176,18 @@ describe("RenderLoopPacing power constraints", () => {
 
 /** The loop on `requestAnimationFrame`, driven by a fake scheduler and clock. */
 describe("RenderLoopDriver", () => {
-  function makeDriver(rendered: number[], configuration = daySettings.data.renderLoop) {
+  function makeDriver(
+    rendered: number[],
+    configuration = daySettings.data.renderLoop,
+    onRender?: (driver: RenderLoopDriver) => boolean,
+  ) {
     const callbacks: ((time: number) => void)[] = [];
     let time = 0;
     const driver = new RenderLoopDriver({
       configuration,
       renderFrame: (now) => {
         rendered.push(now);
-        return true;
+        return onRender?.(driver) ?? true;
       },
       scheduler: {
         requestAnimationFrame: (callback) => callbacks.push(callback),
@@ -212,6 +216,41 @@ describe("RenderLoopDriver", () => {
     expect(rendered.length).toBe(1);
     refresh(1 / 60);
     expect(rendered.length).toBe(1);
+    expect(driver.isRunning).toBe(false);
+  });
+
+  test("a frame requested from inside a frame draws the next one", () => {
+    const rendered: number[] = [];
+    let requested = false;
+    const { driver, refresh } = makeDriver(rendered, daySettings.data.renderLoop, (loop) => {
+      if (!requested) {
+        requested = true;
+        loop.requestFrame();
+      }
+      return true;
+    });
+    driver.requestFrame();
+    refresh(1 / 60);
+    expect(rendered.length).toBe(1);
+    refresh(1 / 60);
+    expect(rendered.length, "the in-frame request is not spent by its own frame").toBe(2);
+    refresh(1 / 60);
+    expect(rendered.length).toBe(2);
+    expect(driver.isRunning).toBe(false);
+  });
+
+  test("a frame that submits nothing keeps its one-shot request", () => {
+    const rendered: number[] = [];
+    let submits = false;
+    const { driver, refresh } = makeDriver(rendered, daySettings.data.renderLoop, () => submits);
+    driver.requestFrame();
+    refresh(1 / 60);
+    expect(rendered.length).toBe(1);
+    submits = true;
+    refresh(1 / 60);
+    expect(rendered.length, "the unsubmitted frame is retried").toBe(2);
+    refresh(1 / 60);
+    expect(rendered.length).toBe(2);
     expect(driver.isRunning).toBe(false);
   });
 

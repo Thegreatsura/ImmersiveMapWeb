@@ -233,8 +233,16 @@ export class RenderLoopPacing {
     }
   }
 
-  consumeOneFrameRequest(): void {
+  /** Whether a one-shot frame request is pending. */
+  get hasOneFrameRequest(): boolean {
+    return this.requestedFrameReason !== null;
+  }
+
+  /** Spends the pending one-shot request, returning its reason (null when none was pending). */
+  consumeOneFrameRequest(): RenderInvalidationReason | null {
+    const reason = this.requestedFrameReason;
     this.requestedFrameReason = null;
+    return reason;
   }
 
   /**
@@ -350,9 +358,10 @@ export interface RenderLoopDriverOptions {
   /**
    * Draws one frame at `now` seconds (the map advances its camera animations,
    * resolves the frame's camera and records the GPU work). Returns whether a
-   * frame was actually submitted: only then is the pending one-shot request
-   * consumed, as the Swift driver consumes it once the renderer scheduled
-   * the drawable.
+   * frame was actually submitted: the pending one-shot request is spent
+   * before the frame draws (so a request made from inside the frame
+   * survives), and handed back when nothing was submitted, as the Swift
+   * driver consumes it once the renderer scheduled the drawable.
    */
   readonly renderFrame: (now: number) => boolean;
   /** `requestAnimationFrame` by default. */
@@ -573,8 +582,14 @@ export class RenderLoopDriver implements CameraRenderRequests {
     }
     if (this.isFrameDue(now)) {
       this.lastFrameTime = now;
-      if (this.renderFrame(now)) {
-        this.pacing.consumeOneFrameRequest();
+      // Spend the pending request before drawing: a listener that asks for
+      // a frame from inside this frame (a layer source finishing its load
+      // synchronously, say) must survive into the next one instead of
+      // being spent here. When nothing was actually drawn, hand the
+      // request back unless the frame asked for one of its own.
+      const consumed = this.pacing.consumeOneFrameRequest();
+      if (!this.renderFrame(now) && consumed !== null && !this.pacing.hasOneFrameRequest) {
+        this.pacing.requestOneFrame(consumed);
       }
     }
     this.wake();
