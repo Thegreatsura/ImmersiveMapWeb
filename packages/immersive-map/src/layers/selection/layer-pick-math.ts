@@ -55,7 +55,7 @@ export const LayerPickMath = {
    * morph between them, since it asks only for the projection the frame drew
    * with. `undefined` when the pixel is not on the map.
    */
-  place(pixel: readonly [number, number], start: World, project: (world: World) => readonly [number, number] | undefined): LayerPickPlace | undefined {
+  place(pixel: readonly [number, number], start: World, project: (world: World) => readonly [number, number] | undefined, tolerancePixels = 0.25): LayerPickPlace | undefined {
     let world: [number, number] = [start[0], start[1]];
     // The step the slope is measured over, kept near a few pixels.
     let step = 1e-3;
@@ -70,7 +70,7 @@ export const LayerPickMath = {
       if (!(Math.abs(determinant) > Number.MIN_VALUE)) return undefined;
       const residual: [number, number] = [pixel[0] - here[0], pixel[1] - here[1]];
       const distance = Math.hypot(residual[0], residual[1]);
-      if (distance < 0.25) return new LayerPickPlace(world, jacobian);
+      if (distance < tolerancePixels) return new LayerPickPlace(world, jacobian);
 
       // The whole step, or the largest part of it that comes nearer: under a
       // tilted camera a whole step can cross the horizon.

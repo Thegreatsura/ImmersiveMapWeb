@@ -28,13 +28,9 @@ function compensatedCenter(stateBefore: ImmersiveMapCameraState, stateAfter: Imm
   return ZoomAnchorMath.compensatedCenterWorldMercator({
     anchorPoint,
     viewportSize: viewport,
-    centerWorldMercator: stateBefore.centerWorldMercator,
-    zoomBefore: stateBefore.zoom,
-    zoomAfter: stateAfter.zoom,
-    bearing: stateBefore.bearing,
-    transitionBefore: PresentationStateResolver.resolve(stateBefore, daySettings.data.presentation).presentationState.transition,
-    transitionAfter: PresentationStateResolver.resolve(stateAfter, daySettings.data.presentation).presentationState.transition,
-    globeRadiusScale: daySettings.data.presentation.globeRadiusScale,
+    before: stateBefore,
+    after: stateAfter,
+    resolve: (state) => PresentationStateResolver.resolve(state, daySettings.data.presentation),
     anchorFactor,
   });
 }
@@ -92,9 +88,9 @@ function projectToScreen(latitude: number, longitude: number, cameraState: Immer
  * Invariant for the flat phase: a geo point projected into the anchor before
  * the zoom projects to the same screen point after the anchored zoom.
  */
-function assertFlatAnchorInvariant(zoomBefore: number, zoomAfter: number, bearing: number): void {
-  const stateBefore = makeCameraState(55.7558, 37.6173, zoomBefore, bearing);
-  let stateAfter: ImmersiveMapCameraState = { ...stateBefore, zoom: zoomAfter };
+function assertFlatAnchorInvariant(zoomBefore: number, zoomAfter: number, bearing: number, pitch = 0, pitchAfter = pitch): void {
+  const stateBefore = { ...makeCameraState(55.7558, 37.6173, zoomBefore, bearing), pitch };
+  let stateAfter: ImmersiveMapCameraState = { ...stateBefore, zoom: zoomAfter, pitch: pitchAfter };
   const anchor = projectToScreen(55.7625, 37.63, stateBefore)!;
   stateAfter = { ...stateAfter, centerWorldMercator: compensatedCenter(stateBefore, stateAfter, anchor) };
   const projected = projectToScreen(55.7625, 37.63, stateAfter)!;
@@ -124,16 +120,32 @@ describe("ZoomAnchorMath", () => {
     assertFlatAnchorInvariant(15.5, 14.8, 0);
   });
 
-  test("a globe anchored zoom keeps the point near the cursor", () => {
-    const stateBefore = makeCameraState(10.0, 20.0, 2.0);
-    let stateAfter: ImmersiveMapCameraState = { ...stateBefore, zoom: 2.6 };
-    // A point not far from the screen center: the sphere's linear
-    // approximation is accurate only near the center.
-    const anchor = projectToScreen(12.0, 23.0, stateBefore)!;
-    stateAfter = { ...stateAfter, centerWorldMercator: compensatedCenter(stateBefore, stateAfter, anchor) };
-    const projected = projectToScreen(12.0, 23.0, stateAfter)!;
-    expectClose(projected[0], anchor[0], 4.0);
-    expectClose(projected[1], anchor[1], 4.0);
+  test("tilted views keep a ground point through a zoom and a pitch clamp", () => {
+    assertFlatAnchorInvariant(15.3, 15.3 + 1 / 3, 0, Math.PI / 4);
+    assertFlatAnchorInvariant(16.1, 15.7, 0.7, 1.1, 1);
+    assertFlatAnchorInvariant(15.8, 16.2, -1.3, 0.9);
+  });
+
+  test("a cursor above the horizon leaves the centre alone", () => {
+    const before = { ...makeCameraState(55.75, 37.61, 17), pitch: 1.35 };
+    expect(compensatedCenter(before, { ...before, zoom: 18 }, [650, 10])).toEqual(before.centerWorldMercator);
+  });
+
+  test("a globe anchor survives the antimeridian and a change of zoom", () => {
+    const before = makeCameraState(50, 179, 2, 0.25);
+    const after = { ...before, zoom: 2.6 };
+    const anchor = projectToScreen(44, -161, before)!;
+    const centerWorldMercator = compensatedCenter(before, after, anchor);
+    const projected = projectToScreen(44, -161, { ...after, centerWorldMercator })!;
+    expectClose(projected[0], anchor[0], 0.01);
+    expectClose(projected[1], anchor[1], 0.01);
+    const halfway = compensatedCenter(before, after, anchor, 0.5);
+    expect(halfway[0]).toBeCloseTo(ImmersiveMapProjection.wrapNormalizedWorldX((before.centerWorldMercator[0] + 1 + centerWorldMercator[0]) / 2), 8);
+  });
+
+  test("a cursor outside the globe keeps the centre", () => {
+    const before = makeCameraState(10, 20, 1);
+    expect(compensatedCenter(before, { ...before, zoom: 1.3 }, [5, 5])).toEqual(before.centerWorldMercator);
   });
 
   test("an anchor factor of zero keeps the center", () => {

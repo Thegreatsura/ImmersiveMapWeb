@@ -373,13 +373,9 @@ export class ImmersiveMapCameraRuntime {
     return ZoomAnchorMath.compensatedCenterWorldMercator({
       anchorPoint,
       viewportSize: this.viewportSize(),
-      centerWorldMercator: stateBefore.centerWorldMercator,
-      zoomBefore: stateBefore.zoom,
-      zoomAfter: stateAfter.zoom,
-      bearing: stateBefore.bearing,
-      transitionBefore: this.presentationStateResolver.resolve(stateBefore).presentationState.transition,
-      transitionAfter: this.presentationStateResolver.resolve(stateAfter).presentationState.transition,
-      globeRadiusScale: this.settings.presentation.globeRadiusScale,
+      before: stateBefore,
+      after: stateAfter,
+      resolve: (state) => this.presentationStateResolver.resolve(state),
       anchorFactor: this.settings.camera.zoomAnchorFactor,
     });
   }
