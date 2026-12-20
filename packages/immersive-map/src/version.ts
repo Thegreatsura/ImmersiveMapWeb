@@ -2,4 +2,4 @@
 // SPDX-License-Identifier: MIT
 
 /** The version of this package, `@artembobkin/immersive-map`: what a style file it writes says wrote it. */
-export const immersiveMapVersion = "0.17.1";
+export const immersiveMapVersion = "0.17.2";
