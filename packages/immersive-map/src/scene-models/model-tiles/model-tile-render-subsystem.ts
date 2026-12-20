@@ -46,6 +46,7 @@
 import { Frustum } from "../../camera/frustum.ts";
 import type { ModelLightingSettings } from "../../configuration/model-lighting-settings.ts";
 import { type Mat4, mat4Multiply } from "../../math/matrix.ts";
+import type { Vec3 } from "../../math/vec.ts";
 import type { RenderLayer } from "../../render/core/render-layer.ts";
 import type { SceneModelFrameState } from "../../render/core/scene-model-frame-state.ts";
 import type { FrameContext, RenderSubsystem } from "../../render/frame-engine.ts";
@@ -76,6 +77,8 @@ export interface ModelTileFrameInput {
   /** The frame's coverage, what the model tiles are asked for by. */
   readonly visibleContent: ModelTileCoverage;
   readonly flatRenderState: FlatRenderState;
+  /** The eye in the flat render world: the models far from it come from coarser tiles. */
+  readonly cameraEye: Vec3;
   readonly projectionView: Mat4;
   readonly timeSeconds: number;
   /** The building tiles standing this frame, and since when (`BuildingExtrusionSubsystem.standing`). */
@@ -88,6 +91,8 @@ export interface ModelTileFrameInput {
 export interface ModelTileDrawSettings {
   /** The camera zoom the models draw from (`ModelArchiveSettings.minimumZoom`). */
   readonly minimumZoom: number;
+  /** `ModelArchiveSettings.distanceZoomDrop`. */
+  readonly distanceZoomDrop: number;
   /** `ExtrusionSettings.riseSeconds`. */
   readonly riseSeconds: number;
   /** `modelDepthBias` at a camera zoom. */
@@ -141,6 +146,8 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
   pendingCount = 0;
   /** The tiles the last frame drew, which stay on screen while the tiles in their place load (`planModelTiles`). */
   private shownTiles: VisibleTile[] = [];
+  /** The tiles the last frame wanted (`wantedModelTiles`). */
+  private wantedTiles: VisibleTile[] = [];
   /** The models' ids of the meshes last drawn (`modelIDs`). */
   private namedModels: { readonly meshes: ReadonlySet<ModelTileMesh>; readonly ids: ReadonlySet<string> } = { meshes: new Set(), ids: new Set() };
 
@@ -175,7 +182,9 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     const settings = this.settings();
     const isRaised = input.renderSurfaceMode === "flat" && context.planningZoom >= settings.minimumZoom;
     // Below the models' zoom nothing is loaded ahead.
-    const wanted = isRaised ? wantedModelTiles(input.visibleContent, context.planningZoom) : [];
+    const distance = { eye: input.cameraEye, flatRenderState: input.flatRenderState, zoomDrop: settings.distanceZoomDrop };
+    const wanted = isRaised ? wantedModelTiles(input.visibleContent, context.planningZoom, distance, this.wantedTiles) : [];
+    this.wantedTiles = wanted;
     const tiles: Tile[] = [];
     const seenTiles = new Set<string>();
     for (const w of wanted) {

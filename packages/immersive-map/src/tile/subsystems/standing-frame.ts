@@ -13,7 +13,7 @@
 import type { GroundReliefFrame } from "../relief/frame/ground-relief-frame.ts";
 import type { ViewMode } from "../../camera/view-mode.ts";
 import type { Mat4 } from "../../math/matrix.ts";
-import type { Vec2 } from "../../math/vec.ts";
+import type { Vec2, Vec3 } from "../../math/vec.ts";
 import type { FlatRenderState } from "../../presentation/resolved-presentation-state.ts";
 import type { ShadowFrameRuntime } from "../../shadows/shadow-frame-runtime.ts";
 import type { FlatResidentTile } from "../drawers/flat-map-surface-drawer.ts";
@@ -34,6 +34,8 @@ export interface StandingFrameState {
   readonly treePlacements: readonly PlaceTile<FlatResidentTile>[];
   readonly renderSurfaceMode: ViewMode;
   readonly flatRenderState: FlatRenderState;
+  /** The eye in the flat render world: the buildings far from it come from coarser tiles. */
+  readonly cameraEye: Vec3;
   /** The frame's clock in seconds, the rise's time. */
   readonly timeSeconds: number;
   /** The CPU camera matrix: the quarters out of its view draw nothing (`visibleQuarters`). */

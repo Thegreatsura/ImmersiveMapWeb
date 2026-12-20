@@ -71,8 +71,10 @@ function makeScene(tiles: readonly Tile[], options: Partial<ExtrusionSettings> =
       // A camera that sees the whole of the tiles from straight above.
       const { tile } = visibleTiles[0]!;
       const [x, y, size] = ImmersiveMapProjection.flatTileOriginAndSize(tile.x, tile.y, tile.z, 0, [0, 0], 1);
-      const projectionView = new Float64Array([1 / size, 0, 0, 0, 0, 1 / size, 0, 0, 0, 0, 0, 0, -(x + size / 2) / size, -(y + size / 2) / size, 0.5, 1]);
-      state = { visibleTiles, tileZoomLevel: tile.z, centerWorldMercator: [0.6, 0.3], groundPlacements: [], treePlacements: [], renderSurfaceMode, flatRenderState: { pan: [0, 0], renderMapSize: 1 }, timeSeconds, projectionView };
+      // The point looked at, the world's origin, is the tile's middle.
+      const pan = [-2 * (x + size / 2), 2 * (y + size / 2)] as const;
+      const projectionView = new Float64Array([1 / size, 0, 0, 0, 0, 1 / size, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, 1]);
+      state = { visibleTiles, tileZoomLevel: tile.z, centerWorldMercator: [0.6, 0.3], groundPlacements: [], treePlacements: [], renderSurfaceMode, flatRenderState: { pan, renderMapSize: 1 }, cameraEye: [0, 0, size], timeSeconds, projectionView };
       subsystem.update({ ...context, planningZoom });
     },
     draw() {

@@ -119,6 +119,8 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
   private drawn: DrawnTile[] = [];
   /** The squares the last frame drew, for what stands in for a tile on its way (`placeBuildingTiles`). */
   private shown: VisibleTile[] = [];
+  /** The squares the last frame wanted (`pyramidSquares`). */
+  private wantedSquares: VisibleTile[] = [];
   private standingTiles: StandingBuildings[] = [];
   private tiles = 0;
   private pending = 0;
@@ -268,8 +270,12 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
       this.shown = [];
       return [];
     }
-    const { visibleTiles, tileZoomLevel, centerWorldMercator, renderSurfaceMode } = this.state();
-    const squares = renderSurfaceMode === "flat" ? pyramidSquares(visibleTiles, tileZoomLevel, cameraZoom, buildingTileZooms) : [];
+    const { visibleTiles, tileZoomLevel, centerWorldMercator, renderSurfaceMode, flatRenderState, cameraEye } = this.state();
+    const { buildingsMinimumZoom, buildingsDistanceZoomDrop } = this.extrusion();
+    // Far buildings come from coarser tiles, but none so coarse that they would lie flat.
+    const distance = { eye: cameraEye, flatRenderState, zoomDrop: buildingsDistanceZoomDrop, coarsest: coarsestRaisedZoom(buildingsMinimumZoom) };
+    const squares = renderSurfaceMode === "flat" ? pyramidSquares(visibleTiles, tileZoomLevel, cameraZoom, buildingTileZooms, distance, this.wantedSquares) : [];
+    this.wantedSquares = squares;
     const wanted = TileDemandPriorityMath.sortedByCameraProximity(squares, centerWorldMercator, renderSurfaceMode);
     const unique = new Map<string, Tile>();
     for (const { tile } of wanted) if (!unique.has(tileKey(tile))) unique.set(tileKey(tile), tile);

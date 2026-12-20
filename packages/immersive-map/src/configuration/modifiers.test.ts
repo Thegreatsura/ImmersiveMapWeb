@@ -139,6 +139,14 @@ describe("the extrusion's rise", () => {
       .extrusion;
     expect(extrusion.buildingsMinimumZoom).toBe(16);
     expect(extrusion.riseSeconds).toBe(0.25);
+    expect(extrusion.buildingsDistanceZoomDrop).toBe(settings.scene.extrusion.buildingsDistanceZoomDrop);
+  });
+
+  test("the fall of the detail with the distance is set apart for the buildings and the models, within its range", () => {
+    expect(settings.buildingExtrusion({ buildingsDistanceZoomDrop: 1.5 }).scene.extrusion.buildingsDistanceZoomDrop).toBe(1.5);
+    expect(settings.buildingExtrusion({ buildingsDistanceZoomDrop: -1 }).scene.extrusion.buildingsDistanceZoomDrop).toBe(0);
+    expect(settings.modelArchiveSettings({ distanceZoomDrop: 2 }).data.modelArchive.distanceZoomDrop).toBe(2);
+    expect(settings.modelArchiveSettings({ distanceZoomDrop: 99 }).data.modelArchive.distanceZoomDrop).toBe(8);
   });
 
   test("the rise is held to zero and up", () => {

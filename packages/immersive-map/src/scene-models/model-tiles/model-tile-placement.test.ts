@@ -18,13 +18,16 @@ const coverage = (visibleTiles: VisibleTile[], center: readonly [number, number]
   flatRingBands: bands,
 });
 
+/** The rings' own zooms, the distance taking nothing. */
+const ringsAlone = { eye: [0, 0, 1], flatRenderState: { pan: [0, 0], renderMapSize: 1 }, zoomDrop: 0 } as const;
+
 describe("wantedModelTiles", () => {
   /** The near ring's models in zoom 16, the far ring's in zoom 14, the ones in view first, and none past the last ring with model tiles. */
   it("follows the rings", () => {
     const near = visible(15, 19808, 10240);
     const far = visible(14, 9905, 5120);
     const beyond = visible(11, 1240, 640);
-    const tiles = wantedModelTiles(coverage([near, far, beyond], [19808, 10240], [flatRingBand(15, 1, 1), flatRingBand(14, 3, 1), flatRingBand(11, 13, 1)]), 16.2);
+    const tiles = wantedModelTiles(coverage([near, far, beyond], [19808, 10240], [flatRingBand(15, 1, 1), flatRingBand(14, 3, 1), flatRingBand(11, 13, 1)]), 16.2, ringsAlone, []);
 
     expect(tiles.slice(0, 5)).toEqual([...[0, 1, 2, 3].map((quarter) => ({ tile: quarterChild(near.tile, quarter), worldWrap: 0 })), far]);
     expect(tiles.length).toBeGreaterThan(5);
@@ -35,7 +38,7 @@ describe("wantedModelTiles", () => {
   });
 
   it("wants nothing where every ring is coarser than the models", () => {
-    expect(wantedModelTiles(coverage([visible(12, 2476, 1280)], [2476, 1280], [flatRingBand(12, 1, 1)]), 12.5)).toEqual([]);
+    expect(wantedModelTiles(coverage([visible(12, 2476, 1280)], [2476, 1280], [flatRingBand(12, 1, 1)]), 12.5, ringsAlone, [])).toEqual([]);
   });
 });
 

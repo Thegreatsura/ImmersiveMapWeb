@@ -11,13 +11,15 @@ import { modelTileZooms } from "../../scene-models/model-tiles/model-tile-zooms.
 import { type Tile, tilesShareGround } from "../tile.ts";
 import { quarterChild } from "../tile-quarters.ts";
 import { type VisibleTile, visibleTileKey } from "./place-tile.ts";
-import { pyramidNeighbours, pyramidSquares } from "./pyramid-coverage.ts";
+import { type PyramidDistance, pyramidNeighbours, pyramidSquares } from "./pyramid-coverage.ts";
 
 const cell: Tile = { z: 14, x: 9908, y: 5140 };
 const near: Tile = { z: 15, x: 19900, y: 10300 };
 const children = (tile: Tile): Tile[] => [0, 1, 2, 3].map((quarter) => quarterChild(tile, quarter));
 const visible = (tiles: readonly Tile[], worldWrap = 0): VisibleTile[] => tiles.map((tile) => ({ tile, worldWrap }));
-const squares = (targets: readonly VisibleTile[], base: number, camera: number) => pyramidSquares(targets, base, camera, buildingTileZooms);
+/** The rings' own zooms, the distance taking nothing. */
+const ringsAlone: PyramidDistance = { eye: [0, 0, 1], flatRenderState: { pan: [0, 0], renderMapSize: 65536 }, zoomDrop: 0, coarsest: 13 };
+const squares = (targets: readonly VisibleTile[], base: number, camera: number) => pyramidSquares(targets, base, camera, buildingTileZooms, ringsAlone, []);
 const keys = (tiles: readonly VisibleTile[]) => new Set(tiles.map(visibleTileKey));
 
 function expectNoSharedGround(tiles: readonly VisibleTile[]): void {
@@ -79,6 +81,19 @@ describe("pyramidSquares", () => {
       expect(neighbours.length).toBeGreaterThan(0);
       expectNoSharedGround([...result, ...neighbours]);
     }
+  });
+});
+
+describe("the distance from the eye", () => {
+  /** Zoom 15 tiles 2 units wide round the point looked at, the eye 2 units from it. */
+  test("takes far ground down to coarser tiles and no ground twice", () => {
+    const ground: Tile[] = [];
+    for (let y = -16; y < 16; y++) for (let x = -16; x < 16; x++) ground.push({ z: 15, x: 16384 + x, y: 16384 + y });
+    const tilted: PyramidDistance = { ...ringsAlone, eye: [0, -1.6, 1.2], zoomDrop: 1 };
+    const result = pyramidSquares(visible(ground), 15, 16.5, buildingTileZooms, tilted, []);
+    expectNoSharedGround(result);
+    expect(new Set(result.map(({ tile }) => tile.z))).toEqual(new Set([13, 14, 15, 16]));
+    expect(pyramidSquares(visible(ground), 15, 16.5, buildingTileZooms, { ...tilted, coarsest: 15 }, []).every(({ tile }) => tile.z >= 15)).toBe(true);
   });
 });
 

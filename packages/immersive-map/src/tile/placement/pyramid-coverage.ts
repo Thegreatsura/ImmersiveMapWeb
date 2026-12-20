@@ -10,16 +10,31 @@
  * The pyramid follows the map's rings: the ground of a target is shown by the
  * pyramid's tile of the target's own zoom and by no other zoom's, and the
  * frame's finest targets stand for the camera's zoom, which the map draws
- * stretched past its tileset. Each piece of ground is in one tile.
+ * stretched past its tileset. Inside the rings the detail falls with the
+ * distance from the eye (`PyramidDistance`). Each piece of ground is in one
+ * tile.
  */
 
 import { pyramidNeighbours as neighbours, pyramidSquares as squares } from "../../wasm/frame_wasm/frame_wasm.js";
+import type { Vec3 } from "../../math/vec.ts";
+import type { FlatRenderState } from "../../presentation/resolved-presentation-state.ts";
 import type { VisibleTile } from "./place-tile.ts";
 
 /** The zooms a pyramid has tiles at. A closer camera sees the deepest. */
 export interface PyramidZooms {
   readonly coarsest: number;
   readonly deepest: number;
+}
+
+/** How the detail falls with the distance from the eye (the core's `pyramid::Distance`). */
+export interface PyramidDistance {
+  /** The eye in the flat render world, whose origin is the point the camera looks at. */
+  readonly eye: Vec3;
+  readonly flatRenderState: FlatRenderState;
+  /** How many zooms coarser the ground is shown for each doubling of its distance, 0 for the rings' zooms. */
+  readonly zoomDrop: number;
+  /** The zoom the distance takes no tile under. */
+  readonly coarsest: number;
 }
 
 /** Ints per square of the flat arrays: z, x, y and the copy of the world. */
@@ -44,11 +59,14 @@ function readSquares(values: Int32Array): VisibleTile[] {
 /**
  * The tiles over the frame's targets, in the targets' order, each once and no
  * two on the same ground. `baseZoom` is the zoom of the frame's finest
- * targets (`VisibleContentState.tileZoomLevel`).
+ * targets (`VisibleContentState.tileZoomLevel`), and `last` what this gave
+ * for the last frame: a camera trembling where the detail changes keeps it.
  */
-export function pyramidSquares(targets: readonly VisibleTile[], baseZoom: number, cameraZoom: number, zooms: PyramidZooms): VisibleTile[] {
+export function pyramidSquares(targets: readonly VisibleTile[], baseZoom: number, cameraZoom: number, zooms: PyramidZooms, distance: PyramidDistance, last: readonly VisibleTile[]): VisibleTile[] {
   if (targets.length === 0) return [];
-  return readSquares(squares(flatSquares(targets), baseZoom, cameraZoom, zooms.coarsest, zooms.deepest));
+  const { eye, flatRenderState, zoomDrop, coarsest } = distance;
+  const view = Float64Array.of(...eye, ...flatRenderState.pan, flatRenderState.renderMapSize);
+  return readSquares(squares(flatSquares(targets), baseZoom, cameraZoom, zooms.coarsest, zooms.deepest, view, zoomDrop, coarsest, flatSquares(last)));
 }
 
 /**

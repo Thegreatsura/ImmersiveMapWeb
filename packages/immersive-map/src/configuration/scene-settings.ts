@@ -287,6 +287,17 @@ export interface ExtrusionSettings {
    * it whole, from `ModelArchiveSettings.minimumZoom`.
    */
   readonly riseSeconds: number;
+  /**
+   * How many zooms coarser the buildings' tiles are for each doubling of
+   * their distance from the camera's eye, counted from the camera's zoom at
+   * the point it looks at. 1, as in the day's file, keeps the detail the same
+   * size on the screen. More drops it sooner, where far buildings shimmer or
+   * cost too much, less keeps it farther, and 0 leaves the zooms of the map's
+   * rings. No tile is finer than the rings', and none is coarser than the
+   * zoom the buildings begin to stand at (`buildingsMinimumZoom`). Applies
+   * live.
+   */
+  readonly buildingsDistanceZoomDrop: number;
 }
 
 /**

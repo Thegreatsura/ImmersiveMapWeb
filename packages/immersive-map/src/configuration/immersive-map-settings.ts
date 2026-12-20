@@ -21,7 +21,7 @@ import { LabelLanguage } from "./label-settings.ts";
 import type { LabelSettings } from "./label-settings.ts";
 import { withBuildingTilesOptions, withBuildingTileSource } from "./building-tiles-settings.ts";
 import type { BuildingTilesSettings, ImmersiveMapBuildingTileSource } from "./building-tiles-settings.ts";
-import { clampedModelDepthBias, withModelArchiveOptions } from "./model-archive-settings.ts";
+import { clampedDistanceZoomDrop, clampedModelDepthBias, withModelArchiveOptions } from "./model-archive-settings.ts";
 import type { ModelArchiveSettings } from "./model-archive-settings.ts";
 import { clampedModelDarkness } from "./model-lighting-settings.ts";
 import type { ModelLightingSettings } from "./model-lighting-settings.ts";
@@ -705,7 +705,9 @@ export class ImmersiveMapSettings {
    * building that names no model and reaches a little into it, and a building
    * well in front of it still covers the model. It is zero in the day's file,
    * and it applies live. `minimumZoom` is the camera zoom the models draw
-   * from, 13 in the day's file, and it applies live too.
+   * from, 13 in the day's file, and it applies live too. `distanceZoomDrop`
+   * is how many zooms coarser the models are for each doubling of their
+   * distance from the camera, live as well.
    */
   modelArchiveSettings(options: Options<ModelArchiveSettings, "depthBias">): ImmersiveMapSettings {
     return this.with({ modelArchive: withModelArchiveOptions(this.data.modelArchive, options) });
@@ -1127,15 +1129,18 @@ export class ImmersiveMapSettings {
    * The extruded buildings and the models of the model tiles: the camera
    * zoom the buildings draw from, and how long a layer takes to rise out of
    * the ground when the camera reaches its zoom, held to zero and up
-   * (`ExtrusionSettings`). At zero a layer stands up at once. An omitted
-   * value is left as configured. Applies live.
+   * (`ExtrusionSettings`). At zero a layer stands up at once.
+   * `buildingsDistanceZoomDrop` is how many zooms coarser the buildings are
+   * for each doubling of their distance from the camera, held to 0...8. An
+   * omitted value is left as configured. Applies live.
    */
-  buildingExtrusion(options: { readonly buildingsMinimumZoom?: number | undefined; readonly riseSeconds?: number | undefined }): ImmersiveMapSettings {
+  buildingExtrusion(options: { readonly buildingsMinimumZoom?: number | undefined; readonly riseSeconds?: number | undefined; readonly buildingsDistanceZoomDrop?: number | undefined }): ImmersiveMapSettings {
     const extrusion = this.data.scene.extrusion;
     return this.withScene({
       extrusion: {
         buildingsMinimumZoom: options.buildingsMinimumZoom ?? extrusion.buildingsMinimumZoom,
         riseSeconds: options.riseSeconds === undefined ? extrusion.riseSeconds : Math.max(options.riseSeconds, 0),
+        buildingsDistanceZoomDrop: clampedDistanceZoomDrop(options.buildingsDistanceZoomDrop ?? extrusion.buildingsDistanceZoomDrop),
       },
     });
   }

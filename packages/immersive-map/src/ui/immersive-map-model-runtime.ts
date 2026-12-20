@@ -111,6 +111,7 @@ export class ImmersiveMapModelRuntime {
         const { modelLighting } = settings.scene;
         return {
           minimumZoom: modelArchive.minimumZoom,
+          distanceZoomDrop: modelArchive.distanceZoomDrop,
           riseSeconds: settings.scene.extrusion.riseSeconds,
           depthBias: (zoom) => modelDepthBias(modelArchive, zoom),
           modelLighting,

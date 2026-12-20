@@ -6,14 +6,21 @@
 //! cross as flat Int32Arrays of z, x, y, wrap. The TypeScript side is
 //! packages/immersive-map/src/tile/placement/pyramid-coverage.ts.
 
-use map_frame::pyramid;
+use map_frame::pyramid::{self, Distance};
+use map_visibility::FlatRenderState;
 use wasm_bindgen::prelude::*;
 
 /// The tiles over the frame's targets, no two on the same ground.
-/// `base_zoom` is the zoom of the frame's finest targets.
+/// `base_zoom` is the zoom of the frame's finest targets. `view` is the eye's
+/// x, y, z, the flat world's pan x, y and its size. `zoom_drop` is the zooms a
+/// doubling of the distance from the eye takes, down to `distance_coarsest`,
+/// and `last` what this gave for the last frame.
+#[allow(clippy::too_many_arguments)]
 #[wasm_bindgen(js_name = pyramidSquares)]
-pub fn pyramid_squares(targets: &[i32], base_zoom: i32, camera_zoom: f64, coarsest: i32, deepest: i32) -> Vec<i32> {
-    pyramid::squares_flat(targets, base_zoom, camera_zoom, coarsest, deepest)
+pub fn pyramid_squares(targets: &[i32], base_zoom: i32, camera_zoom: f64, coarsest: i32, deepest: i32, view: &[f64], zoom_drop: f64, distance_coarsest: i32, last: &[i32]) -> Vec<i32> {
+    let &[eye_x, eye_y, eye_z, pan_x, pan_y, render_map_size] = view else { panic!("a view is six numbers, not {}", view.len()) };
+    let distance = Distance { eye: [eye_x, eye_y, eye_z], flat: FlatRenderState { pan: [pan_x, pan_y], render_map_size }, zoom_drop, coarsest: distance_coarsest };
+    pyramid::squares_flat(targets, base_zoom, camera_zoom, coarsest, deepest, &distance, last)
 }
 
 /// The tiles standing next to `squares`, none on their ground and none

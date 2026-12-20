@@ -7,15 +7,15 @@
  *
  * What is in view is the map's own answer: the rings the map draws its
  * ground by give each piece of ground its zoom, and the models there come
- * from the model tile of that zoom (`pyramidSquares`), as the buildings
- * do. The tiles next to those are wanted too: a model reaches over its
+ * from the model tile of that zoom, or of a coarser one far from the eye
+ * (`pyramidSquares`), as the buildings do. The tiles next to those are wanted too: a model reaches over its
  * tile's edge, and its shadow further still.
  */
 
 import { ImmersiveMapProjection } from "../../geo/immersive-map-projection.ts";
 import type { Vec2 } from "../../math/vec.ts";
 import type { VisibleTile } from "../../tile/placement/place-tile.ts";
-import { pyramidNeighbours, pyramidSquares } from "../../tile/placement/pyramid-coverage.ts";
+import { type PyramidDistance, pyramidNeighbours, pyramidSquares } from "../../tile/placement/pyramid-coverage.ts";
 import type { VisibleContentState } from "../../tile/visibility/visible-content-state.ts";
 import { modelTileZooms } from "./model-tile-zooms.ts";
 
@@ -29,10 +29,11 @@ export type ModelTileCoverage = Pick<VisibleContentState, "visibleTiles" | "tile
  * The model tiles a frame wants: the ones over the ground in view, in the
  * coverage's own order (finest first, which is nearest first), and after
  * them the ones next to those. The neighbours end with the last ring that
- * has model tiles, as the buildings do.
+ * has model tiles, as the buildings do. `last` are the tiles the last frame
+ * wanted.
  */
-export function wantedModelTiles({ visibleTiles, tileZoomLevel, center, flatRingBands }: ModelTileCoverage, cameraZoom: number): VisibleTile[] {
-  const squares = pyramidSquares(visibleTiles, tileZoomLevel, cameraZoom, modelTileZooms);
+export function wantedModelTiles({ visibleTiles, tileZoomLevel, center, flatRingBands }: ModelTileCoverage, cameraZoom: number, distance: Omit<PyramidDistance, "coarsest">, last: readonly VisibleTile[]): VisibleTile[] {
+  const squares = pyramidSquares(visibleTiles, tileZoomLevel, cameraZoom, modelTileZooms, { ...distance, coarsest: modelTileZooms.coarsest }, last);
   const reach = flatRingBands.filter((band) => band.zoom >= modelTileZooms.coarsest).at(-1)?.distance;
   return [...squares, ...pyramidNeighbours(squares, tileZoomLevel, [Math.floor(center.tileX), Math.floor(center.tileY)], reach)];
 }
