@@ -8,11 +8,14 @@ import type { ImmersiveMapCameraPosition } from "../../camera/immersive-map-came
 import { ImmersiveMapCameraState } from "../../camera/immersive-map-camera-state.ts";
 import { ZoomAnchorMath } from "../../camera/zoom-anchor-math.ts";
 import { clampZoom } from "../../configuration/camera-settings.ts";
+import type { GeoCoordinate } from "../../geo/geo-coordinate.ts";
+import { GeoScreenPlaceMath } from "../../geo/geo-screen-place-math.ts";
+import type { GeoScreenProjectionFrameConstants } from "../../geo/geo-screen-projection-math.ts";
 import type { Vec2 } from "../../math/vec.ts";
 import type { CameraPresentationSettings } from "../../presentation/camera-presentation-settings.ts";
 import { MapPresentationStateController } from "../../presentation/map-presentation-state-controller.ts";
 import type { CameraRenderRequests } from "../render-loop-pacing.ts";
-import type { ImmersiveMapCameraCommand, ImmersiveMapCameraController } from "./immersive-map-camera-controller.ts";
+import type { ImmersiveMapCameraCommand, ImmersiveMapCameraController, ImmersiveMapViewPoint } from "./immersive-map-camera-controller.ts";
 import { type ImmersiveMapCameraSnapshot, ImmersiveMapCameraSnapshotResolver } from "./immersive-map-camera-snapshot.ts";
 
 /**
@@ -34,6 +37,8 @@ export interface ImmersiveMapCameraRuntimeOptions {
   readonly controls?: CameraControlsSink;
   /** The map's size in CSS pixels (width, height), what the zoom anchor reads. */
   readonly viewportSize: () => Vec2;
+  /** The projection of the frame last drawn, null before the first. */
+  readonly screenProjection?: () => GeoScreenProjectionFrameConstants | null;
 }
 
 /**
@@ -47,6 +52,7 @@ export class ImmersiveMapCameraRuntime {
   private readonly render: CameraRenderRequests;
   private readonly controls: CameraControlsSink;
   private readonly viewportSize: () => Vec2;
+  private readonly screenProjection: () => GeoScreenProjectionFrameConstants | null;
   private controller: ImmersiveMapCameraController | null = null;
   private renderCameraValue: FrameCameraStateResolver | null = null;
   private settings: CameraPresentationSettings;
@@ -60,6 +66,7 @@ export class ImmersiveMapCameraRuntime {
     this.render = options.render;
     this.controls = options.controls ?? {};
     this.viewportSize = options.viewportSize;
+    this.screenProjection = options.screenProjection ?? ((): null => null);
   }
 
   get currentSettings(): CameraPresentationSettings {
@@ -69,6 +76,19 @@ export class ImmersiveMapCameraRuntime {
   /** The frame camera, null until `makeRenderCamera`. */
   get renderCamera(): FrameCameraStateResolver | null {
     return this.renderCameraValue;
+  }
+
+  /** The coordinate under a point of the map, by the frame last drawn (`ImmersiveMapCameraController.coordinateAt`). */
+  coordinateAt(point: ImmersiveMapViewPoint): GeoCoordinate | null {
+    const projection = this.screenProjection();
+    return projection === null ? null : GeoScreenPlaceMath.coordinateAtViewPoint([point.x, point.y], this.viewportSize(), projection);
+  }
+
+  /** The point of the map a coordinate is drawn at, by the frame last drawn (`ImmersiveMapCameraController.pointFor`). */
+  pointFor(coordinate: GeoCoordinate): ImmersiveMapViewPoint | null {
+    const projection = this.screenProjection();
+    const point = projection === null ? null : GeoScreenPlaceMath.viewPointOf(coordinate, this.viewportSize(), projection);
+    return point === null ? null : { x: point[0], y: point[1] };
   }
 
   isAttachedController(cameraController: ImmersiveMapCameraController | null): boolean {
@@ -100,7 +120,7 @@ export class ImmersiveMapCameraRuntime {
     }
     this.controller?.detachRuntime(this);
     this.controller = newController;
-    newController?.attachRuntime(this, handle);
+    newController?.attachRuntime(this, handle, this);
     newController?.updateCurrentCameraPosition(this.currentCameraPosition());
     this.notifyCameraPositionChanged();
   }

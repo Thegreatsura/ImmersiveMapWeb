@@ -295,6 +295,8 @@ export class ImmersiveMapRenderer {
   private readonly loop: RenderLoopDriver;
   private readonly controlZones: ControlZones;
   private readonly cameraRuntimes: ImmersiveMapCameraRuntimes;
+  /** The projection of the frame last drawn, what the camera controller's `coordinateAt` and `pointFor` read. */
+  private screenProjection: GeoScreenProjectionFrameConstants | null = null;
   private readonly gestures: MapGestureController;
   private loader!: TileLoader<DownloadHandle>;
   private store!: TileWorkingSetStore<MapTile>;
@@ -816,6 +818,7 @@ export class ImmersiveMapRenderer {
       render: this.loop,
       controls: this.controlZones,
       viewportSize: () => (offscreen === undefined ? [canvas.clientWidth, canvas.clientHeight] : [offscreen.width / offscreen.pixelsPerPoint, offscreen.height / offscreen.pixelsPerPoint]),
+      screenProjection: () => this.screenProjection,
       ...(offscreen === undefined ? {} : { now: offscreen.now }),
     });
     this.controlZones.attach(this.cameraRuntimes);
@@ -1650,6 +1653,8 @@ export class ImmersiveMapRenderer {
       sceneDepth: this.engine.sceneDepth,
     }));
     this.destroyReleasedTiles();
+    // Copies: the camera's matrices are written again by the next frame.
+    this.screenProjection = new GeoScreenProjectionFrameConstants(width, height, { matrix: new Float64Array(projectionView), eye: [...cameraFrame.cameraEye] }, presentation);
     // What the features drew is what a tap is tested against.
     if (this.pickDataProviders.length > 0) {
       const pickData: SelectionPickData[] = [];
@@ -1689,7 +1694,7 @@ export class ImmersiveMapRenderer {
         pinAnimationActive: this.pinsRenderer?.hasActiveAnimations ?? false,
         extrusionRiseActive: this.buildings.isRising || this.trees.isRising,
         animatedZoomActive: this.animatedZoom.isSettling || (relief?.state.isTransitioning ?? false),
-        projection: new GeoScreenProjectionFrameConstants(width, height, { matrix: new Float64Array(projectionView), eye: [...cameraFrame.cameraEye] }, presentation),
+        projection: this.screenProjection,
       };
     }
 

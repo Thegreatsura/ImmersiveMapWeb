@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { LayerPickMath, type LayerPickPlace, type World } from "../layers/selection/layer-pick-math.ts";
+import type { Vec2 } from "../math/vec.ts";
+import type { GeoCoordinate } from "./geo-coordinate.ts";
 import { GeoProjectionBasis } from "./geo-projection-basis.ts";
 import { type GeoScreenProjectionFrameConstants, GeoScreenProjectionMath, makeScreenPointOutput } from "./geo-screen-projection-math.ts";
 import { ImmersiveMapProjection } from "./immersive-map-projection.ts";
@@ -31,9 +33,38 @@ export const GeoScreenPlaceMath = {
 
   /** The pixel a world position is drawn at, `undefined` where the map does not show it. */
   project(world: World, projection: GeoScreenProjectionFrameConstants): readonly [number, number] | undefined {
-    const coordinate = LayerPickMath.coordinateOfWorld(world);
+    return GeoScreenPlaceMath.projectCoordinate(LayerPickMath.coordinateOfWorld(world), projection);
+  },
+
+  /** The pixel a coordinate is drawn at, `undefined` where the map does not show it. */
+  projectCoordinate(coordinate: GeoCoordinate, projection: GeoScreenProjectionFrameConstants): readonly [number, number] | undefined {
     const output = GeoScreenProjectionMath.project(GeoProjectionBasis.fromCoordinate(coordinate), projection, scratch);
     if (output.visible === 0 || !(output.visibilityAlpha > 0) || !Number.isFinite(output.positionX) || !Number.isFinite(output.positionY)) return undefined;
     return [output.positionX, output.positionY];
+  },
+
+  /**
+   * The coordinate under a point of the view (CSS pixels from its top left,
+   * `viewSize` its size) by the projection of a frame, null where the point
+   * is not on the map.
+   */
+  coordinateAtViewPoint(point: Vec2, viewSize: Vec2, projection: GeoScreenProjectionFrameConstants): GeoCoordinate | null {
+    if (!(viewSize[0] > 0) || !(viewSize[1] > 0) || !Number.isFinite(point[0]) || !Number.isFinite(point[1])) return null;
+    const [drawWidth, drawHeight] = projection.viewport;
+    const place = GeoScreenPlaceMath.place([(point[0] / viewSize[0]) * drawWidth, (1 - point[1] / viewSize[1]) * drawHeight], projection);
+    return place === undefined ? null : LayerPickMath.coordinateOfWorld(place.world);
+  },
+
+  /**
+   * The point of the view a coordinate is drawn at by the projection of a
+   * frame, null where the map does not show it. A point outside the view's
+   * bounds is still a point: the place is on the map, off the screen.
+   */
+  viewPointOf(coordinate: GeoCoordinate, viewSize: Vec2, projection: GeoScreenProjectionFrameConstants): Vec2 | null {
+    if (!(viewSize[0] > 0) || !(viewSize[1] > 0)) return null;
+    const pixel = GeoScreenPlaceMath.projectCoordinate(coordinate, projection);
+    if (pixel === undefined) return null;
+    const [drawWidth, drawHeight] = projection.viewport;
+    return [(pixel[0] / drawWidth) * viewSize[0], (1 - pixel[1] / drawHeight) * viewSize[1]];
   },
 } as const;

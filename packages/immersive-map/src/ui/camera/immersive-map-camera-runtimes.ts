@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import type { ImmersiveMapCameraPosition } from "../../camera/immersive-map-camera-position.ts";
+import type { GeoScreenProjectionFrameConstants } from "../../geo/geo-screen-projection-math.ts";
 import type { Vec2 } from "../../math/vec.ts";
 import type { CameraPresentationSettings } from "../../presentation/camera-presentation-settings.ts";
 import type { CameraRenderRequests } from "../render-loop-pacing.ts";
@@ -22,6 +23,8 @@ export interface ImmersiveMapCameraRuntimesOptions {
   readonly controls?: CameraControlsSink;
   /** The map's size in CSS pixels. */
   readonly viewportSize: () => Vec2;
+  /** The projection of the frame last drawn, null before the first. */
+  readonly screenProjection?: () => GeoScreenProjectionFrameConstants | null;
   /** Seconds on the render loop's clock, `performance.now() / 1000` by default. */
   readonly now?: () => number;
 }
@@ -53,6 +56,7 @@ export function createImmersiveMapCameraRuntimes(options: ImmersiveMapCameraRunt
     initialCameraPosition: options.initialCameraPosition ?? null,
     render: options.render,
     viewportSize: options.viewportSize,
+    ...(options.screenProjection === undefined ? {} : { screenProjection: options.screenProjection }),
     ...(options.controls === undefined ? {} : { controls: options.controls }),
   });
   const interactionRuntime = new ImmersiveMapInteractionRuntime(cameraRuntime, options.render);

@@ -110,4 +110,17 @@ describe("ImmersiveMapCameraController reattach", () => {
     });
     expect(replayed, "Reattaching replays the queued commands").toBe(1);
   });
+
+  test("a point and a coordinate are asked of the attached map, and of none they are null", () => {
+    const controller = new ImmersiveMapCameraController();
+    const owner = {};
+    const coordinate = { latitude: 1, longitude: 2 };
+    expect(controller.coordinateAt({ x: 3, y: 4 })).toBeNull();
+    expect(controller.pointFor(coordinate)).toBeNull();
+    controller.attachRuntime(owner, () => undefined, { coordinateAt: ({ x, y }) => ({ latitude: y, longitude: x }), pointFor: ({ latitude, longitude }) => ({ x: longitude, y: latitude }) });
+    expect(controller.coordinateAt({ x: 3, y: 4 })).toEqual({ latitude: 4, longitude: 3 });
+    expect(controller.pointFor(coordinate)).toEqual({ x: 2, y: 1 });
+    controller.detachRuntime(owner);
+    expect(controller.coordinateAt({ x: 3, y: 4 })).toBeNull();
+  });
 });

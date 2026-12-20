@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { CameraFlightOptions, type ImmersiveMapCameraPosition } from "../../camera/immersive-map-camera-position.ts";
+import type { GeoCoordinate } from "../../geo/geo-coordinate.ts";
 import type { ImmersiveMapGeoPath } from "../../geo/immersive-map-geo-path.ts";
 import type { ImmersiveMapPathAnimationCurve } from "../../geo/immersive-map-path-animation-curve.ts";
 import { ImmersiveMapCameraFollowOptions } from "./immersive-map-camera-follow-options.ts";
@@ -40,6 +41,18 @@ export const ImmersiveMapCameraJumpOptions = {
   },
 } as const;
 
+/** A point of the map's container in CSS pixels, from its top left corner. */
+export interface ImmersiveMapViewPoint {
+  readonly x: number;
+  readonly y: number;
+}
+
+/** What the controller asks of the map it is attached to, by the frame last drawn. */
+export interface ImmersiveMapCameraScreenQueries {
+  coordinateAt(point: ImmersiveMapViewPoint): GeoCoordinate | null;
+  pointFor(coordinate: GeoCoordinate): ImmersiveMapViewPoint | null;
+}
+
 /** A command of the camera controller, as the map's command handler receives it. */
 export type ImmersiveMapCameraCommand =
   | { readonly kind: "jump"; readonly position: ImmersiveMapCameraPosition; readonly options: ImmersiveMapCameraJumpOptions }
@@ -76,6 +89,7 @@ export class ImmersiveMapCameraController {
   private commandHandler: ((command: ImmersiveMapCameraCommand) => void) | null = null;
   /** Owner of the current attachment (the camera runtime of a specific map). */
   private runtimeOwner: object | null = null;
+  private screenQueries: ImmersiveMapCameraScreenQueries | null = null;
   /** Internal subscribers to the start of a user gesture (the camera tour), apart from the public `onUserInteractionBegan`. */
   private readonly userInteractionObservers = new Map<symbol, () => void>();
   /**
@@ -154,11 +168,48 @@ export class ImmersiveMapCameraController {
   }
 
   /**
+   * The coordinate under a point of the map, in CSS pixels from the top left
+   * corner of its container: the place under the pointer, or under a reticle
+   * at the centre. It answers for any point, clicked or not.
+   *
+   *     container.addEventListener("pointermove", (event) => {
+   *       const { left, top } = container.getBoundingClientRect();
+   *       const coordinate = camera.coordinateAt({ x: event.clientX - left, y: event.clientY - top });
+   *     });
+   *
+   * Null where the point is not on the map: outside the globe's disc, above
+   * the horizon of a tilted map. Null too while the controller is attached
+   * to no map, and before the map has drawn its first frame.
+   *
+   * The answer is by the frame last drawn, on the globe, the flat map and
+   * the transition between them alike: a jump shows in it only after the
+   * next frame. With the ground relief on, the place is the one on the
+   * ground's base plane and not on the risen ground, so under a tilted
+   * camera it is off by the parallax of the height there.
+   */
+  coordinateAt(point: ImmersiveMapViewPoint): GeoCoordinate | null {
+    return this.screenQueries?.coordinateAt(point) ?? null;
+  }
+
+  /**
+   * The point of the map a coordinate is drawn at, in CSS pixels from the
+   * top left corner of its container: the inverse of `coordinateAt`, by the
+   * same frame and with the same limits. Null where the map does not show
+   * the coordinate (the far side of the globe, behind the camera). A point
+   * outside the container is still a point: the place is on the map and off
+   * the screen.
+   */
+  pointFor(coordinate: GeoCoordinate): ImmersiveMapViewPoint | null {
+    return this.screenQueries?.pointFor(coordinate) ?? null;
+  }
+
+  /**
    * Attaches the controller to the map runtime and replays the accumulated
    * commands. `owner` is remembered so detaching is strictly owner-scoped.
    */
-  attachRuntime(owner: object, commandHandler: (command: ImmersiveMapCameraCommand) => void): void {
+  attachRuntime(owner: object, commandHandler: (command: ImmersiveMapCameraCommand) => void, screenQueries: ImmersiveMapCameraScreenQueries | null = null): void {
     this.runtimeOwner = owner;
+    this.screenQueries = screenQueries;
     this.commandHandler = commandHandler;
     const commands = this.pendingCommands;
     this.pendingCommands = [];
@@ -177,6 +228,7 @@ export class ImmersiveMapCameraController {
       return;
     }
     this.runtimeOwner = null;
+    this.screenQueries = null;
     this.commandHandler = null;
     this.updateCurrentCameraPosition(null);
     this.updateCurrentCameraSnapshot(null);

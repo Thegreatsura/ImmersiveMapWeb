@@ -65,4 +65,36 @@ describe("GeoScreenPlaceMath", () => {
     expect(hit.tile.x).toBe(Math.floor(place.world[0] * 2 ** 16));
     expect(hit.tile.y).toBe(Math.floor(place.world[1] * 2 ** 16));
   });
+
+  // The view is in CSS pixels, and the frame in the device's.
+  for (const [name, zoom, pitch] of [["the globe", 2, 0], ["the tilted globe", 3, 30], ["the unroll", 5.5, 20], ["the flat map", 15, 60]] as const) {
+    test(`a point of the view and the coordinate under it are each other's on ${name}`, () => {
+      const frame = projection(zoom, pitch);
+      for (const viewSize of [[800, 600], [400, 300], [320, 240]] as const) {
+        for (const [x, y] of [[0.5, 0.5], [0.4, 0.6], [0.62, 0.55], [0.5, 0.7]] as const) {
+          const point = [x * viewSize[0], y * viewSize[1]] as const;
+          const coordinate = GeoScreenPlaceMath.coordinateAtViewPoint(point, viewSize, frame);
+          expect(coordinate, `${x}, ${y}`).not.toBeNull();
+          const back = GeoScreenPlaceMath.viewPointOf(coordinate!, viewSize, frame)!;
+          expect(Math.hypot(back[0] - point[0], back[1] - point[1])).toBeLessThan(0.3);
+        }
+      }
+    });
+  }
+
+  test("the middle of the view is the point the camera looks at, at any pixel ratio", () => {
+    for (const zoom of [2, 5.5, 15]) {
+      const coordinate = GeoScreenPlaceMath.coordinateAtViewPoint([200, 150], [400, 300], projection(zoom, 40))!;
+      const tolerance = 360 / 2 ** zoom / 256;
+      expect(Math.abs(coordinate.latitude - 55.75)).toBeLessThan(tolerance);
+      expect(Math.abs(coordinate.longitude - 37.61)).toBeLessThan(tolerance);
+    }
+  });
+
+  test("a point off the globe, over the horizon or of a view with no size has no coordinate", () => {
+    expect(GeoScreenPlaceMath.coordinateAtViewPoint([2, 2], [800, 600], projection(1, 0))).toBeNull();
+    expect(GeoScreenPlaceMath.coordinateAtViewPoint([400, 2], [800, 600], projection(15, 80))).toBeNull();
+    expect(GeoScreenPlaceMath.coordinateAtViewPoint([0, 0], [0, 0], projection(15, 0))).toBeNull();
+    expect(GeoScreenPlaceMath.viewPointOf({ latitude: -55.75, longitude: -142.39 }, [800, 600], projection(1, 0)), "the far side").toBeNull();
+  });
 });

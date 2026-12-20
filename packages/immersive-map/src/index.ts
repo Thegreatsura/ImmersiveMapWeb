@@ -10,7 +10,7 @@ export type { TileLoadedEvent } from "./ui/immersive-map.ts";
 export type { ImmersiveMapDebugPanel } from "./ui/immersive-map-debug-panel.ts";
 export type { FrameEvent, ImmersiveMapCameraOption, MapView } from "./ui/immersive-map-view.ts";
 export { ImmersiveMapCameraController, ImmersiveMapCameraJumpOptions } from "./ui/camera/immersive-map-camera-controller.ts";
-export type { CameraCompletion } from "./ui/camera/immersive-map-camera-controller.ts";
+export type { CameraCompletion, ImmersiveMapViewPoint } from "./ui/camera/immersive-map-camera-controller.ts";
 export { ImmersiveMapCameraControlPanel } from "./ui/camera/immersive-map-camera-control-panel.ts";
 export type { ImmersiveMapCameraControlPanelOptions } from "./ui/camera/immersive-map-camera-control-panel.ts";
 export type { ImmersiveMapCameraSnapshot } from "./ui/camera/immersive-map-camera-snapshot.ts";
