@@ -71,3 +71,96 @@ test("a short tour exports to an MP4 the browser plays at the configured size", 
   expect(result.phases).toEqual(["preparing", "rendering", "finishing"]);
   expect(errors).toEqual([]);
 });
+
+test("route video samples the camera and moving pin once per frame on a curved path", async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto(`/?archive=${ARCHIVE}&lon=37.6175&lat=55.752&zoom=15&export=1&hud=0`);
+  await page.waitForFunction(() => (window as any).tileStats?.length >= 1 && (window as any).map?.tourVideoRecorder);
+  const result = await page.evaluate(async () => {
+    const { map, ImmersiveMapPin } = window as any;
+    const recorder = map.tourVideoRecorder;
+    const image = new OffscreenCanvas(128, 128);
+    const paint = image.getContext("2d")!;
+    paint.fillStyle = "#ff00ff";
+    paint.fillRect(0, 0, 128, 128);
+    const original = { latitude: 55.752, longitude: 37.6175 };
+    map.pins.set([ImmersiveMapPin.make({ id: 1, coordinate: original, image })]);
+    const view = JSON.stringify(map.view);
+    const times: number[] = [];
+    const configuration = { width: 640, height: 360, framesPerSecond: 10, tileReadinessTimeout: 1 };
+    const [codec] = await recorder.constructor.supportedCodecs(configuration);
+    const blob = await recorder.exportRoute({
+      configuration: { ...configuration, codec },
+      duration: 1,
+      sample(t: number) {
+        times.push(t);
+        const latitude = original.latitude + 0.001 * Math.sin(t * Math.PI);
+        const longitude = original.longitude + 0.005 * t;
+        return {
+          position: { latitudeDegrees: latitude, longitudeDegrees: longitude, zoom: 15, bearing: 0, pitch: 0 },
+          pins: [{ id: 1, coordinate: { latitude, longitude } }],
+        };
+      },
+    });
+    const video = document.createElement("video");
+    const url = URL.createObjectURL(blob);
+    video.src = url;
+    await new Promise<void>((resolve, reject) => {
+      video.onloadeddata = () => resolve();
+      video.onerror = () => reject(new Error(video.error?.message));
+    });
+    // Decode actual frames. A pin following the camera must stay centred,
+    // even while its longitude changes every tenth of a second.
+    const context = new OffscreenCanvas(640, 360).getContext("2d", { willReadFrequently: true })!;
+    const centres: number[] = [];
+    for (const time of [0.05, 0.45, 0.95]) {
+      await new Promise<void>((resolve) => {
+        video.onseeked = () => resolve();
+        video.currentTime = time;
+      });
+      context.drawImage(video, 0, 0);
+      const pixels = context.getImageData(0, 0, 640, 360).data;
+      let sum = 0, count = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i]! > 180 && pixels[i + 1]! < 80 && pixels[i + 2]! > 180) {
+          sum += (i / 4) % 640;
+          count++;
+        }
+      }
+      centres.push(sum / count);
+    }
+    URL.revokeObjectURL(url);
+    return { times, centres, duration: video.duration, type: blob.type, pin: map.pins.pin(1).coordinate, viewKept: view === JSON.stringify(map.view) };
+  });
+  expect(result.times).toEqual(Array.from({ length: 10 }, (_, i) => i / 10));
+  expect(result.type).toBe("video/mp4");
+  expect(result.duration).toBeCloseTo(1, 3);
+  expect(result.pin).toEqual({ latitude: 55.752, longitude: 37.6175 });
+  expect(result.viewKept).toBe(true);
+  for (const x of result.centres) expect(Math.abs(x - 320)).toBeLessThan(3);
+  expect(errors).toEqual([]);
+});
+
+test("a cancelled route releases the recorder and shares its lock with tours", async ({ page }) => {
+  await page.goto(`/?archive=${ARCHIVE}&lon=37.6175&lat=55.752&zoom=15&export=1&hud=0`);
+  await page.waitForFunction(() => (window as any).tileStats?.length >= 1 && (window as any).map?.tourVideoRecorder);
+  const result = await page.evaluate(async () => {
+    const { map } = window as any;
+    const recorder = map.tourVideoRecorder;
+    const position = map.camera.currentCameraPosition();
+    const configuration = { width: 320, height: 180, framesPerSecond: 10, tileReadinessTimeout: 0.5 };
+    const [codec] = await recorder.constructor.supportedCodecs(configuration);
+    const options = { configuration: { ...configuration, codec }, duration: 1, sample: () => ({ position }) };
+    const code = (e: { code: string }) => e.code;
+    recorder.onProgress = ({ framesCompleted }: { framesCompleted: number }) => {
+      if (framesCompleted === 1) recorder.cancel();
+    };
+    const running = recorder.exportRoute(options).catch(code);
+    const concurrent = await recorder.export([]).catch(code);
+    const cancelled = await running;
+    recorder.onProgress = null;
+    const next = await recorder.exportRoute({ ...options, duration: 0.1 });
+    return { concurrent, cancelled, type: next.type, busy: recorder.isExporting };
+  });
+  expect(result).toEqual({ concurrent: "exportAlreadyInProgress", cancelled: "cancelled", type: "video/mp4", busy: false });
+});

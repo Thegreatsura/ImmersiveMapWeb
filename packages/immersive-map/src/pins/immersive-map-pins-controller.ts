@@ -12,6 +12,8 @@ export interface PinsSnapshot {
   readonly removedIds: readonly number[];
   readonly imageUpdateIds: readonly number[];
   readonly version: number;
+  /** Export samples are already interpolated by the caller. */
+  readonly immediatePositions?: boolean;
 }
 
 /** A group of merged pins: the members leave the map and one merged pin stands for them. */
@@ -50,6 +52,7 @@ export class ImmersiveMapPinsController {
   private readonly imageUpdateIds = new Set<number>();
   private readonly loadingRemoteImageURLsById = new Map<number, string>();
   private version = 0;
+  private immediatePositions = false;
   private hasChanges = false;
   private changeHandler: (() => void) | null = null;
   private changeHandlerOwner: object | null = null;
@@ -238,7 +241,7 @@ export class ImmersiveMapPinsController {
   consumeSnapshot(): PinsSnapshot | null {
     if (!this.hasChanges) return null;
     this.hasChanges = false;
-    const snapshot: PinsSnapshot = { pins: this.visiblePins(), removedIds: [...this.removedIds], imageUpdateIds: [...this.imageUpdateIds], version: this.version };
+    const snapshot: PinsSnapshot = { pins: this.visiblePins(), removedIds: [...this.removedIds], imageUpdateIds: [...this.imageUpdateIds], version: this.version, immediatePositions: this.immediatePositions };
     this.removedIds.clear();
     this.imageUpdateIds.clear();
     return snapshot;
@@ -283,6 +286,7 @@ export class ImmersiveMapPinsController {
     for (const [id, pin] of this.pinsById) copy.pinsById.set(id, pin);
     for (const [id, group] of this.mergedGroupsById) copy.mergedGroupsById.set(id, { ...group, memberIDs: [...group.memberIDs] });
     copy.version = this.version;
+    copy.immediatePositions = true;
     for (const id of this.pinsById.keys()) copy.imageUpdateIds.add(id);
     for (const id of this.mergedGroupsById.keys()) copy.imageUpdateIds.add(id);
     copy.hasChanges = true;

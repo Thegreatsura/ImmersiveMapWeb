@@ -41,7 +41,7 @@ ImmersiveMap Web is a **WebGPU map** rendering engine for **web pages**, written
 
 ## Features
 
-Built-in Protomaps vector tiles, your own tiles by address or from a PMTiles archive, offline maps from a PMTiles file your own site serves, a globe that unrolls into a flat map, terrain relief, map styling and colors, your own data as layers (GeoJSON zones, lines and points), DOM annotations, pins that make room for each other, a tile grid your users pick XYZ tiles on, 3D scene models (glTF, GLB and OBJ), 3D building models by address or from a PMTiles archive, tour video export, the whole look and every setting of the map in one style file.
+Built-in Protomaps vector tiles, your own tiles by address or from a PMTiles archive, offline maps from a PMTiles file your own site serves, a globe that unrolls into a flat map, terrain relief, map styling and colors, your own data as layers (GeoJSON zones, lines and points), DOM annotations, pins that make room for each other, a tile grid your users pick XYZ tiles on, 3D scene models (glTF, GLB and OBJ), 3D building models by address or from a PMTiles archive, tour and route video export, the whole look and every setting of the map in one style file.
 
 ## Documentation
 
@@ -62,6 +62,37 @@ const map = await ImmersiveMap.create({
   container: document.getElementById("map")!,
 });
 ```
+
+## Continuous route video
+
+For a GPX track, pass your playback function to `exportRoute`. The app reads the track and interpolates the camera and pins. The recorder renders an MP4 offscreen, calling `sample` once per output frame even when tiles take longer to load. The example below follows a curve for 10 seconds, producing 300 frames at 30 fps.
+
+```ts
+import { ImmersiveMapCameraPosition, ImmersiveMapPin, ImmersiveMapTourVideoRecorder, PinImageFactory } from "@artembobkin/immersive-map";
+
+const recorder = new ImmersiveMapTourVideoRecorder();
+map.tourVideoRecorder = recorder;
+const start = { latitude: 55.752, longitude: 37.6175 };
+map.pins.add(ImmersiveMapPin.make({ id: 1, coordinate: start, image: PinImageFactory.number(1) }));
+
+const video = await recorder.exportRoute({
+  duration: 10,
+  configuration: { codec: "h264", framesPerSecond: 30 },
+  sample(seconds) {
+    const t = seconds / 10;
+    const latitude = start.latitude + 0.002 * Math.sin(Math.PI * t);
+    const longitude = start.longitude + 0.01 * t;
+    return {
+      position: ImmersiveMapCameraPosition.make(latitude, longitude, 15, 0, Math.PI / 4),
+      pins: [{ id: 1, coordinate: { latitude, longitude } }],
+    };
+  },
+});
+```
+
+Frame `i` samples `i / framesPerSecond` seconds, starting at zero and stopping before `duration`. The last frame fills any fractional frame interval. The camera follows each supplied position under the map's usual limits. Pin moves apply immediately to copies of existing pins. Omit `pins` to keep them in place or set `configuration.includesPins` to `false` to leave them out.
+
+Route videos include the map's resolved credits for each zoom, even if the page hides the badge. The existing `export(shots)` API keeps its tour timing and leaves attribution to the caller. Both methods require WebCodecs and support `recorder.cancel()`, `signal` and `recorder.onProgress`. Check codec availability with `ImmersiveMapTourVideoRecorder.supportedCodecs(configuration)`.
 
 ## Installation
 

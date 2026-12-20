@@ -173,11 +173,11 @@ class PinPresentationEntry {
     return { pin, squashScaleX, squashScaleY, drawOrder, projectionBasis: this.projectionBasis };
   }
 
-  update(pin: ImmersiveMapPin, time: number): void {
+  update(pin: ImmersiveMapPin, time: number, immediate: boolean): void {
     const previous = this.pin.coordinate;
     if (previous.latitude !== pin.coordinate.latitude || previous.longitude !== pin.coordinate.longitude) {
       const start = this.presentedPin(time, 0).pin.coordinate;
-      const duration = PinAnimationMath.animationDuration(start, pin.coordinate);
+      const duration = immediate ? 0 : PinAnimationMath.animationDuration(start, pin.coordinate);
       this.moveDisplayedCoordinate(start);
       this.animation = duration > 0 ? { startCoordinate: start, targetCoordinate: pin.coordinate, startTime: time, duration } : null;
       if (duration === 0) this.moveDisplayedCoordinate(pin.coordinate);
@@ -225,7 +225,7 @@ export class PinPresentationStateStore {
     this.entries = sortedPins.map((pin) => {
       const existing = previous.get(pin.id);
       if (existing !== undefined) {
-        existing.update(pin, time);
+        existing.update(pin, time, snapshot.immediatePositions === true);
         return existing;
       }
       return new PinPresentationEntry(pin, time);

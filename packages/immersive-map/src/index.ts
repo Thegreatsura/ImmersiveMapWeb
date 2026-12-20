@@ -18,6 +18,7 @@ export { ImmersiveMapCameraTourController, ImmersiveMapCameraTourShot } from "./
 export type { CameraTourStartOptions } from "./ui/camera/immersive-map-camera-tour-controller.ts";
 export { ImmersiveMapStillRecorder } from "./export/immersive-map-still-recorder.ts";
 export type { ImmersiveMapStillCaptureOptions, ImmersiveMapStillEncoding } from "./export/immersive-map-still-recorder.ts";
+export type { ImmersiveMapRouteVideoExportOptions, ImmersiveMapRouteVideoFrame } from "./export/route-video.ts";
 export { ImmersiveMapTourVideoRecorder } from "./export/immersive-map-tour-video-recorder.ts";
 export type { ImmersiveMapTourVideoExportOptions, ImmersiveMapVideoExportPhase, ImmersiveMapVideoExportProgress } from "./export/immersive-map-tour-video-recorder.ts";
 export { ImmersiveMapStillCaptureError, ImmersiveMapVideoExportError } from "./export/immersive-map-export-errors.ts";

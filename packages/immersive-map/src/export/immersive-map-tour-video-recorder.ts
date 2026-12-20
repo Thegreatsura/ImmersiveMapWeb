@@ -17,6 +17,8 @@ import type { OffscreenFrameReport } from "../ui/immersive-map.ts";
 import { ExportScreenScaleMath } from "./export-screen-scale-math.ts";
 import { ImmersiveMapVideoExportError } from "./immersive-map-export-errors.ts";
 import { OffscreenExportSession, yieldToEventLoop } from "./offscreen-export-session.ts";
+import { type ImmersiveMapRouteVideoExportOptions, routeFrameCount, sampleRoute } from "./route-video.ts";
+import { drawVideoAttribution } from "./video-attribution.ts";
 import { TourVideoTimelineDriver } from "./tour-video-timeline-driver.ts";
 import { type ImmersiveMapAnnotationExportContent, VideoExportAnnotationOverlay } from "./video-export-annotation-overlay.ts";
 import { Mp4Muxer } from "./video/mp4-muxer.ts";
@@ -86,8 +88,8 @@ const maximumEncodeQueueSize = 3;
  * their state at the start, the annotations are rasterized once and drawn
  * over each frame at their projected points, and both can be left out by the
  * configuration. The layers are drawn as they are at the start. The
- * attribution badge is the page's and is not in the video: add attribution
- * before publishing exported footage.
+ * shot-based export omits the page's attribution badge. Add attribution
+ * before publishing a tour. `exportRoute` draws the credits in the video.
  *
  * ```ts
  * const recorder = new ImmersiveMapTourVideoRecorder();
@@ -133,16 +135,32 @@ export class ImmersiveMapTourVideoRecorder {
    * one finite pass, with no loop. Rejects with an `ImmersiveMapVideoExportError`.
    */
   async export(shots: readonly ImmersiveMapCameraTourShot[], options: ImmersiveMapTourVideoExportOptions = {}): Promise<Blob> {
+    return this.record({ ...options, shots });
+  }
+
+  /**
+   * Exports continuous playback with no easing between samples. The first
+   * sample also settles the map before encoding. The video includes the
+   * map's resolved credits at each zoom, even when the page hides the badge.
+   */
+  async exportRoute(options: ImmersiveMapRouteVideoExportOptions): Promise<Blob> {
+    return this.record(options);
+  }
+
+  private async record(options: (ImmersiveMapTourVideoExportOptions & { shots: readonly ImmersiveMapCameraTourShot[] }) | ImmersiveMapRouteVideoExportOptions): Promise<Blob> {
     if (this.exporting) throw new ImmersiveMapVideoExportError("exportAlreadyInProgress");
     const attachContext = this.attachContext;
     if (attachContext === null) throw new ImmersiveMapVideoExportError("notAttached");
-    if (shots.length === 0) throw new ImmersiveMapVideoExportError("emptyShots");
+    if ("shots" in options && options.shots.length === 0) throw new ImmersiveMapVideoExportError("emptyShots");
     const configuration = immersiveMapVideoExportConfiguration(options.configuration ?? {});
     try {
       validateVideoExportConfiguration(configuration);
     } catch (error) {
       throw new ImmersiveMapVideoExportError("invalidConfiguration", (error as Error).message, { cause: error });
     }
+    const source: VideoSource = "shots" in options
+      ? { shots: options.shots, initial: options.establish ?? attachContext.currentCameraPosition() }
+      : { route: options, frameCount: routeFrameCount(options.duration, configuration.framesPerSecond) };
     if (typeof navigator === "undefined" || navigator.gpu === undefined) throw new ImmersiveMapVideoExportError("webGPUUnavailable");
     if (typeof VideoEncoder === "undefined") throw new ImmersiveMapVideoExportError("webCodecsUnavailable");
 
@@ -150,7 +168,6 @@ export class ImmersiveMapTourVideoRecorder {
     // are a copy, so the live map and the export never take snapshot diffs
     // of one controller.
     const settings = attachContext.currentSettings();
-    const initialPosition = options.establish ?? attachContext.currentCameraPosition();
     const pins = configuration.includesPins ? (attachContext.currentPinsController()?.makeDetachedCopyForExport() ?? null) : null;
     const annotations = configuration.includesAnnotations ? attachContext.currentAnnotationContent() : null;
     const layers = attachContext.currentLayersController();
@@ -160,7 +177,7 @@ export class ImmersiveMapTourVideoRecorder {
     this.activeCancel = cancel;
     const signal = options.signal === undefined ? cancel.signal : AbortSignal.any([cancel.signal, options.signal]);
     try {
-      return await runExport({ shots, settings, initialPosition, pins, layers, annotations, configuration, signal, progress: (progress) => this.onProgress?.(progress) });
+      return await runExport({ source, settings, pins, layers, annotations, configuration, signal, progress: (progress) => this.onProgress?.(progress) });
     } finally {
       pins?.dispose();
       this.exporting = false;
@@ -191,10 +208,13 @@ export class ImmersiveMapTourVideoRecorder {
   }
 }
 
+type VideoSource =
+  | { readonly shots: readonly ImmersiveMapCameraTourShot[]; readonly initial: ImmersiveMapCameraPosition | null }
+  | { readonly route: ImmersiveMapRouteVideoExportOptions; readonly frameCount: number };
+
 interface ExportRun {
-  readonly shots: readonly ImmersiveMapCameraTourShot[];
+  readonly source: VideoSource;
   readonly settings: ImmersiveMapSettings;
-  readonly initialPosition: ImmersiveMapCameraPosition | null;
   readonly pins: ImmersiveMapPinsController | null;
   readonly layers: ImmersiveMapLayersController | null;
   readonly annotations: ImmersiveMapAnnotationExportContent | null;
@@ -219,11 +239,14 @@ async function runExport(run: ExportRun): Promise<Blob> {
   // The export composes for a fixed point canvas and spends the rest of its
   // resolution on detail: a 4K export is a sharper 1080p one, not a wider one.
   const pixelsPerPoint = ExportScreenScaleMath.pixelsPerPoint(width, height);
+  const isRoute = "route" in run.source;
+  const firstPosition = isRoute ? sampleRoute(run.source.route, 0, run.pins) : run.source.initial;
+  checkCancelled(signal);
   let session: OffscreenExportSession;
   try {
     session = await OffscreenExportSession.open({
       settings: run.settings,
-      camera: run.initialPosition ?? undefined,
+      camera: firstPosition ?? undefined,
       pins: run.pins ?? undefined,
       layers: run.layers ?? undefined,
       width,
@@ -233,60 +256,84 @@ async function runExport(run: ExportRun): Promise<Blob> {
   } catch (error) {
     throw new ImmersiveMapVideoExportError("resourcesUnavailable", (error as Error).message, { cause: error });
   }
-  const overlay = run.annotations === null ? null : await VideoExportAnnotationOverlay.make(run.annotations, ExportScreenScaleMath.annotationRasterizationScale(configuration.annotationScale, width, height));
-  const composite = overlay === null ? null : new OffscreenCanvas(width, height).getContext("2d");
-  const muxer = new Mp4Muxer({ codec: mp4CodecOf(configuration.codec), codecString: encoderConfig.codec, width, height, framesPerSecond });
-  let encoderError: unknown;
-  const encoder = new VideoEncoder({
-    output: (chunk, metadata) => {
-      try {
-        const data = new Uint8Array(chunk.byteLength);
-        chunk.copyTo(data);
-        muxer.addChunk({ data, timestampMicroseconds: chunk.timestamp, durationMicroseconds: chunk.duration, isKeyFrame: chunk.type === "key" }, metadata?.decoderConfig?.description as BufferSource | undefined);
-      } catch (error) {
-        encoderError ??= error;
-      }
-    },
-    error: (error) => {
-      encoderError ??= error;
-    },
-  });
+  let overlay: VideoExportAnnotationOverlay | null = null;
+  let encoder: VideoEncoder | undefined;
   try {
+    overlay = run.annotations === null ? null : await VideoExportAnnotationOverlay.make(run.annotations, ExportScreenScaleMath.annotationRasterizationScale(configuration.annotationScale, width, height));
+    const needsComposite = overlay !== null || isRoute;
+    const composite = needsComposite ? new OffscreenCanvas(width, height).getContext("2d") : null;
+    if (needsComposite && composite === null) throw new ImmersiveMapVideoExportError("resourcesUnavailable", "Cannot composite video overlays");
+    const muxer = new Mp4Muxer({ codec: mp4CodecOf(configuration.codec), codecString: encoderConfig.codec, width, height, framesPerSecond });
+    let encoderError: unknown;
+    encoder = new VideoEncoder({
+      output: (chunk, metadata) => {
+        try {
+          const data = new Uint8Array(chunk.byteLength);
+          chunk.copyTo(data);
+          muxer.addChunk({ data, timestampMicroseconds: chunk.timestamp, durationMicroseconds: chunk.duration, isKeyFrame: chunk.type === "key" }, metadata?.decoderConfig?.description as BufferSource | undefined);
+        } catch (error) {
+          encoderError ??= error;
+        }
+      },
+      error: (error) => {
+        encoderError ??= error;
+      },
+    });
     encoder.configure(encoderConfig);
-    const renderCamera = session.map.exportCamera.renderCamera;
+    const { renderCamera, runtime, presentationStateResolver } = session.map.exportCamera;
     if (renderCamera === null) throw new ImmersiveMapVideoExportError("renderFrameFailure", "the offscreen map has no camera");
-    const initialPosition = run.initialPosition ?? renderCamera.currentCameraPosition();
-    const driver = new TourVideoTimelineDriver(run.shots, initialPosition, run.settings, renderCamera, session.map.exportCamera.presentationStateResolver);
-    const plan = TourVideoTimelineDriver.makePlan(run.shots, initialPosition, run.settings, framesPerSecond);
+    let frameCount: number;
+    let advance: (time: number) => void;
+    if ("shots" in run.source) {
+      const initial = firstPosition ?? renderCamera.currentCameraPosition();
+      const driver = new TourVideoTimelineDriver(run.source.shots, initial, run.settings, renderCamera, presentationStateResolver);
+      frameCount = TourVideoTimelineDriver.makePlan(run.source.shots, initial, run.settings, framesPerSecond).frameCount;
+      advance = (time) => driver.advance(time);
+      advance(0);
+    } else {
+      const { route } = run.source;
+      frameCount = run.source.frameCount;
+      advance = (time) => runtime.setCameraPosition(sampleRoute(route, time, run.pins), false);
+    }
     const frameStep = 1 / framesPerSecond;
     const frameMicroseconds = 1_000_000 / framesPerSecond;
-    run.progress(videoExportProgress("preparing", 0, plan.frameCount));
-    await preroll(session, driver, configuration, frameStep, signal);
+    run.progress(videoExportProgress("preparing", 0, frameCount));
+    await preroll(session, configuration, frameStep, signal);
 
-    for (let frameIndex = 0; frameIndex < plan.frameCount; frameIndex++) {
+    for (let frameIndex = 0; frameIndex < frameCount; frameIndex++) {
       checkCancelled(signal);
       if (encoderError !== undefined) throw encoderError;
-      driver.advance(frameIndex * frameStep);
+      // Frame zero was already applied for pre-roll. Tile retries hold the same sample.
+      if (frameIndex > 0) advance(frameIndex / framesPerSecond);
+      checkCancelled(signal);
       session.sceneTime += frameStep;
       const report = await renderSettledFrame(session, configuration, signal);
       // In the task of the frame's submit, while the canvas holds the frame.
       let source: HTMLCanvasElement | OffscreenCanvas = session.map.canvas;
-      if (overlay !== null && composite !== null && report.projection !== undefined) {
+      if (composite !== null) {
         composite.clearRect(0, 0, width, height);
         composite.drawImage(session.map.canvas, 0, 0);
-        overlay.composite(composite, report.projection, frameIndex);
+        if (report.projection !== undefined) overlay?.composite(composite, report.projection, frameIndex);
+        if (isRoute) drawVideoAttribution(composite, run.settings, renderCamera.currentCameraState().zoom, pixelsPerPoint);
         source = composite.canvas;
       }
-      const frame = new VideoFrame(source, { timestamp: Math.round(frameIndex * frameMicroseconds), duration: Math.round(frameMicroseconds) });
-      // A key frame every two seconds, as the Swift writer's interval.
-      encoder.encode(frame, { keyFrame: frameIndex % (framesPerSecond * 2) === 0 });
-      frame.close();
+      // Round the boundaries, so fractional microseconds never accumulate.
+      const timestamp = Math.round(frameIndex * frameMicroseconds);
+      const duration = Math.round((frameIndex + 1) * frameMicroseconds) - timestamp;
+      const frame = new VideoFrame(source, { timestamp, duration });
+      try {
+        encoder.encode(frame, { keyFrame: frameIndex % Math.round(framesPerSecond * 2) === 0 });
+      } finally {
+        frame.close();
+      }
       await encodeQueueRoom(encoder, signal);
-      run.progress(videoExportProgress("rendering", frameIndex + 1, plan.frameCount));
+      run.progress(videoExportProgress("rendering", frameIndex + 1, frameCount));
     }
 
-    run.progress(videoExportProgress("finishing", plan.frameCount, plan.frameCount));
+    run.progress(videoExportProgress("finishing", frameCount, frameCount));
+    checkCancelled(signal);
     await encoder.flush();
+    checkCancelled(signal);
     if (encoderError !== undefined) throw encoderError;
     return muxer.finishBlob();
   } catch (error) {
@@ -294,7 +341,7 @@ async function runExport(run: ExportRun): Promise<Blob> {
     if (signal.aborted) throw new ImmersiveMapVideoExportError("cancelled");
     throw new ImmersiveMapVideoExportError("videoEncoderFailure", (error as Error)?.message ?? String(error), { cause: error });
   } finally {
-    if (encoder.state !== "closed") encoder.close();
+    if (encoder !== undefined && encoder.state !== "closed") encoder.close();
     overlay?.close();
     session.destroy();
   }
@@ -307,8 +354,7 @@ async function runExport(run: ExportRun): Promise<Blob> {
  * or the readiness timeout ran out. The pins are a detached copy, so their
  * animations are finite and cannot hold the pre-roll.
  */
-async function preroll(session: OffscreenExportSession, driver: TourVideoTimelineDriver, configuration: ImmersiveMapVideoExportConfiguration, frameStep: number, signal: AbortSignal): Promise<void> {
-  driver.advance(0);
+async function preroll(session: OffscreenExportSession, configuration: ImmersiveMapVideoExportConfiguration, frameStep: number, signal: AbortSignal): Promise<void> {
   const deadline = performance.now() + configuration.tileReadinessTimeout * 1000;
   while (performance.now() < deadline) {
     checkCancelled(signal);
