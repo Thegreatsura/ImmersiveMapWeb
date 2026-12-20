@@ -8,7 +8,7 @@
  * its depth test under them, and the same geometry depth-only from the
  * light's camera into each window of the shadow map whose pass runs. Each
  * frame it names the building tiles in view, each of the zoom the map's rings
- * give its ground (`pyramidSquares`), takes the ones the store has on the GPU
+ * and the distance from the eye give its ground (`pyramidSquares`), takes the ones the store has on the GPU
  * and what stands in for the rest (`placeBuildingTiles`): each tile in its
  * own square and never two over one ground, so nothing keeps tiles apart per
  * pixel, and a building casts once a window. A map without a source of

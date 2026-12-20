@@ -33,8 +33,8 @@ export function clampedModelDepthBias(curve: ZoomCurveInput): ImmersiveMapZoomCu
  *
  * There are model tiles at zooms 13 to 16, lighter in the coarser ones. The
  * models follow the map's rings, as the buildings do: ground the map shows
- * in tiles of a zoom shows the models of the model tiles of that zoom, so
- * they get lighter toward the horizon and end where the rings pass zoom 13.
+ * in tiles of a zoom shows the models of the model tiles of that zoom, or of
+ * a coarser one far from the camera (`distanceZoomDrop`), so they get lighter toward the horizon and end where the rings pass zoom 13.
  * A camera closer than zoom 16 sees the zoom 16 tiles. No zoom shows
  * another's tiles: where a zoom has no tile there are no models at that
  * zoom. While a tile is on its way, the models that stood on its ground
