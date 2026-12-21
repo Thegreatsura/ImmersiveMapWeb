@@ -292,3 +292,243 @@ describe("VersionedTileStore", () => {
     expect(store.isKnownEmpty(tileB)).toBe(false);
   });
 });
+
+describe("a refresh of the store", () => {
+  type Outcome = Awaited<ReturnType<VersionedTileLoad<FakeTile>>>;
+
+  /** A store whose every load waits for the test to answer it. */
+  function makeRefreshing(options: Partial<VersionedTileStoreOptions<FakeTile>> = {}) {
+    const loads: { tile: Tile; held: FakeTile | undefined; answer: (outcome: Outcome | Error) => Promise<void> }[] = [];
+    const made = makeStore(
+      (tile, held) =>
+        new Promise((resolve, reject) => {
+          const answer = async (outcome: Outcome | Error): Promise<void> => {
+            if (outcome instanceof Error) reject(outcome);
+            else resolve(outcome);
+            await settled();
+          };
+          loads.push({ tile, held, answer });
+        }),
+      options,
+    );
+    return { ...made, loads };
+  }
+
+  /** Every promise already answered has run what waits for it. */
+  const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+  /** What the promise resolved with by now, `undefined` while it waits. */
+  function watch<T>(promise: Promise<T>): () => T | undefined {
+    let value: T | undefined;
+    void promise.then((v) => (value = v));
+    return () => value;
+  }
+
+  const contentsOf = (contents: FakeTile): Outcome => ({ kind: "contents", contents });
+
+  /** A store holding `tiles`, each loaded once. */
+  async function makeHolding(tiles: readonly Tile[], options: Partial<VersionedTileStoreOptions<FakeTile>> = {}) {
+    const made = makeRefreshing(options);
+    made.store.contents(tiles);
+    const old = tiles.map((tile) => new FakeTile(tile));
+    for (const [i, load] of made.loads.splice(0).entries()) await load.answer(contentsOf(old[i]!));
+    return { ...made, old };
+  }
+
+  it("draws the old contents until the new are in, and ends on the frame that draws them", async () => {
+    const { store, loads, old } = await makeHolding([tileA]);
+    const outcome = watch(store.refresh());
+    expect(loads, "a frame asks").toEqual([]);
+    expect(store.contents([tileA])).toEqual({ ready: old, pending: [] });
+    expect(loads[0]!.held).toBe(old[0]);
+    expect(store.contents([tileA]).ready).toEqual(old);
+    expect(loads.length).toBe(1);
+    expect(old[0]!.destroyed).toBe(false);
+
+    const next = new FakeTile(tileA);
+    await loads[0]!.answer(contentsOf(next));
+    expect(old[0]!.destroyed).toBe(true);
+    expect(outcome(), "no frame has drawn them yet").toBeUndefined();
+    expect(store.contents([tileA]).ready).toEqual([next]);
+    await settled();
+    expect(outcome()).toBe("current");
+    expect(store.residentCostInBytes).toBe(100);
+    store.contents([tileA]);
+    expect(loads.length, "asked once").toBe(1);
+  });
+
+  it("keeps what has not changed", async () => {
+    const { store, loads, old } = await makeHolding([tileA]);
+    const refreshed = store.refresh();
+    store.contents([tileA]);
+    await loads[0]!.answer({ kind: "unchanged" });
+    expect(store.contents([tileA]).ready).toEqual(old);
+    expect(await refreshed).toBe("current");
+    expect(old[0]!.destroyed).toBe(false);
+  });
+
+  it("lets go of a tile the source has no more", async () => {
+    const { store, loads, old } = await makeHolding([tileA]);
+    const refreshed = store.refresh();
+    store.contents([tileA]);
+    await loads[0]!.answer({ kind: "missing" });
+    expect(old[0]!.destroyed).toBe(true);
+    expect(store.contents([tileA])).toEqual({ ready: [], pending: [] });
+    expect(store.isKnownEmpty(tileA)).toBe(true);
+    expect(await refreshed).toBe("current");
+  });
+
+  it("keeps a tile that could not be asked for, says so, and asks again after the pause", async () => {
+    let clock = 0;
+    const { store, loads, old, scheduled } = await makeHolding([tileA, tileB], { now: () => clock });
+    const refreshed = store.refresh();
+    store.contents([tileA, tileB]);
+    await loads[0]!.answer(new VersionedTileLoadFailure("unavailable", "offline"));
+    await loads[1]!.answer({ kind: "unchanged" });
+    expect(store.contents([tileA, tileB]).ready).toEqual(old);
+    expect(await refreshed).toBe("incomplete");
+    expect(scheduled.map((s) => s.seconds)).toEqual([VersionedTileStore.retryBaseDelay]);
+    expect(loads.length).toBe(2);
+    clock += VersionedTileStore.retryBaseDelay;
+    store.contents([tileA, tileB]);
+    expect(loads.length).toBe(3);
+    // Another refresh does not wait for a pause.
+    await loads[2]!.answer(new VersionedTileLoadFailure("unavailable", "offline"));
+    void store.refresh();
+    store.contents([tileA, tileB]);
+    expect(loads.length).toBe(5);
+  });
+
+  it("keeps a tile whose new bytes cannot be read, not asked for again until the next refresh", async () => {
+    let clock = 0;
+    const { store, loads, old, scheduled } = await makeHolding([tileA], { now: () => clock });
+    const refreshed = store.refresh();
+    store.contents([tileA]);
+    await loads[0]!.answer(new VersionedTileLoadFailure("unreadable", "badMagic"));
+    expect(store.contents([tileA]).ready).toEqual(old);
+    expect(await refreshed).toBe("incomplete");
+    clock = 1e6;
+    store.contents([tileA]);
+    expect(loads.length).toBe(1);
+    expect(scheduled).toEqual([]);
+    void store.refresh();
+    store.contents([tileA]);
+    expect(loads.length).toBe(2);
+  });
+
+  it("draws a copy the source could not be asked about, and does not call it current", async () => {
+    const { store, loads } = makeRefreshing();
+    const refreshed = store.refresh();
+    expect(store.contents([tileA]).pending).toEqual([tileA]);
+    const copy = new FakeTile(tileA);
+    await loads[0]!.answer({ kind: "contents", contents: copy, isConfirmed: false });
+    expect(store.contents([tileA]).ready).toEqual([copy]);
+    expect(await refreshed).toBe("incomplete");
+  });
+
+  it("asks for the empty tiles too, empty until they have something", async () => {
+    const { store, loads } = makeRefreshing();
+    store.contents([tileA]);
+    await loads[0]!.answer({ kind: "missing" });
+    const refreshed = store.refresh();
+    expect(store.contents([tileA]), "not on its way: nothing stands in for it").toEqual({ ready: [], pending: [] });
+    const filled = new FakeTile(tileA);
+    await loads[1]!.answer(contentsOf(filled));
+    expect(store.contents([tileA]).ready).toEqual([filled]);
+    expect(store.isKnownEmpty(tileA)).toBe(false);
+    expect(store.isNewlyFilled(tileA)).toBe(true);
+    expect(await refreshed).toBe("current");
+    store.contents([tileA]);
+    expect(store.isNewlyFilled(tileA)).toBe(false);
+  });
+
+  it("asks again when another refresh comes during it, and both end together", async () => {
+    const { store, loads, old } = await makeHolding([tileA]);
+    const first = watch(store.refresh());
+    store.contents([tileA]);
+    const second = watch(store.refresh());
+    // Of a time before the second: drawn, being newer than what was, and asked for again.
+    const middle = new FakeTile(tileA);
+    await loads[0]!.answer(contentsOf(middle));
+    expect(store.contents([tileA]).ready).toEqual([middle]);
+    expect(old[0]!.destroyed).toBe(true);
+    await settled();
+    expect([first(), second()]).toEqual([undefined, undefined]);
+    expect(loads[1]!.held).toBe(middle);
+    const last = new FakeTile(tileA);
+    await loads[1]!.answer(contentsOf(last));
+    expect(store.contents([tileA]).ready).toEqual([last]);
+    await settled();
+    expect([first(), second()]).toEqual(["current", "current"]);
+    expect(middle.destroyed).toBe(true);
+  });
+
+  it("does not count the failure of a load from before it", async () => {
+    const { store, loads } = await makeHolding([tileA]);
+    void store.refresh();
+    store.contents([tileA]);
+    const outcome = watch(store.refresh());
+    await loads[0]!.answer(new VersionedTileLoadFailure("unavailable", "offline"));
+    store.contents([tileA]);
+    expect(loads.length).toBe(2);
+    await loads[1]!.answer({ kind: "unchanged" });
+    store.contents([tileA]);
+    await settled();
+    expect(outcome()).toBe("current");
+  });
+
+  it("does not take a first load that began before it for the source's", async () => {
+    const { store, loads } = makeRefreshing();
+    store.contents([tileA]);
+    const outcome = watch(store.refresh());
+    const early = new FakeTile(tileA);
+    await loads[0]!.answer(contentsOf(early));
+    expect(store.contents([tileA]).ready).toEqual([early]);
+    await settled();
+    expect(outcome()).toBeUndefined();
+    await loads[1]!.answer({ kind: "unchanged" });
+    store.contents([tileA]);
+    await settled();
+    expect(outcome()).toBe("current");
+  });
+
+  it("lets go of the tiles the camera has left, so none comes back as it was", async () => {
+    const { store, loads, old } = await makeHolding([tileA, tileB]);
+    store.contents([tileA]);
+    const refreshed = store.refresh();
+    store.contents([tileA]);
+    expect(old.map((t) => t.destroyed)).toEqual([false, true]);
+    expect(store.heldContents(tileB)).toBeUndefined();
+    await loads[0]!.answer({ kind: "unchanged" });
+    store.contents([tileA]);
+    expect(await refreshed).toBe("current");
+    expect(store.contents([tileB]).pending, "loaded anew").toEqual([tileB]);
+    expect(loads[1]!.held).toBeUndefined();
+  });
+
+  it("ends at once with nothing in view", async () => {
+    const { store } = await makeHolding([tileA]);
+    const refreshed = store.refresh();
+    store.contents([]);
+    expect(await refreshed).toBe("current");
+  });
+
+  it("asks no more tiles at once than the store loads", async () => {
+    const { store, loads } = await makeHolding([tileA, tileB], { concurrentLoads: 2 });
+    void store.refresh();
+    store.contents([tileA, tileB, { x: 9906, y: 5121, z: 14 }]);
+    expect(loads.length).toBe(2);
+  });
+
+  it("is released with the store, and what lands after goes", async () => {
+    const { store, loads, old } = await makeHolding([tileA]);
+    const refreshed = store.refresh();
+    store.contents([tileA]);
+    store.destroy();
+    expect(await refreshed).toBe("released");
+    const late = new FakeTile(tileA);
+    await loads[0]!.answer(contentsOf(late));
+    expect([old[0]!.destroyed, late.destroyed]).toEqual([true, true]);
+    expect(await store.refresh()).toBe("released");
+  });
+});

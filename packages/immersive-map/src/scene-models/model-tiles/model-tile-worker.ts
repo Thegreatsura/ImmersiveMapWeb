@@ -23,13 +23,17 @@
  * The disk cache (IndexedDB) is a database of its own, under the source's
  * identity, with its own quota. A tile on disk whose bytes do not decode is
  * dropped, so the next request asks the source again.
+ *
+ * When the source may have changed (`refresh`), what the worker knows of it
+ * is forgotten, the archive's directory and the tiles it has asked for, and
+ * the disk cache stays: a tile on it is asked for by its ETag.
  */
 
 import init, { Archive, decodeModelTile, LocateKind } from "../../wasm/model_wasm/model_wasm.js";
 import { type ArchiveModule, PMTilesArchiveClient } from "../../tile/loading/archive-client.ts";
 import { TileAddressClient } from "../../tile/loading/tile-address-client.ts";
 import { clearPreparedTileDatabase, openPreparedTileDatabase, PreparedTileDiskCache } from "../../tile/loading/prepared-tile-cache.ts";
-import { VersionedTileSource, versionedTileFailure, type VersionedTileOutcome } from "../../tile/loading/versioned/versioned-tile-source.ts";
+import { type HeldVersionedTile, type HeldVersionedTileOutcome, VersionedTileSource, versionedTileFailure } from "../../tile/loading/versioned/versioned-tile-source.ts";
 import type { Tile } from "../../tile/tile.ts";
 import { type FromModelTileWorker, type ModelTileMeta, modelTileDatabaseName, type ModelTileWorkerConfig, type ToModelTileWorker } from "./model-tile-worker-protocol.ts";
 import { modelTileZooms } from "./model-tile-zooms.ts";
@@ -37,8 +41,10 @@ import { modelTileZooms } from "./model-tile-zooms.ts";
 declare const self: DedicatedWorkerGlobalScope;
 
 interface State {
-  source: VersionedTileSource<null>;
-  textureMode: 0 | 1;
+  readonly source: VersionedTileSource<null>;
+  readonly textureMode: 0 | 1;
+  /** The database of the disk cache, `undefined` for none. */
+  readonly db: IDBDatabase | undefined;
 }
 
 let state: Promise<State> | undefined;
@@ -49,32 +55,38 @@ function post(message: FromModelTileWorker, transfer: Transferable[] = []): void
 
 async function initialize(config: ModelTileWorkerConfig): Promise<State> {
   await init({ module_or_path: new URL("../../wasm/model_wasm/model_wasm_bg.wasm", import.meta.url) });
-  let cache: PreparedTileDiskCache<null> | undefined;
+  let db: IDBDatabase | undefined;
   if (config.diskCacheSizeInBytes > 0) {
     try {
       if (config.clearsDiskCache) await clearPreparedTileDatabase(modelTileDatabaseName);
-      const db = await openPreparedTileDatabase(modelTileDatabaseName);
-      // No time to live: an entry goes by the quota, or when its source has another upload.
-      cache = new PreparedTileDiskCache<null>(db, config.identity, { byteQuota: config.diskCacheSizeInBytes, timeToLive: Infinity });
+      db = await openPreparedTileDatabase(modelTileDatabaseName);
     } catch {
       // The cache is an optimisation: without it every tile comes from its source.
-      cache = undefined;
+      db = undefined;
     }
   }
   post({ type: "ready" });
+  return { source: makeSource(config, db, false), textureMode: config.textureMode === "astc" ? 0 : 1, db };
+}
+
+/** The tiles' source, knowing nothing yet of what it holds. `revalidates` asks it past the browser's HTTP cache. */
+function makeSource(config: ModelTileWorkerConfig, db: IDBDatabase | undefined, revalidates: boolean): VersionedTileSource<null> {
+  // No time to live: an entry goes by the quota, or when its source has another upload.
+  const cache = db === undefined ? undefined : new PreparedTileDiskCache<null>(db, config.identity, { byteQuota: config.diskCacheSizeInBytes, timeToLive: Infinity });
   const module: ArchiveModule = { Archive, LocateKind, tileId: (z, x, y) => Archive.tileId(z, x, y) };
   const origin =
     "archiveURL" in config.source
       ? { archive: new PMTilesArchiveClient(module, config.source.archiveURL, config.requestHeaders) }
-      : { addresses: new TileAddressClient(config.source.addresses, config.requestHeaders), hasZoom: (zoom: number) => zoom >= modelTileZooms.coarsest && zoom <= modelTileZooms.deepest };
-  return { source: new VersionedTileSource(origin, cache), textureMode: config.textureMode === "astc" ? 0 : 1 };
+      : { addresses: new TileAddressClient(config.source.addresses, config.requestHeaders, revalidates), hasZoom: (zoom: number) => zoom >= modelTileZooms.coarsest && zoom <= modelTileZooms.deepest };
+  return new VersionedTileSource(origin, cache);
 }
 
-async function load(id: number, tile: Tile): Promise<void> {
-  const s = await state!;
-  let found: VersionedTileOutcome<null>;
+async function load(id: number, tile: Tile, held: HeldVersionedTile | undefined): Promise<void> {
+  // The source as it is now: a refresh puts another in its place for the loads after it.
+  const { source, textureMode } = await state!;
+  let found: HeldVersionedTileOutcome<null>;
   try {
-    found = await s.source.tile(tile);
+    found = await source.tile(tile, held);
   } catch (error) {
     post({ type: "failed", id, kind: "unavailable", ...versionedTileFailure(error) });
     return;
@@ -87,16 +99,21 @@ async function load(id: number, tile: Tile): Promise<void> {
     post({ type: "zoom-missing", id });
     return;
   }
+  if (found.kind === "unchanged") {
+    post({ type: "unchanged", id });
+    return;
+  }
   // Kept as it came: a tile that does not decode is dropped below.
-  if (found.kind === "fresh") void s.source.keep(tile, { arena: found.bytes.slice().buffer, meta: null, sourceETag: found.sourceETag });
+  if (found.kind === "fresh") void source.keep(tile, { arena: found.bytes.slice().buffer, meta: null, sourceETag: found.sourceETag });
   const bytes = found.kind === "fresh" ? found.bytes : new Uint8Array(found.entry.arena);
+  const sourceETag = (found.kind === "fresh" ? found.sourceETag : found.entry.sourceETag) || undefined;
   const start = performance.now();
   let decoded: ReturnType<typeof decodeModelTile>;
   try {
-    decoded = decodeModelTile(bytes, tile.z, tile.x, tile.y, s.textureMode);
+    decoded = decodeModelTile(bytes, tile.z, tile.x, tile.y, textureMode);
   } catch (error) {
     // The bytes may be a cached file gone bad: without it the next request asks the source again.
-    await s.source.discard(tile);
+    await source.discard(tile);
     post({ type: "failed", id, kind: "unreadable", reason: error instanceof Error ? error.message : String(error) });
     return;
   }
@@ -106,7 +123,7 @@ async function load(id: number, tile: Tile): Promise<void> {
     const indices = decoded.takeIndices() as Uint32Array<ArrayBuffer>;
     const texture = decoded.takeTexture() as Uint8Array<ArrayBuffer>;
     const decodeMilliseconds = performance.now() - start;
-    post({ type: "tile", id, tile: { meta, vertices, indices, texture }, decodeMilliseconds }, [vertices.buffer, indices.buffer, texture.buffer]);
+    post({ type: "tile", id, tile: { meta, sourceETag, vertices, indices, texture }, decodeMilliseconds, isConfirmed: found.kind === "fresh" || found.isConfirmed !== false }, [vertices.buffer, indices.buffer, texture.buffer]);
   } finally {
     decoded.free();
   }
@@ -119,8 +136,15 @@ self.onmessage = (event: MessageEvent<ToModelTileWorker>) => {
       state = initialize(message.config);
       state.catch((error: unknown) => post({ type: "init-error", message: String(error) }));
       break;
+    case "refresh": {
+      const { config } = message;
+      state = state?.then((s) => ({ ...s, source: makeSource(config, s.db, true) }));
+      // A start that failed has been told already.
+      state?.catch(() => undefined);
+      break;
+    }
     case "load":
-      load(message.id, message.tile).catch((error: unknown) => post({ type: "failed", id: message.id, kind: "unavailable", reason: String(error) }));
+      load(message.id, message.tile, message.held).catch((error: unknown) => post({ type: "failed", id: message.id, kind: "unavailable", reason: String(error) }));
       break;
   }
 };

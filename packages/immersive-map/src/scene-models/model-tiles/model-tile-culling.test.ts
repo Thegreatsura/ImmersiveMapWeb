@@ -77,10 +77,10 @@ describe("visibleModelRuns", () => {
 });
 
 describe("cullModels", () => {
-  const model = (firstIndex: number, indexCount: number) => ({ id: "", firstIndex, indexCount, boundsMinimum: [0, 0, 0] as const, boundsMaximum: [1, 1, 1] as const, latitude: 0, longitude: 0, altitudeMeters: 0 });
+  const model = (firstIndex: number, indexCount: number) => ({ id: `way/${firstIndex}`, firstIndex, indexCount, boundsMinimum: [0, 0, 0] as const, boundsMaximum: [1, 1, 1] as const, latitude: 0, longitude: 0, altitudeMeters: 0 });
 
   it("takes the models in the index buffer's order", () => {
-    expect(cullModels({ indexCount: 9, models: [model(6, 3), model(0, 6)] }).map((m) => m.firstIndex)).toEqual([0, 6]);
+    expect(cullModels({ indexCount: 9, models: [model(6, 3), model(0, 6)] }).map((m) => [m.id, m.firstIndex])).toEqual([["way/0", 0], ["way/6", 6]]);
   });
 
   it("takes none when a model is not whole triangles inside the buffer", () => {

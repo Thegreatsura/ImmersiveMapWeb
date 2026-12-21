@@ -28,6 +28,8 @@ export interface ImmersiveMapStillCaptureOptions {
   readonly layers?: ImmersiveMapLayersController | null | undefined;
   /** The scene models to draw. The capture waits for their meshes. */
   readonly sceneModels?: readonly ImmersiveMapSceneModel[] | undefined;
+  /** The ids of the models of the model tiles to leave out (`ImmersiveMap.setHiddenModelIDs`), none when left out. */
+  readonly hiddenModelIDs?: ReadonlySet<string> | undefined;
   /** The output's size, scale and timing: a configuration, or the fields to change from the default. */
   readonly configuration?: ImmersiveMapStillConfiguration | ImmersiveMapStillOptions | undefined;
   /** Aborts the capture, which then rejects with `cancelled`. */
@@ -147,6 +149,7 @@ async function captureSettledStill<Output>(
       pins,
       layers: options.layers ?? undefined,
       sceneModels: sceneModelsControllerOf(options.sceneModels ?? []),
+      hiddenModelIDs: options.hiddenModelIDs,
       width: configuration.width,
       height: configuration.height,
       pixelsPerPoint: configuration.pixelsPerPoint,

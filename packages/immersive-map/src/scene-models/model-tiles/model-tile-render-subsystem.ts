@@ -41,6 +41,13 @@
  * draw a sample, culled on the GPU each frame the camera moves
  * (`ModelTileTriangleCuller`). Neither changes a pixel. The shadow casters
  * draw their tiles whole.
+ *
+ * The models the app has hidden (`ModelTileCuts`) are left out of both: the
+ * tile draws and casts what is left of it, as another caster, and its
+ * buildings stay left out for all of its models, the hidden ones too, since
+ * the app stands a model of its own there. A tile a refresh of the store
+ * swaps is the same tile of the ground and does not rise again, and neither
+ * does one it filled that was known empty.
  */
 
 import { Frustum } from "../../camera/frustum.ts";
@@ -64,6 +71,7 @@ import type { FlatRenderState } from "../../presentation/resolved-presentation-s
 import type { ViewMode } from "../../camera/view-mode.ts";
 import type { ModelPipelines } from "../pipelines/model-pipelines.ts";
 import { ModelTileLightingUniform } from "./lighting/model-tile-lighting-uniform.ts";
+import { type ModelTileCut, ModelTileCuts } from "./model-tile-hiding.ts";
 import type { ModelTileMesh, ModelTileUploader } from "./model-tile-mesh.ts";
 import { type ModelTileCoverage, modelTilePlacement, wantedModelTiles } from "./model-tile-placement.ts";
 import { planModelTiles } from "./model-tile-planner.ts";
@@ -109,6 +117,8 @@ export interface StandingBuildings {
   readonly since: number;
 }
 
+const noModelIDs: ReadonlySet<string> = new Set();
+
 interface DrawItem {
   readonly mesh: ModelTileMesh;
   /** The stored positions into the flat world, lowered while the tile comes up out of the ground. */
@@ -118,6 +128,8 @@ interface DrawItem {
   readonly caster: ShadowCasterKeyPlacement;
   /** The tile's bounds on the flat world's plane: x, y of the minimum, x, y of the maximum. */
   readonly footprint: readonly [number, number, number, number];
+  /** What is left of the tile when the app has hidden some of its models. */
+  readonly cut: ModelTileCut | undefined;
   /** The world pass's triangles: runs of first triangle and count, the models in view and large enough (`visibleModelRuns`). */
   runs: readonly number[];
   /** Whether the world pass draws the tile's culled index buffer (`ModelTileTriangleCuller`), its `triangleCount` triangles, rather than the runs of the tile's own. */
@@ -148,6 +160,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
   private shownTiles: VisibleTile[] = [];
   /** The tiles the last frame wanted (`wantedModelTiles`). */
   private wantedTiles: VisibleTile[] = [];
+  private readonly cuts = new ModelTileCuts();
   /** The models' ids of the meshes last drawn (`modelIDs`). */
   private namedModels: { readonly meshes: ReadonlySet<ModelTileMesh>; readonly ids: ReadonlySet<string> } = { meshes: new Set(), ids: new Set() };
 
@@ -163,6 +176,8 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     /** `undefined` draws every model of a tile in view, every triangle. */
     private readonly culler: ModelTileTriangleCuller | undefined,
     private readonly sampleCount: number,
+    /** The ids of the models the app has hidden, read each frame. */
+    private readonly hiddenModelIDs: () => ReadonlySet<string> = () => noModelIDs,
   ) {}
 
   /** Whether a tile is still rising or being written: the frames keep coming. */
@@ -223,6 +238,8 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     // model coming in over standing buildings replaces them at their height,
     // at once.
     this.rise.advance(drawn, time, settings.riseSeconds, squaresOverlap, (tile) => {
+      // Not a tile coming into view: the source has had something here since a refresh.
+      if (store.isNewlyFilled(tile.tile)) return -Infinity;
       let since: number | undefined;
       for (const buildings of input.standingBuildings) {
         if (squaresOverlap(buildings.placeIn, tile) && (since === undefined || buildings.since < since)) since = buildings.since;
@@ -240,6 +257,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     const grid = sampleGrid(this.sampleCount);
     this.depthBias = settings.depthBias(context.planningZoom);
     const culledMeshes = new Set<ModelTileMesh>();
+    this.cuts.update(this.hiddenModelIDs());
     // Drawn, in view or not: their buildings go.
     state.drawnModelIDs = this.modelIDs(drawn.flatMap((tile) => meshesByTile.get(tileKey(tile.tile)) ?? []));
     for (const placeIn of drawn) {
@@ -266,7 +284,9 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
         placement.origin[1] + mesh.boundsMaximum[1] * placement.scale,
       ] as const;
       const isRising = heightScale < 1;
-      const item: DrawItem = { mesh, model, isRising, caster: { resident: mesh, placeIn, quarters: quartersAll }, footprint, runs: [], drawsCulled: false, triangleCount: 0 };
+      const cut = this.cuts.cut(mesh);
+      if (cut?.models.length === 0) continue;
+      const item: DrawItem = { mesh, model, isRising, cut, caster: { resident: cut ?? mesh, placeIn, quarters: quartersAll }, footprint, runs: [], drawsCulled: false, triangleCount: 0 };
       // A tile casts once it has risen.
       if (!isRising && shadowState !== undefined && this.shadowFrustum.isSphereVisible(center, radius)) {
         this.casterItems.push(item);
@@ -305,7 +325,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
       item.triangleCount = item.runs[1]!;
     } else {
       mat4Multiply(this.composed, projectionView, item.model);
-      item.runs = visibleModelRuns(mesh.models, mesh.boundsMinimum, mesh.boundsMaximum, this.composed, context.drawWidth, context.drawHeight, grid);
+      item.runs = visibleModelRuns(item.cut?.models ?? mesh.models, mesh.boundsMinimum, mesh.boundsMaximum, this.composed, context.drawWidth, context.drawHeight, grid);
       item.triangleCount = runTriangleCount(item.runs);
     }
     if (item.triangleCount === 0) return;
@@ -386,7 +406,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
 
   /**
    * Depth-only replay of the tiles from the light's camera, both faces, one
-   * draw a tile. A pass over a kept slice draws the casters it adds alone,
+   * draw a tile, or one a run of what is left of it. A pass over a kept slice draws the casters it adds alone,
    * or every caster over the region it draws again.
    */
   private drawCasters(pass: GPURenderPassEncoder, context: FrameContext, slot: ShadowCascadeSlot): void {
@@ -411,7 +431,12 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
       pass.setBindGroup(1, context.drawParameters.bindGroup(this.pipelines.standingDrawLayout));
       pass.setVertexBuffer(0, item.mesh.vertexBuffer);
       pass.setIndexBuffer(item.mesh.indexBuffer, "uint32");
-      pass.drawIndexed(item.mesh.indexCount, 1, 0, 0, instance);
+      if (item.cut === undefined) {
+        pass.drawIndexed(item.mesh.indexCount, 1, 0, 0, instance);
+        continue;
+      }
+      const { runs } = item.cut;
+      for (let run = 0; run < runs.length; run += 2) pass.drawIndexed(runs[run + 1]! * 3, 1, runs[run]! * 3, 0, instance);
     }
   }
 

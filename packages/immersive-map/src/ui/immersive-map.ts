@@ -120,6 +120,7 @@ import type { ImmersiveMapSceneModelsController } from "../scene-models/immersiv
 import type { ImmersiveMapSceneModelTapEvent } from "../scene-models/immersive-map-scene-model-tap-event.ts";
 import type { SceneModelFrameInput } from "../scene-models/scene-model-render-subsystem.ts";
 import type { ModelTileDarknessSource } from "../scene-models/model-tiles/lighting/model-tile-darkness.ts";
+import type { HiddenModelTileModelsSource } from "../scene-models/model-tiles/model-tile-hiding.ts";
 import type { ModelTileFrameInput } from "../scene-models/model-tiles/model-tile-render-subsystem.ts";
 import { GeoScreenProjectionFrameConstants } from "../geo/geo-screen-projection-math.ts";
 import type { FrameCameraStateResolver } from "../camera/frame-camera-state-resolver.ts";
@@ -132,6 +133,7 @@ import type { ImmersiveMapDebugFrameHooks } from "./immersive-map-debug-panel.ts
 import type { DebugFrameReport, DebugLabelBox } from "../render/debug/debug-frame-report.ts";
 import type { LabelDebugBox } from "../labels/subsystems/base-label-prepare.ts";
 import type { TileLoaderStatusObserver } from "../tile/loading/tile-loader.ts";
+import type { VersionedTileRefreshOutcome } from "../tile/loading/versioned/versioned-tile-store.ts";
 import { TileTraceLoaderObserver, type TileTraceRecorder } from "../render/debug/tile-trace-recorder.ts";
 
 export interface ImmersiveMapOptions {
@@ -225,6 +227,8 @@ export interface ImmersiveMapRendererOptions extends ImmersiveMapOptions {
   readonly annotationsController?: ImmersiveMapAnnotations;
   /** The darkness the app set for the models, kept by the map across renderers, the settings' alone when left out. */
   readonly darkness?: ModelTileDarknessSource;
+  /** The models of the model tiles the app hid, kept by the map across renderers, none when left out. */
+  readonly hiddenModels?: HiddenModelTileModelsSource | undefined;
   /** Built again for new settings: the disk cache is not cleared as on launch. */
   readonly isRecreation?: boolean;
   /**
@@ -430,6 +434,7 @@ export class ImmersiveMapRenderer {
   private readonly models: ImmersiveMapModelRuntime;
   /** The darkness the app set for the models (`ImmersiveMapRendererOptions.darkness`). */
   private readonly darkness: ModelTileDarknessSource | undefined;
+  private readonly hiddenModels: HiddenModelTileModelsSource | undefined;
   /** What the models read of the frame being drawn. */
   private sceneModelFrame: Omit<SceneModelFrameInput, "shadowFrameState"> | undefined;
   private modelTileFrame: Omit<ModelTileFrameInput, "shadowFrameState" | "standingBuildings"> | undefined;
@@ -661,6 +666,7 @@ export class ImmersiveMapRenderer {
     // buildings they come in over. The buildings read the models drawn once
     // every one of them has updated.
     this.darkness = options.darkness;
+    this.hiddenModels = options.hiddenModels;
     this.models = new ImmersiveMapModelRuntime({
       gpu,
       pipeline: pipelineContextOf(gpu, sampleCount),
@@ -669,6 +675,7 @@ export class ImmersiveMapRenderer {
       settings: () => this.settings,
       controller: options.sceneModels,
       darkness: options.darkness,
+      hiddenModels: options.hiddenModels,
       sceneModelFrame: () => ({ ...this.sceneModelFrame!, shadowFrameState: this.shadows.resolvedFrameState }),
       modelTileFrame: () => ({ ...this.modelTileFrame!, standingBuildings: this.buildings.standing, shadowFrameState: this.shadows.resolvedFrameState }),
       requestFrame: () => {
@@ -1258,6 +1265,11 @@ export class ImmersiveMapRenderer {
     return () => this.sceneModelTapListeners.delete(listener);
   }
 
+  /** The model tiles asked for again (`ImmersiveMap.refreshModelTiles`), `released` when the renderer or their source went first. */
+  refreshModelTiles(): Promise<VersionedTileRefreshOutcome> {
+    return this.destroyed ? Promise.resolve("incomplete") : this.models.refreshModelTiles();
+  }
+
   private handleMapTap(point: ImmersiveMapScreenPoint): void {
     if (this.selectionHandler.handleMapTap(point) === "background") this.cameraRuntimes.cameraRuntime.notifyMapBackgroundTap();
   }
@@ -1314,7 +1326,7 @@ export class ImmersiveMapRenderer {
    * scale once the scene settled, while this map stays as it is. The camera
    * is this map's unless `options.camera` names another.
    */
-  captureStill(options: Omit<ImmersiveMapStillCaptureOptions, "settings" | "pins" | "layers" | "sceneModels"> & ImmersiveMapStillEncoding = {}): Promise<Blob> {
+  captureStill(options: Omit<ImmersiveMapStillCaptureOptions, "settings" | "pins" | "layers" | "sceneModels" | "hiddenModelIDs"> & ImmersiveMapStillEncoding = {}): Promise<Blob> {
     const camera = options.camera ?? this.cameraRuntimes.cameraRuntime.currentCameraPosition() ?? undefined;
     return new ImmersiveMapStillRecorder().capture({
       ...options,
@@ -1322,6 +1334,7 @@ export class ImmersiveMapRenderer {
       pins: this.pins,
       layers: this.layers,
       sceneModels: this.models.controller.models(),
+      hiddenModelIDs: this.hiddenModels?.modelIDs,
       ...(camera === undefined ? {} : { camera }),
     });
   }
@@ -1652,6 +1665,8 @@ export class ImmersiveMapRenderer {
       drawParameters: this.engine.drawParameters,
       sceneDepth: this.engine.sceneDepth,
     }));
+    // A window whose casters changed may be drawn a frame late: an idle map has that frame to come.
+    if (this.shadows.isRenderDeferred) this.loop.requestFrame("externalStateChanged");
     this.destroyReleasedTiles();
     // Copies: the camera's matrices are written again by the next frame.
     this.screenProjection = new GeoScreenProjectionFrameConstants(width, height, { matrix: new Float64Array(projectionView), eye: [...cameraFrame.cameraEye] }, presentation);

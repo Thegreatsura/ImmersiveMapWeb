@@ -94,6 +94,38 @@ Frame `i` samples `i / framesPerSecond` seconds, starting at zero and stopping b
 
 Route videos include the map's resolved credits for each zoom, even if the page hides the badge. The existing `export(shots)` API keeps its tour timing and leaves attribution to the caller. Both methods require WebCodecs and support `recorder.cancel()`, `signal` and `recorder.onProgress`. Check codec availability with `ImmersiveMapTourVideoRecorder.supportedCodecs(configuration)`.
 
+## Showing a new model of a building at once
+
+A model tile holds the 3D models of many buildings, so a server needs some time to bake a changed one into it. A page that lets a person choose a building's model can show the choice before that: hide the old model by its id and stand the new one in its place as a scene model, then read the tiles again and take the stand-in away.
+
+```ts
+import { ImmersiveMapSceneModel } from "@artembobkin/immersive-map";
+
+const standIn = { id: 1, source: "/models/new.glb", coordinate: { latitude: 55.752, longitude: 37.6175 } };
+
+// Load the stand-in unseen, then show it and hide the old model in one frame.
+map.sceneModels.add(ImmersiveMapSceneModel.make({ ...standIn, scale: 0 }));
+await new Promise<void>((resolve) => {
+  const stop = map.onFrame((frame) => {
+    if (frame.pendingSceneModelMeshes > 0) return;
+    stop();
+    resolve();
+  });
+});
+map.sceneModels.add(ImmersiveMapSceneModel.make(standIn));
+map.setHiddenModelIDs(["way/123"]);
+
+// The server has baked the tiles.
+if ((await map.refreshModelTiles()) === "current") {
+  map.setHiddenModelIDs([]);
+  map.sceneModels.remove(standIn.id);
+}
+```
+
+`refreshModelTiles` keeps the tiles in view on the screen until their new contents are on the GPU. Each is asked for by its ETag, so an unchanged tile is an HTTP 304 and is not loaded again. A host on another origin has to expose the header (`Access-Control-Expose-Headers: ETag`), or every tile in view is loaded whole. The new tile carries the model under the same id, so it stays hidden until the page clears the id, and nothing is drawn twice or missing. With `"incomplete"` some tile could not be read: keep the stand-in and call it again later. To drop the choice, clear the ids and remove the stand-in, with no refresh.
+
+`refreshModelTiles({ requestHeaders })` sends other headers from then on. Changing `requestHeaders` in the settings refreshes the tiles in the same way.
+
 ## Installation
 
 Add the package from npm:

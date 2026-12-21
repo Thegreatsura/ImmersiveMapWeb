@@ -5,7 +5,7 @@
 
 export { ImmersiveMap } from "./ui/immersive-map-host.ts";
 export type { ImmersiveMapDeviceLostEvent } from "./ui/device-recovery.ts";
-export type { ImmersiveMapOptions } from "./ui/immersive-map-host.ts";
+export type { ImmersiveMapModelTilesRefreshOutcome, ImmersiveMapOptions } from "./ui/immersive-map-host.ts";
 export type { TileLoadedEvent } from "./ui/immersive-map.ts";
 export type { ImmersiveMapDebugPanel } from "./ui/immersive-map-debug-panel.ts";
 export type { FrameEvent, ImmersiveMapCameraOption, MapView } from "./ui/immersive-map-view.ts";

@@ -4,7 +4,7 @@
 import { describe, expect, test } from "vitest";
 import { daySettings } from "../../testing/day-settings.ts";
 import type { ImmersiveMapSettings } from "../../configuration/immersive-map-settings.ts";
-import { modelTileWorkerConfig } from "./model-tile-source.ts";
+import { modelTileSourceKey, modelTileWorkerConfig } from "./model-tile-source.ts";
 
 const page = "https://example.com/app/";
 const template = "https://tiles.example.com/models/{z}/{x}/{y}.tile";
@@ -40,6 +40,15 @@ describe("modelTileWorkerConfig", () => {
     ].map(identity);
     expect(new Set([addressed, ...others]).size).toBe(4);
     expect(identity(daySettings.modelTileURLTemplate(template, { "X-Key": "2" }))).toBe(others[2]);
+  });
+
+  test("other headers are the same source asked again, another template or archive is another source", () => {
+    const key = (settings: ImmersiveMapSettings) => modelTileSourceKey(config(settings));
+    const addressed = daySettings.modelTileURLTemplate(template);
+    expect(key(daySettings.modelTileURLTemplate(template, { "X-Archive-Version": "2" }))).toBe(key(addressed));
+    expect(key(daySettings.modelTileURLTemplate(`${template}?v=2`))).not.toBe(key(addressed));
+    expect(key(daySettings.modelArchive(archive))).not.toBe(key(addressed));
+    expect(key(daySettings.modelArchive(null))).not.toBe(key(addressed));
   });
 
   test("with the disk off keeps nothing", () => {

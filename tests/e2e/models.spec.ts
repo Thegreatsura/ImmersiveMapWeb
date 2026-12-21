@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
+import { existsSync, readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 
 // The fixture map archive, the fixture model archive (fixtures/models.pmtiles,
@@ -111,5 +112,142 @@ test("the app's models draw on the globe and through its unroll with no error", 
   await page.goto(`/?archive=${ARCHIVE}&lon=37.6175&lat=55.752&zoom=6.5&models=1&hud=0`);
   const frame = await settledModelFrame(page, 0);
   expect(frame.renderedTiles).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});
+
+/** The fixture's model tiles by address, as a host that knows their ETags: what it answers with, and what it was asked. */
+async function hostModelTiles(page: Page): Promise<{ version: number; status: number | undefined; asked: { tile: string; etag: string | undefined; version: string | undefined; answer: number }[] }> {
+  const host = { version: 1, status: undefined as number | undefined, asked: [] as { tile: string; etag: string | undefined; version: string | undefined; answer: number }[] };
+  await page.context().route(/\/hosted-models\/(\d+)\/(\d+)\/(\d+)\.tile$/, async (route) => {
+    const tile = /(\d+)\/(\d+)\/(\d+)\.tile$/.exec(route.request().url())!.slice(1).join("-");
+    const headers = route.request().headers();
+    const file = `fixtures/models/${tile}.immt`;
+    const etag = `"${tile}-v${host.version}"`;
+    const answer = host.status ?? (!existsSync(file) ? 204 : headers["if-none-match"] === etag ? 304 : 200);
+    host.asked.push({ tile, etag: headers["if-none-match"], version: headers["x-archive-version"], answer });
+    await route.fulfill({ status: answer, headers: { ETag: etag }, ...(answer === 200 ? { body: readFileSync(file) } : {}) });
+  });
+  return host;
+}
+
+/** The canvas of a settled map, as a PNG. */
+async function picture(page: Page): Promise<Buffer> {
+  await settledModelFrame(page, 0);
+  return page.locator("#map canvas").screenshot();
+}
+
+test("a model hidden by its id goes from the picture and comes back, and a refresh swaps the tiles with no frame without them", async ({ page }) => {
+  const errors = collectErrors(page);
+  const host = await hostModelTiles(page);
+  await page.goto(`/?archive=${ARCHIVE}&modelArchive=none&lon=37.6175&lat=55.752&zoom=14.4&pitch=40&globe=0&hud=0`);
+  // The page's element of that name stands there until the map does.
+  await page.waitForFunction(() => (window as any).map?.setSettings !== undefined);
+  await page.evaluate(() => (window as any).map.setSettings((s: any) => s.modelTileURLTemplate("/hosted-models/{z}/{x}/{y}.tile")));
+  const whole = await picture(page);
+  const ids: string[] = await page.evaluate(() => [...(window as any).map.renderer.models.state.drawnModelIDs]);
+  expect(ids.length).toBeGreaterThan(1);
+
+  await page.evaluate((hidden) => (window as any).map.setHiddenModelIDs(hidden), ids);
+  const without = await picture(page);
+  expect(without.equals(whole)).toBe(false);
+  // The tile in view holds two models: one goes and the other stays, culled on the GPU as the whole tile is.
+  await page.evaluate((id) => (window as any).map.setHiddenModelIDs([id]), ids[0]);
+  const part = await picture(page);
+  expect(part.equals(whole) || part.equals(without)).toBe(false);
+  expect(await page.evaluate(() => (window as any).map.renderer.models.modelTiles.drawItems[0].cut.models.map((model: any) => model.id))).toEqual([ids[1]]);
+  await page.evaluate(() => (window as any).map.setHiddenModelIDs([]));
+  expect((await picture(page)).equals(whole), "the picture is what it was").toBe(true);
+
+  // Every frame of a refresh draws the tiles standing, by the old contents or the new.
+  const refresh = (version: string) =>
+    page.evaluate(async (value) => {
+      const map = (window as any).map;
+      const { modelTiles } = map.renderer.models;
+      const meshes = () => new Set(modelTiles.drawItems.map((item: any) => item.mesh));
+      const before = meshes();
+      let bare = 0;
+      let frames = 0;
+      const off = map.onFrame(() => {
+        frames++;
+        if (modelTiles.drawItems.length < before.size || modelTiles.drawItems.some((item: any) => item.isRising)) bare++;
+      });
+      const outcome = await map.refreshModelTiles({ requestHeaders: { "X-Archive-Version": value } });
+      off();
+      return { outcome, bare, frames, drawn: before.size, kept: [...meshes()].filter((mesh) => before.has(mesh)).length };
+    }, version);
+
+  host.asked.length = 0;
+  const unchanged = await refresh("1");
+  expect(unchanged).toMatchObject({ outcome: "current", bare: 0, kept: unchanged.drawn });
+  expect(unchanged.drawn).toBeGreaterThan(0);
+  expect(host.asked.filter((asked) => asked.answer === 200)).toEqual([]);
+  expect(host.asked.filter((asked) => asked.answer === 304).length).toBeGreaterThan(0);
+  expect(host.asked.every((asked) => asked.version === "1")).toBe(true);
+
+  host.version = 2;
+  expect(await refresh("2")).toMatchObject({ outcome: "current", bare: 0, kept: 0 });
+  expect((await picture(page)).equals(whole), "the same models by another ETag").toBe(true);
+
+  host.status = 500;
+  expect(await refresh("3")).toMatchObject({ outcome: "incomplete", bare: 0, kept: unchanged.drawn });
+
+  host.status = 204;
+  expect((await refresh("4")).outcome).toBe("current");
+  await settledModelFrame(page, 0);
+  expect(await page.evaluate(() => (window as any).map.renderer.models.state.drawnModelIDs.size)).toBe(0);
+
+  // The tiles filled again stand at once.
+  host.status = undefined;
+  const filled = await refresh("5");
+  expect(filled).toMatchObject({ outcome: "current", bare: 0 });
+  expect((await picture(page)).equals(whole)).toBe(true);
+  // The browser itself reports the failures the host was told to answer with.
+  expect(errors.filter((error) => !error.includes("500"))).toEqual([]);
+});
+
+test("a stand-in takes a hidden model's place and gives it back to the new tile in one frame each", async ({ page }) => {
+  const errors = collectErrors(page);
+  const host = await hostModelTiles(page);
+  await page.goto(`/?archive=${ARCHIVE}&modelArchive=none&lon=37.6175&lat=55.752&zoom=14.4&pitch=40&globe=0&hud=0`);
+  // The page's element of that name stands there until the map does.
+  await page.waitForFunction(() => (window as any).map?.setSettings !== undefined);
+  await page.evaluate(() => (window as any).map.setSettings((s: any) => s.modelTileURLTemplate("/hosted-models/{z}/{x}/{y}.tile")));
+  const whole = await picture(page);
+  host.version = 2;
+  // The README's sequence, over the app's own sample model, each frame saying what it drew.
+  const seen = await page.evaluate(async (url) => {
+    const map = (window as any).map;
+    const { modelTiles, sceneModels, state } = map.renderer.models;
+    const id = [...state.drawnModelIDs][0];
+    const frames: string[] = [];
+    const off = map.onFrame(() => {
+      const isHidden = modelTiles.drawItems.some((item: any) => item.cut !== undefined);
+      frames.push(`${isHidden ? "hidden" : "shown"}, ${sceneModels.drawItems.length} stand-ins`);
+    });
+    const standIn = { id: 77, source: { url: new URL(url, location.href).href, format: null }, coordinate: { latitude: 55.752, longitude: 37.6175 }, altitudeMeters: 0, headingDegrees: 0, pitchDegrees: 0, rollDegrees: 0, scale: 1, fitDiameterMeters: 150, cutsIntoGround: false };
+    map.sceneModels.add({ ...standIn, scale: 0 });
+    await new Promise<void>((resolve) => {
+      const stop = map.onFrame((frame: any) => {
+        if (frame.pendingSceneModelMeshes > 0) return;
+        stop();
+        resolve();
+      });
+    });
+    map.sceneModels.add(standIn);
+    map.setHiddenModelIDs([id]);
+    const outcome = await map.refreshModelTiles();
+    map.setHiddenModelIDs([]);
+    map.sceneModels.remove(standIn.id);
+    await new Promise<void>((resolve) => {
+      const stop = map.onFrame(() => {
+        stop();
+        resolve();
+      });
+    });
+    off();
+    return { outcome, changes: frames.filter((frame, i) => frame !== frames[i - 1]) };
+  }, "/models/test-tower.gltf");
+  expect(seen).toEqual({ outcome: "current", changes: ["shown, 0 stand-ins", "hidden, 1 stand-ins", "shown, 0 stand-ins"] });
+  expect((await picture(page)).equals(whole), "nothing of the stand-in is left, its shadow neither").toBe(true);
   expect(errors).toEqual([]);
 });

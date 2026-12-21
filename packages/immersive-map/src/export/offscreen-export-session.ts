@@ -18,6 +18,8 @@ export interface OffscreenExportSessionOptions {
   readonly layers?: ImmersiveMapLayersController | undefined;
   /** The export's own scene models, none when left out. */
   readonly sceneModels?: ImmersiveMapSceneModelsController | undefined;
+  /** The ids of the models of the model tiles left out, none when left out. */
+  readonly hiddenModelIDs?: ReadonlySet<string> | undefined;
   readonly width: number;
   readonly height: number;
   readonly pixelsPerPoint: number;
@@ -56,6 +58,7 @@ export class OffscreenExportSession {
         ...(options.pins === undefined ? {} : { pins: options.pins }),
         ...(options.layers === undefined ? {} : { layers: options.layers }),
         ...(options.sceneModels === undefined ? {} : { sceneModels: options.sceneModels }),
+        ...(options.hiddenModelIDs === undefined ? {} : { hiddenModels: { modelIDs: options.hiddenModelIDs } }),
       },
       rendering,
     );

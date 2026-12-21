@@ -14,6 +14,7 @@
  * since a model takes the height of the buildings it comes in over.
  */
 
+import { deepEqual } from "../configuration/deep.ts";
 import { modelDepthBias } from "../configuration/model-archive-settings.ts";
 import type { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
 import type { GpuContext } from "../render/core/gpu-context.ts";
@@ -23,9 +24,10 @@ import type { ImmersiveMapSceneModelTapEvent } from "../scene-models/immersive-m
 import type { ResolvedSceneModelSource } from "../scene-models/immersive-map-scene-model.ts";
 import { ImmersiveMapSceneModelsController } from "../scene-models/immersive-map-scene-models-controller.ts";
 import type { ModelTileDarknessSource } from "../scene-models/model-tiles/lighting/model-tile-darkness.ts";
+import type { HiddenModelTileModelsSource } from "../scene-models/model-tiles/model-tile-hiding.ts";
 import { ModelTileMesh, ModelTileUploader } from "../scene-models/model-tiles/model-tile-mesh.ts";
 import { type ModelTileFrameInput, ModelTileRenderSubsystem } from "../scene-models/model-tiles/model-tile-render-subsystem.ts";
-import { ModelTileSource, modelTileWorkerConfig } from "../scene-models/model-tiles/model-tile-source.ts";
+import { ModelTileSource, modelTileSourceKey, modelTileWorkerConfig } from "../scene-models/model-tiles/model-tile-source.ts";
 import type { ModelTileWorkerConfig } from "../scene-models/model-tiles/model-tile-worker-protocol.ts";
 import { ModelTileTriangleCuller } from "../scene-models/model-tiles/model-tile-triangle-culler.ts";
 import { ModelPipelines } from "../scene-models/pipelines/model-pipelines.ts";
@@ -34,7 +36,7 @@ import { SceneModelMeshStore } from "../scene-models/scene-model-mesh-store.ts";
 import { type SceneModelFrameInput, SceneModelRenderSubsystem } from "../scene-models/scene-model-render-subsystem.ts";
 import { SceneModelSelection } from "../scene-models/selection/scene-model-selection.ts";
 import type { SelectionPickData } from "../selection/selectable-map-feature.ts";
-import { VersionedTileStore } from "../tile/loading/versioned/versioned-tile-store.ts";
+import { type VersionedTileRefreshOutcome, VersionedTileStore } from "../tile/loading/versioned/versioned-tile-store.ts";
 import type { StandingPipelines } from "../tile/pipelines/standing-pipelines.ts";
 import type { TilePipelineContext } from "../tile/pipelines/tile-pipeline.ts";
 import { tileKey } from "../tile/tile.ts";
@@ -50,17 +52,14 @@ export interface ImmersiveMapModelRuntimeOptions {
   readonly controller: ImmersiveMapSceneModelsController | undefined;
   /** The darkness the app set, `undefined` for an export's map, which draws by its settings' alone. */
   readonly darkness: ModelTileDarknessSource | undefined;
+  /** The models of the model tiles the app hid, `undefined` for none. */
+  readonly hiddenModels: HiddenModelTileModelsSource | undefined;
   readonly sceneModelFrame: () => SceneModelFrameInput;
   readonly modelTileFrame: () => ModelTileFrameInput;
   /** Asks the map for a frame: a mesh or a tile landed, a retry is due, the app changed its models. */
   readonly requestFrame: () => void;
   /** The app's models changed: a selected model that is gone is let go. */
   readonly syncSelection: () => void;
-}
-
-/** What the model tiles' store is made of, the source, its headers and its disk cache: another value of it replaces the store. */
-function archiveIdentity(config: ModelTileWorkerConfig | undefined): string {
-  return JSON.stringify(config ?? null);
 }
 
 export class ImmersiveMapModelRuntime {
@@ -99,6 +98,7 @@ export class ImmersiveMapModelRuntime {
     };
 
     this.pipelines = pipelines;
+    const { hiddenModels } = options;
     const { store, uploader } = this.makeArchive(options.settings());
     this.modelTiles = new ModelTileRenderSubsystem(
       pipelines,
@@ -123,31 +123,49 @@ export class ImmersiveMapModelRuntime {
       // The culled draws name their record as the indirect draw's first instance, and the culling ranks by subgroup ballots.
       gpu.capabilities.indirectFirstInstance && gpu.capabilities.subgroups ? new ModelTileTriangleCuller(device, options.standingFrame.cameraBuffer) : undefined,
       options.pipeline.sampleCount,
+      ...(hiddenModels === undefined ? [] : [() => hiddenModels.modelIDs]),
     );
   }
 
-  private destroySource: () => void = () => undefined;
+  private modelTileSource: ModelTileSource | undefined;
   private readonly pipelines: ModelPipelines;
-  /** What the store, the source and the uploader were made of (`archiveIdentity`). */
-  private archiveMadeOf: string | undefined;
+  /** What the source reads by, `undefined` for a map without a source of model tiles. */
+  private archiveConfig: ModelTileWorkerConfig | undefined;
 
   /**
    * The model tiles' settings applied to the open map: a new budget trims
    * the loaded tiles, and another source (its template or its archive, its
-   * headers, its disk cache) replaces the store, the source and the
-   * uploader, the pipelines kept. How the models draw is read each frame
+   * disk cache) replaces the store, the source and the uploader, the
+   * pipelines kept. Other headers alone ask the same source again
+   * (`refreshModelTiles`), the tiles drawn staying meanwhile. How the models draw is read each frame
    * already.
    */
   applySettings(settings: ImmersiveMapSettings): void {
-    if (archiveIdentity(this.workerConfig(settings)) !== this.archiveMadeOf) {
-      this.destroySource();
-      this.destroySource = () => undefined;
+    const config = this.workerConfig(settings);
+    const last = this.archiveConfig;
+    if (modelTileSourceKey(config) !== modelTileSourceKey(last)) {
+      this.modelTileSource?.destroy();
+      this.modelTileSource = undefined;
       const { store, uploader } = this.makeArchive(settings);
       this.modelTiles.replaceArchive(store, uploader);
       this.options.requestFrame();
       return;
     }
     this.modelTileStore?.setCostLimit(settings.data.modelArchive.memoryBudgetInBytes);
+    if (deepEqual(config?.requestHeaders, last?.requestHeaders)) return;
+    this.archiveConfig = config;
+    void this.refreshModelTiles();
+  }
+
+  /**
+   * The model tiles asked for again, each drawn as it is until its new
+   * contents are on the GPU (`VersionedTileStore.refresh`). A map without a
+   * source of them has nothing to ask for.
+   */
+  refreshModelTiles(): Promise<VersionedTileRefreshOutcome> {
+    if (this.modelTileStore === undefined || this.archiveConfig === undefined) return Promise.resolve("current");
+    this.modelTileSource?.refresh(this.archiveConfig);
+    return this.modelTileStore.refresh();
   }
 
   private workerConfig(settings: ImmersiveMapSettings): ModelTileWorkerConfig | undefined {
@@ -160,7 +178,7 @@ export class ImmersiveMapModelRuntime {
     const { options, pipelines } = this;
     const { device } = options.gpu;
     const config = this.workerConfig(settings);
-    this.archiveMadeOf = archiveIdentity(config);
+    this.archiveConfig = config;
     this.modelTileStore = undefined;
     if (config === undefined) return { store: undefined, uploader: undefined };
     const source = new ModelTileSource(config);
@@ -172,13 +190,13 @@ export class ImmersiveMapModelRuntime {
         if (kind === "unreadable") return `ImmersiveMap: model tile ${tileKey(tile)} cannot be read (${reason}). Its models are not drawn. Check that the model tiles were baked for this version of the engine.`;
         return reason.startsWith("archive unreadable") ? `ImmersiveMap: the model tiles could not be read (${reason}). Check that modelArchive points at a PMTiles v3 archive of model tiles, or modelTileURLTemplate at model tiles.` : undefined;
       },
-      load: async (tile) => {
-        const answer = await source.load(tile);
+      load: async (tile, held) => {
+        const answer = await source.load(tile, held === undefined ? undefined : { sourceETag: held.sourceETag });
         if (answer.kind !== "tile") return answer;
-        return { kind: "contents", contents: await uploader.upload(answer.tile) };
+        return { kind: "contents", contents: await uploader.upload(answer.tile), isConfirmed: answer.isConfirmed };
       },
     });
-    this.destroySource = () => source.destroy();
+    this.modelTileSource = source;
     this.modelTileStore = store;
     return { store, uploader };
   }
@@ -228,7 +246,7 @@ export class ImmersiveMapModelRuntime {
     this.tapListeners.clear();
     this.sceneModels.destroy();
     this.modelTiles.destroy();
-    this.destroySource();
+    this.modelTileSource?.destroy();
     this.meshFactory.destroy();
   }
 }

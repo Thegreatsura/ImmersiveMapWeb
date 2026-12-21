@@ -130,13 +130,25 @@ export function visibleModelRuns(
       const margin = modelMarginPixels + sampleMarginPixels;
       if (!spanHoldsSample(minimumX - margin, maximumX + margin, grid) || !spanHoldsSample(minimumY - margin, maximumY + margin, grid)) continue;
     }
-    const first = Math.floor(model.firstIndex / 3);
-    const count = Math.floor(model.indexCount / 3);
-    const last = runs.length - 2;
-    if (last >= 0 && runs[last]! + runs[last + 1]! === first) runs[last + 1]! += count;
-    else runs.push(first, count);
+    appendRun(runs, model);
   }
   return runs;
+}
+
+/** The runs of every triangle of the models, in view or not, as `visibleModelRuns` writes them: what a caster draws of a tile. */
+export function modelRuns(models: readonly Pick<ModelTileCullModel, "firstIndex" | "indexCount">[]): number[] {
+  const runs: number[] = [];
+  for (const model of models) if (model.indexCount >= 3) appendRun(runs, model);
+  return runs;
+}
+
+/** Adds a model's triangles, to the last run when they follow it. */
+function appendRun(runs: number[], model: Pick<ModelTileCullModel, "firstIndex" | "indexCount">): void {
+  const first = Math.floor(model.firstIndex / 3);
+  const count = Math.floor(model.indexCount / 3);
+  const last = runs.length - 2;
+  if (last >= 0 && runs[last]! + runs[last + 1]! === first) runs[last + 1]! += count;
+  else runs.push(first, count);
 }
 
 /** The triangles the runs hold. */

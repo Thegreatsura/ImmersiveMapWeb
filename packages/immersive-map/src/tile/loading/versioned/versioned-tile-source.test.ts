@@ -142,6 +142,64 @@ describe("a versioned tile by its address", () => {
   });
 });
 
+describe("a tile the layer holds, asked for again", () => {
+  test("is unchanged by a 304, whatever the disk has, and comes anew by another ETag", async () => {
+    const host = makeHost([[tile, held(1)]]);
+    const cache = makeCache();
+    const { source, load } = session(addressed(host), cache);
+    await load(tile);
+    // The session has its answer, and the host is asked all the same.
+    expect(await source.tile(tile, { sourceETag: '"t1"' })).toEqual({ kind: "unchanged" });
+    cache.entries.clear();
+    expect(await source.tile(tile, { sourceETag: '"t1"' })).toEqual({ kind: "unchanged" });
+    host.held.set(tileKey(tile), held(2, '"t2"'));
+    expect(await source.tile(tile, { sourceETag: '"t1"' })).toMatchObject({ kind: "fresh", sourceETag: '"t2"' });
+    expect(host.asked).toEqual([undefined, '"t1"', '"t1"', '"t1"']);
+  });
+
+  test("without an ETag is asked for whole", async () => {
+    const host = makeHost([[tile, held(1)]]);
+    const { source, load } = session(addressed(host), makeCache());
+    await load(tile);
+    expect((await source.tile(tile, { sourceETag: undefined })).kind).toBe("fresh");
+  });
+
+  test("gone from the host is missing, and off the disk", async () => {
+    const host = makeHost([[tile, held(1)]]);
+    const cache = makeCache();
+    const { source, load } = session(addressed(host), cache);
+    await load(tile);
+    host.held.clear();
+    expect(await source.tile(tile, { sourceETag: '"t1"' })).toEqual({ kind: "missing" });
+    expect(cache.entries.size).toBe(0);
+  });
+
+  test("fails with no network, where one not held is its copy on disk and says so", async () => {
+    const host = makeHost([[tile, held(1)]]);
+    const cache = makeCache();
+    await session(addressed(host), cache).load(tile);
+    host.failure = new ArchiveFailure({ kind: "network", description: "unreachable" });
+    const { source } = session(addressed(host), cache);
+    await expect(source.tile(tile, { sourceETag: '"t1"' })).rejects.toBeInstanceOf(ArchiveFailure);
+    expect(await source.tile(tile)).toMatchObject({ kind: "kept", isConfirmed: false });
+  });
+
+  test("of an archive is unchanged under one upload and read again from another", async () => {
+    let etag: string | undefined = '"a1"';
+    const archive = {
+      archiveETag: () => (etag === undefined ? Promise.reject(new Error("offline")) : Promise.resolve(etag)),
+      tileBytes: async (): Promise<ArchiveOutcome> => ({ kind: "tile", bytes: new Uint8Array([1]), etag }),
+    };
+    const { source, load } = session({ archive }, makeCache());
+    await load(tile);
+    expect(await source.tile(tile, { sourceETag: '"a1"' })).toEqual({ kind: "unchanged" });
+    etag = '"a2"';
+    expect(await source.tile(tile, { sourceETag: '"a1"' })).toMatchObject({ kind: "fresh", sourceETag: '"a2"' });
+    etag = undefined;
+    await expect(source.tile(tile, { sourceETag: '"a1"' })).rejects.toThrow("offline");
+  });
+});
+
 describe("a versioned tile of an archive", () => {
   test("is read again from another upload, and off the disk without an answer", async () => {
     let etag: string | undefined = '"a1"';

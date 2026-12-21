@@ -35,6 +35,8 @@ export class TileAddressClient {
   constructor(
     private readonly addresses: TileAddresses,
     private readonly requestHeaders: Readonly<Record<string, string>> = {},
+    /** Asks the host for every tile, whatever age the browser's HTTP cache may still answer it at. */
+    private readonly revalidates = false,
   ) {}
 
   /** What the console calls the source. */
@@ -75,8 +77,10 @@ export class TileAddressClient {
     let body: Uint8Array<ArrayBuffer>;
     const headers: Record<string, string> = { ...this.requestHeaders };
     if (etag !== undefined) headers["If-None-Match"] = etag;
+    // With an ETag of the caller's own the browser goes past its cache by itself.
+    const cache = this.revalidates && etag === undefined ? ({ cache: "no-cache" } as const) : {};
     try {
-      response = await fetch(this.url(tile), { headers, ...(signal ? { signal } : {}) });
+      response = await fetch(this.url(tile), { headers, ...cache, ...(signal ? { signal } : {}) });
       body = new Uint8Array(await response.arrayBuffer());
     } catch (error) {
       if (signal?.aborted) throw error;

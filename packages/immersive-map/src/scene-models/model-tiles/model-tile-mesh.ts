@@ -24,6 +24,11 @@ import type { Tile } from "../../tile/tile.ts";
 import type { ModelTileCullModel } from "./model-tile-culling.ts";
 import type { DecodedModelTile, ModelTileMeta, ModelTileTextureMode } from "./model-tile-worker-protocol.ts";
 
+/** A model of a tile, under the id the map's buildings name it by. A tile may hold several of one id. */
+export interface ModelTileModel extends ModelTileCullModel {
+  readonly id: string;
+}
+
 export class ModelTileMesh implements VersionedTileContents {
   readonly tile: Tile;
   /** Every index of the tile: what one draw of the tile takes. */
@@ -38,7 +43,7 @@ export class ModelTileMesh implements VersionedTileContents {
    * with its box (`visibleModelRuns`), or none when the table does not cut
    * the index buffer into whole triangles: the tile then draws whole.
    */
-  readonly models: readonly ModelTileCullModel[];
+  readonly models: readonly ModelTileModel[];
   /** The vertices' stored positions into tile space: the first matrix a vertex of the tile takes, column-major. */
   readonly positionMatrix: Float64Array;
   /** What the tile holds on the GPU, the cost the store budgets by. */
@@ -55,6 +60,8 @@ export class ModelTileMesh implements VersionedTileContents {
     /** The texture array and the sampler (`ModelPipelines.modelTileTextureLayout`). */
     readonly textureGroup: GPUBindGroup,
     textureByteCount: number,
+    /** The ETag the tile came with, what it is asked for again by. */
+    readonly sourceETag: string | undefined = undefined,
   ) {
     this.tile = { x: meta.x, y: meta.y, z: meta.zoom };
     this.indexCount = meta.indexCount;
@@ -86,8 +93,8 @@ export class ModelTileMesh implements VersionedTileContents {
  * buffer (the format does not promise it, and a range cut mid-triangle
  * would draw other triangles than the tile's).
  */
-export function cullModels(meta: Pick<ModelTileMeta, "indexCount" | "models">): ModelTileCullModel[] {
-  const models = meta.models.map((m) => ({ firstIndex: m.firstIndex, indexCount: m.indexCount, boundsMinimum: m.boundsMinimum, boundsMaximum: m.boundsMaximum }));
+export function cullModels(meta: Pick<ModelTileMeta, "indexCount" | "models">): ModelTileModel[] {
+  const models = meta.models.map((m) => ({ id: m.id, firstIndex: m.firstIndex, indexCount: m.indexCount, boundsMinimum: m.boundsMinimum, boundsMaximum: m.boundsMaximum }));
   const isWhole = models.every((m) => m.firstIndex % 3 === 0 && m.indexCount % 3 === 0 && m.firstIndex + m.indexCount <= meta.indexCount);
   return isWhole ? models.sort((a, b) => a.firstIndex - b.firstIndex) : [];
 }
@@ -235,7 +242,7 @@ export class ModelTileUploader {
         continue;
       }
       this.queue.shift();
-      upload.resolve(new ModelTileMesh(decoded.meta, upload.vertexBuffer, upload.indexBuffer, upload.culledIndexBuffer, upload.texture, upload.group, modelTileTextureByteCount(decoded.meta)));
+      upload.resolve(new ModelTileMesh(decoded.meta, upload.vertexBuffer, upload.indexBuffer, upload.culledIndexBuffer, upload.texture, upload.group, modelTileTextureByteCount(decoded.meta), decoded.sourceETag));
     }
     if (this.queue.length > 0) this.requestFrame();
   }

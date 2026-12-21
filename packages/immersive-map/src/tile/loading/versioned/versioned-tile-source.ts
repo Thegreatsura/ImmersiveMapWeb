@@ -20,6 +20,10 @@
  * (and pushed out by the quota). With no network the ETag cannot be asked
  * for, and the tiles on disk still serve.
  *
+ * A tile the layer holds already is asked for with the ETag it came with
+ * (`held`), and neither the disk nor an earlier answer of the session speaks
+ * for the source then: it is `unchanged`, or it comes anew. Not in Swift.
+ *
  * What the disk keeps of a tile is the layer's: the bytes as they came, or
  * the tile prepared. The layer hands it over once it has read the tile
  * (`keep`), and drops a copy it cannot read (`discard`).
@@ -58,14 +62,22 @@ export type VersionedTileOrigin =
   | { readonly archive: { archiveETag(): Promise<string | undefined>; tileBytes(z: number, x: number, y: number): Promise<ArchiveOutcome> } };
 
 export type VersionedTileOutcome<Meta> =
-  /** The copy on disk, as it was kept. */
-  | { readonly kind: "kept"; readonly entry: PreparedTileEntry<Meta> }
+  /** The copy on disk, as it was kept. `isConfirmed` is false for one the source could not be asked about. */
+  | { readonly kind: "kept"; readonly entry: PreparedTileEntry<Meta>; readonly isConfirmed?: boolean }
   /** The tile's bytes, decompressed, and the ETag to keep it with. */
   | { readonly kind: "fresh"; readonly bytes: Uint8Array<ArrayBuffer>; readonly sourceETag: string | undefined }
   /** The source has nothing in this tile. */
   | { readonly kind: "missing" }
   /** The source holds no tiles of this tile's zoom at all. */
   | { readonly kind: "zoomMissing" };
+
+/** A tile the layer holds, by the ETag it came with, `undefined` when the source sent none. */
+export interface HeldVersionedTile {
+  readonly sourceETag: string | undefined;
+}
+
+/** The answer for a tile the layer holds: `unchanged` when that is what the source has. */
+export type HeldVersionedTileOutcome<Meta> = VersionedTileOutcome<Meta> | { readonly kind: "unchanged" };
 
 /** Why a load failed, as a worker tells it: in words, and how long the host asked to be left alone, in seconds (HTTP 429 and 503). */
 export function versionedTileFailure(error: unknown): { reason: string; retryAfter: number | undefined } {
@@ -92,9 +104,11 @@ export class VersionedTileSource<Meta> {
     private readonly cache: VersionedTileCache<Meta> | undefined,
   ) {}
 
-  /** The tile, from the disk or the network. Throws an `ArchiveFailure` when neither has it for now. */
-  async tile(tile: Tile): Promise<VersionedTileOutcome<Meta>> {
-    return "archive" in this.origin ? this.archivedTile(this.origin.archive, tile) : this.addressedTile(this.origin, tile);
+  /** The tile, from the disk or the network, the network alone for a tile `held`. Throws an `ArchiveFailure` when neither has it for now. */
+  tile(tile: Tile): Promise<VersionedTileOutcome<Meta>>;
+  tile(tile: Tile, held: HeldVersionedTile | undefined): Promise<HeldVersionedTileOutcome<Meta>>;
+  async tile(tile: Tile, held?: HeldVersionedTile): Promise<HeldVersionedTileOutcome<Meta>> {
+    return "archive" in this.origin ? this.archivedTile(this.origin.archive, tile, held) : this.addressedTile(this.origin, tile, held);
   }
 
   /** Keeps what the layer made of a fresh tile, for the sessions to come. */
@@ -114,34 +128,44 @@ export class VersionedTileSource<Meta> {
     return entry !== undefined && entry.arena.byteLength > 0 ? entry : undefined;
   }
 
-  private async addressedTile(origin: Extract<VersionedTileOrigin, { addresses: unknown }>, tile: Tile): Promise<VersionedTileOutcome<Meta>> {
+  private async addressedTile(origin: Extract<VersionedTileOrigin, { addresses: unknown }>, tile: Tile, held: HeldVersionedTile | undefined): Promise<HeldVersionedTileOutcome<Meta>> {
     if (!origin.hasZoom(tile.z)) return { kind: "zoomMissing" };
     const key = tileKey(tile);
-    const kept = await this.kept(tile);
+    const kept = held === undefined ? await this.kept(tile) : undefined;
     if (kept !== undefined && this.confirmed.has(key)) return { kind: "kept", entry: kept };
+    // Empty for a copy whose host sent none.
+    const etag = (held ?? kept)?.sourceETag || undefined;
     let answer: ConditionalOutcome;
     try {
-      answer = await origin.addresses.conditionalTileBytes(tile, kept?.sourceETag || undefined);
+      answer = await origin.addresses.conditionalTileBytes(tile, etag);
     } catch (error) {
       // No network, or a host in trouble: the copy on disk serves until the host answers.
       if (kept === undefined) throw error;
-      return { kind: "kept", entry: kept };
+      return { kind: "kept", entry: kept, isConfirmed: false };
     }
     this.confirmed.add(key);
-    // Asked with an ETag only for a tile on disk.
-    if (answer.kind === "notModified") return { kind: "kept", entry: kept! };
+    // Asked with an ETag only for a tile held or on disk.
+    if (answer.kind === "notModified") return kept === undefined ? { kind: "unchanged" } : { kind: "kept", entry: kept };
     if (answer.kind === "missing" || answer.bytes.byteLength === 0) {
-      if (kept !== undefined) await this.cache?.remove(tile).catch(() => undefined);
+      if (kept !== undefined || held !== undefined) await this.cache?.remove(tile).catch(() => undefined);
       return { kind: "missing" };
     }
     return { kind: "fresh", bytes: answer.bytes, sourceETag: answer.etag };
   }
 
-  private async archivedTile(archive: Extract<VersionedTileOrigin, { archive: unknown }>["archive"], tile: Tile): Promise<VersionedTileOutcome<Meta>> {
+  private async archivedTile(archive: Extract<VersionedTileOrigin, { archive: unknown }>["archive"], tile: Tile, held: HeldVersionedTile | undefined): Promise<HeldVersionedTileOutcome<Meta>> {
     // Without an answer (no network, or a host that sends none) any copy serves.
-    const sourceETag = this.cache === undefined ? undefined : await archive.archiveETag().catch(() => undefined);
-    const kept = await this.kept(tile, sourceETag);
-    if (kept !== undefined) return { kind: "kept", entry: kept };
+    const sourceETag =
+      this.cache === undefined
+        ? undefined
+        : await archive.archiveETag().catch((error: unknown) => {
+            if (held !== undefined) throw error;
+            return undefined;
+          });
+    if (held !== undefined && sourceETag !== undefined && held.sourceETag === sourceETag) return { kind: "unchanged" };
+    // With no ETag to tell the uploads apart, a tile held is read out of the archive again.
+    const kept = held !== undefined && sourceETag === undefined ? undefined : await this.kept(tile, sourceETag);
+    if (kept !== undefined) return { kind: "kept", entry: kept, isConfirmed: sourceETag !== undefined };
     const outcome = await archive.tileBytes(tile.z, tile.x, tile.y);
     if (outcome.kind === "outsideZoomRange") return { kind: "zoomMissing" };
     if (outcome.kind !== "tile" || outcome.bytes.byteLength === 0) return { kind: "missing" };

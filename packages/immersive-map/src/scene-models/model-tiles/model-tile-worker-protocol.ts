@@ -8,6 +8,7 @@
  */
 
 import type { TileAddresses } from "../../tile/loading/tile-address-client.ts";
+import type { HeldVersionedTile } from "../../tile/loading/versioned/versioned-tile-source.ts";
 import type { Tile } from "../../tile/tile.ts";
 
 /** The database the model tiles are kept in, apart from the prepared map tiles' and their quota. */
@@ -74,17 +75,27 @@ export interface ModelTileMeta {
 /** A tile ready for the GPU: its metadata and its blocks. */
 export interface DecodedModelTile {
   readonly meta: ModelTileMeta;
+  /** The ETag it came with, what it is asked for again by (`HeldVersionedTile`), `undefined` when its source sent none. */
+  readonly sourceETag: string | undefined;
   readonly vertices: Uint8Array<ArrayBuffer>;
   readonly indices: Uint32Array<ArrayBuffer>;
   readonly texture: Uint8Array<ArrayBuffer>;
 }
 
-export type ToModelTileWorker = { readonly type: "init"; readonly config: ModelTileWorkerConfig } | { readonly type: "load"; readonly id: number; readonly tile: Tile };
+export type ToModelTileWorker =
+  | { readonly type: "init"; readonly config: ModelTileWorkerConfig }
+  /** The source may have changed: the loads after this ask it again, by the headers of this configuration. The source itself is the one the worker was started with. */
+  | { readonly type: "refresh"; readonly config: ModelTileWorkerConfig }
+  /** `held` for a tile on the GPU already, asked for again. */
+  | { readonly type: "load"; readonly id: number; readonly tile: Tile; readonly held?: HeldVersionedTile | undefined };
 
 export type FromModelTileWorker =
   | { readonly type: "ready" }
   | { readonly type: "init-error"; readonly message: string }
-  | { readonly type: "tile"; readonly id: number; readonly tile: DecodedModelTile; readonly decodeMilliseconds: number }
+  /** `isConfirmed` is false for a copy on disk the source could not be asked about. */
+  | { readonly type: "tile"; readonly id: number; readonly tile: DecodedModelTile; readonly decodeMilliseconds: number; readonly isConfirmed: boolean }
+  /** The tile held is still the source's. */
+  | { readonly type: "unchanged"; readonly id: number }
   | { readonly type: "missing"; readonly id: number }
   /** The source holds no tiles of the tile's zoom at all. */
   | { readonly type: "zoom-missing"; readonly id: number }

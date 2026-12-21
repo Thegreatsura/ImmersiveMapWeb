@@ -52,6 +52,7 @@ export interface RecordedDraw {
   readonly indexBuffer: FakeBuffer;
   readonly indexCount: number;
   readonly instanceCount: number;
+  readonly firstIndex: number;
   readonly dynamicOffset: number | undefined;
 }
 
@@ -68,7 +69,7 @@ export function makeFakePass(): { pass: GPURenderPassEncoder; draws: RecordedDra
     setVertexBuffer: () => undefined,
     setIndexBuffer: (buffer: FakeBuffer) => void (indexBuffer = buffer),
     setStencilReference: () => undefined,
-    drawIndexed: (indexCount: number, instanceCount = 1) => void draws.push({ pipeline, indexBuffer: indexBuffer!, indexCount, instanceCount, dynamicOffset }),
+    drawIndexed: (indexCount: number, instanceCount = 1, firstIndex = 0) => void draws.push({ pipeline, indexBuffer: indexBuffer!, indexCount, instanceCount, firstIndex, dynamicOffset }),
   };
   return { pass: pass as unknown as GPURenderPassEncoder, draws };
 }

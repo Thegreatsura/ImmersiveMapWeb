@@ -69,6 +69,20 @@ describe("TileAddressClient", () => {
     expect((error as ArchiveFailure).failure).toEqual({ kind: "http", statusCode: 503, body: "", retryAfter: 7 });
   });
 
+  test("told to revalidate, it asks past the browser's cache", async () => {
+    const asked: (RequestInit | undefined)[] = [];
+    vi.stubGlobal("fetch", (_url: string, init?: RequestInit) => {
+      asked.push(init);
+      return Promise.resolve(new Response(null, { status: 204 }));
+    });
+    const tile = { z: 0, x: 0, y: 0 };
+    await new TileAddressClient(addresses).conditionalTileBytes(tile, undefined);
+    await new TileAddressClient(addresses, {}, true).conditionalTileBytes(tile, undefined);
+    await new TileAddressClient(addresses, {}, true).conditionalTileBytes(tile, '"t1"');
+    // A request with an ETag of its own goes past the cache by itself.
+    expect(asked.map((init) => init?.cache)).toEqual([undefined, "no-cache", undefined]);
+  });
+
   test("a request that does not arrive is a network failure", async () => {
     vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
     await expect(new TileAddressClient(addresses).tileBytes(0, 0, 0)).rejects.toMatchObject({ failure: { kind: "network" } });

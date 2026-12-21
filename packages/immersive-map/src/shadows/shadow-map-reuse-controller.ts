@@ -212,6 +212,7 @@ export class ShadowMapReuseController {
       fitGeneration: this.fitGenerations.get(window.slot) ?? 0,
       textureIdentity: window.textureIdentity,
       casterKeys: new Set(window.casterKeys),
+      hasModelCasters: window.hasModelCasters,
       heightScales: [window.heightScales[0], window.heightScales[1]],
       terrain: window.terrain,
       hole: window.slot === "far" ? this.farCasterHole() : undefined,
@@ -221,6 +222,7 @@ export class ShadowMapReuseController {
     const holeBroken = previous?.hole !== undefined && !this.holeServes(previous.hole);
     // Moving models re-render every frame. Otherwise any difference from
     // the rendered window does: a fresh fit, a recreated texture, the rise,
+    // moving models that were in it and are gone (their shadows go with them),
     // and any change of the caster set, an arrival (not in the map) as a
     // departure (its shadows may lie on ground whose buildings are gone).
     const needsRender = window.hasModelCasters || previous === undefined || holeBroken || !sameWindow(previous, next);
@@ -228,7 +230,7 @@ export class ShadowMapReuseController {
       this.casterRenderDeferred.delete(window.slot);
       return false;
     }
-    const onlyCasters = !window.hasModelCasters && !holeBroken && previous !== undefined && previous.fitGeneration === next.fitGeneration && previous.textureIdentity === next.textureIdentity;
+    const onlyCasters = !window.hasModelCasters && !holeBroken && previous !== undefined && !previous.hasModelCasters && previous.fitGeneration === next.fitGeneration && previous.textureIdentity === next.textureIdentity;
     if (window.mayDeferCasterChange === true && onlyCasters && !this.casterRenderDeferred.has(window.slot)) {
       this.casterRenderDeferred.add(window.slot);
       return false;
@@ -251,6 +253,11 @@ export class ShadowMapReuseController {
   redrawWhole(slot: ShadowCascadeSlot): void {
     const plan = this.passPlans.get(slot);
     if (plan !== undefined) this.passPlans.set(slot, { added: undefined, removed: [], hole: plan.hole });
+  }
+
+  /** Whether a window's render was put off to the next frame (`mayDeferCasterChange`). */
+  isRenderDeferred(slot: ShadowCascadeSlot): boolean {
+    return this.casterRenderDeferred.has(slot);
   }
 
   /** How a window's pass runs this frame: `undefined` unless `planShadowRender` planned it to render. */
@@ -374,6 +381,8 @@ interface RenderedWindow {
   readonly fitGeneration: number;
   readonly textureIdentity: number;
   readonly casterKeys: ReadonlySet<string>;
+  /** Moving models cast into the slice, which no key names. */
+  readonly hasModelCasters: boolean;
   readonly heightScales: readonly [number, number];
   readonly terrain: GroundReliefShadowSignature | undefined;
   /** The far window's caster hole the slice was drawn without, pan-anchored. */
@@ -382,7 +391,7 @@ interface RenderedWindow {
 
 /** Whether a window would draw the same slice: the hole moves with the camera every frame and is checked on its own (`holeServes`). */
 function sameWindow(a: RenderedWindow, b: RenderedWindow): boolean {
-  if (a.fitGeneration !== b.fitGeneration || a.textureIdentity !== b.textureIdentity) return false;
+  if (a.hasModelCasters !== b.hasModelCasters || a.fitGeneration !== b.fitGeneration || a.textureIdentity !== b.textureIdentity) return false;
   if (a.heightScales[0] !== b.heightScales[0] || a.heightScales[1] !== b.heightScales[1]) return false;
   if (!sameTerrain(a.terrain, b.terrain)) return false;
   if (a.casterKeys.size !== b.casterKeys.size) return false;

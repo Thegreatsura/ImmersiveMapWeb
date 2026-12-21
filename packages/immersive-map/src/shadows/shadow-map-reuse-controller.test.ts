@@ -162,6 +162,19 @@ describe("ShadowMapReuseController", () => {
     expect(plan(controller, keys, { models: true })).toBe(true);
   });
 
+  test("moving casters that are gone take their shadows with them", () => {
+    const controller = new ShadowMapReuseController();
+    const keys = keysOf([{}]);
+    resolve(controller);
+    expect(plan(controller, keys, { models: true })).toBe(true);
+    resolve(controller);
+    // No key names them: the whole slice is drawn again, and at once.
+    expect(controller.planShadowRender({ casterKeys: keys, hasModelCasters: false, heightScales: [1, 1], textureIdentity: 1, slot: "near", mayDeferCasterChange: true })).toBe(true);
+    expect(controller.passPlan("near")?.added).toBeUndefined();
+    resolve(controller);
+    expect(plan(controller, keys)).toBe(false);
+  });
+
   /**
    * The mountains' map is drawn again when the terrain under it changes (a
    * tile arriving or welded, the rise, the datum), and reused while it holds.

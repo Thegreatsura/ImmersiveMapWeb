@@ -36,6 +36,7 @@ import { ImmersiveMapPinsController } from "../pins/immersive-map-pins-controlle
 import type { ImmersiveMapPinTapEvent } from "../pins/selection/pin-selection.ts";
 import { ImmersiveMapSceneModelsController } from "../scene-models/immersive-map-scene-models-controller.ts";
 import type { ImmersiveMapSceneModelTapEvent } from "../scene-models/immersive-map-scene-model-tap-event.ts";
+import { HiddenModelTileModels } from "../scene-models/model-tiles/model-tile-hiding.ts";
 import { ModelTileDarkness } from "../scene-models/model-tiles/lighting/model-tile-darkness.ts";
 import type { ImmersiveMapSelectionController } from "../selection/immersive-map-selection.ts";
 import type { ImmersiveMapTileGridController } from "../tile-grid/immersive-map-tile-grid-controller.ts";
@@ -64,6 +65,13 @@ export interface ImmersiveMapOptions extends ImmersiveMapRendererAppOptions {
   /** The panel's zoom badge, as `ImmersiveMapSettings.debugPanel(_, { zoomBadge })` says, the settings' when left out. */
   readonly debugZoomBadge?: boolean;
 }
+
+/**
+ * How a refresh of the model tiles ended (`ImmersiveMap.refreshModelTiles`):
+ * `current` when every model tile in view is as the server has it, and
+ * `incomplete` when some could not be read and stay as they were.
+ */
+export type ImmersiveMapModelTilesRefreshOutcome = "current" | "incomplete";
 
 /** A listener the map keeps and hands every renderer it builds. */
 interface ForwardedListeners<Listener> {
@@ -105,6 +113,8 @@ export class ImmersiveMap {
   private tileGridController: ImmersiveMapTileGridController | null;
   /** The darkness the app set for the models, over the settings' and across every renderer. */
   private readonly modelDarkness = new ModelTileDarkness(() => this.requestFrame());
+  /** The models of the model tiles the app hid, across every renderer. */
+  private readonly hiddenModels = new HiddenModelTileModels(() => this.requestFrame());
   private attachedTourVideoRecorder: ImmersiveMapTourVideoRecorder | null = null;
   /** The settings the map runs by, the debug panel's drags on top and the archive's depth resolved (the Swift `cameraRuntime.currentSettings`). */
   private currentSettings: ImmersiveMapSettings;
@@ -217,6 +227,7 @@ export class ImmersiveMap {
       canvas: this.canvas,
       annotationsController: this.annotations,
       darkness: this.modelDarkness,
+      hiddenModels: this.hiddenModels,
       isRecreation,
       onArchiveDepthChange: (next) => this.applySettings(next),
       debugHooks: this.debug.frameHooks,
@@ -459,6 +470,86 @@ export class ImmersiveMap {
     this.modelDarkness.useStyleDarkness();
   }
 
+  // MARK: Model tiles
+
+  /** The ids of the models hidden (`setHiddenModelIDs`). */
+  get hiddenModelIDs(): ReadonlySet<string> {
+    return this.hiddenModels.modelIDs;
+  }
+
+  /**
+   * Leaves the models of `ids` out of the model tiles, their shadows too, and
+   * draws every other: the set takes the place of the last one, and an empty
+   * one brings every model back. The ids are the ones the model tiles carry
+   * (`way/123`), and they hold for every tile of every zoom, loaded or yet to
+   * load. It applies to the next frame and loads nothing.
+   *
+   * The building a hidden model stands in for stays left out while the
+   * model's tile draws, so the app can stand a model of its own there
+   * (`sceneModels`), and change to it at once:
+   *
+   * ```ts
+   * // The stand-in's file is loaded: it shows and the model goes in one frame.
+   * map.sceneModels.add(standIn);
+   * map.setHiddenModelIDs(["way/123"]);
+   * // The server has the new model in its tiles: one frame again.
+   * if ((await map.refreshModelTiles()) === "current") {
+   *   map.setHiddenModelIDs([]);
+   *   map.sceneModels.remove(standIn.id);
+   * }
+   * ```
+   *
+   * A scene model shows once its file is loaded, some frames after it is
+   * added. Added at a scale of zero it loads and draws nothing, and once a
+   * frame reports no mesh on its way (`FrameEvent.pendingSceneModelMeshes`)
+   * it can be added again at its own scale as above.
+   *
+   * The hidden models stay hidden through a change of the settings and a
+   * refresh of the tiles. A still (`captureStill`) leaves them out as well. A
+   * tour's video, which draws no scene models, draws them.
+   */
+  setHiddenModelIDs(ids: Iterable<string>): void {
+    this.hiddenModels.setModelIDs(ids);
+  }
+
+  /**
+   * Reads the model tiles again, for a server whose tiles may have changed.
+   * The tiles in view draw as they are until their new contents are on the
+   * GPU, and give way to them between two frames, with no rise out of the
+   * ground. Each is asked for by its ETag, so one that has not changed is an
+   * HTTP 304 and is not loaded again. One the server has no more goes. The
+   * tiles out of view are let go of and come back as the server has them.
+   *
+   * `requestHeaders` take the place of the settings' headers
+   * (`ModelArchiveSettings.requestHeaders`) from here on. Setting other
+   * headers in the settings refreshes the tiles as well, without a word of
+   * when it is done.
+   *
+   * Resolves once every model tile in view has its answer and the new ones
+   * have been drawn: `current`, or `incomplete` when a tile could not be read
+   * or the map was destroyed. A tile that could not be read stays and is
+   * asked for again after a pause, or at once by another call. A call during
+   * another refresh asks for the tiles once more, and both resolve together.
+   * A page in the background draws no frames, and the promise waits for them.
+   *
+   * What the app changes in the same task after the promise is one frame of
+   * the map. A model hidden by its id (`setHiddenModelIDs`) is hidden in the
+   * new tiles too, so showing it there and taking a stand-in away is that one
+   * change, whichever frames the tiles came in on.
+   */
+  async refreshModelTiles(options: { readonly requestHeaders?: Readonly<Record<string, string>> | undefined } = {}): Promise<ImmersiveMapModelTilesRefreshOutcome> {
+    const { requestHeaders } = options;
+    if (requestHeaders !== undefined) void this.setSettings((settings) => settings.modelArchiveSettings({ requestHeaders }));
+    for (;;) {
+      while (this.recreation !== null) await this.recreation;
+      const renderer = this.renderer;
+      if (this.destroyed || renderer === null) return "incomplete";
+      const outcome = await renderer.refreshModelTiles();
+      // Released: the renderer was built again meanwhile, or the settings name another source. The one there now is asked.
+      if (outcome !== "released") return outcome;
+    }
+  }
+
   // MARK: Debug panel
 
   /**
@@ -613,7 +704,7 @@ export class ImmersiveMap {
    * scale once the scene settled, while this map stays as it is. The camera
    * is this map's unless `options.camera` names another.
    */
-  async captureStill(options: Omit<ImmersiveMapStillCaptureOptions, "settings" | "pins" | "layers" | "sceneModels"> & ImmersiveMapStillEncoding = {}): Promise<Blob> {
+  async captureStill(options: Omit<ImmersiveMapStillCaptureOptions, "settings" | "pins" | "layers" | "sceneModels" | "hiddenModelIDs"> & ImmersiveMapStillEncoding = {}): Promise<Blob> {
     await this.recreation;
     const renderer = this.renderer;
     if (renderer === null) throw new Error("ImmersiveMap has no renderer to capture a still of.");

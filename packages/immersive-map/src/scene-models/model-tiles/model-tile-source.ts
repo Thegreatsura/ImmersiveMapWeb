@@ -6,19 +6,20 @@
  * worker (`model-tile-worker.ts`, the Swift `ModelTileSource`): a tile is
  * requested apart from the map's own tiles, by a worker of its own with its
  * own client, its own Wasm and its own disk cache. What comes back
- * is the tile decoded and checked, ready for the GPU, `missing` for a
+ * is the tile decoded and checked, ready for the GPU, `unchanged` for a tile
+ * held that is still the source's, `missing` for a
  * tile the source does not hold, or `zoomMissing` for a tile of a zoom the
  * source holds none of. A failure is a `VersionedTileLoadFailure`.
  */
 
 import type { ImmersiveMapSettings } from "../../configuration/immersive-map-settings.ts";
-import { versionedTileSourceIdentity } from "../../tile/loading/versioned/versioned-tile-source.ts";
+import { type HeldVersionedTile, versionedTileSourceIdentity } from "../../tile/loading/versioned/versioned-tile-source.ts";
 import { VersionedTileLoadFailure } from "../../tile/loading/versioned/versioned-tile-store.ts";
 import type { Tile } from "../../tile/tile.ts";
 import { workerFailure } from "../../worker/worker-failure.ts";
 import type { DecodedModelTile, FromModelTileWorker, ModelTileTextureMode, ModelTileWorkerConfig, ToModelTileWorker } from "./model-tile-worker-protocol.ts";
 
-type Answer = { readonly kind: "tile"; readonly tile: DecodedModelTile; readonly decodeMilliseconds: number } | { readonly kind: "missing" } | { readonly kind: "zoomMissing" };
+type Answer = { readonly kind: "tile"; readonly tile: DecodedModelTile; readonly decodeMilliseconds: number; readonly isConfirmed: boolean } | { readonly kind: "unchanged" } | { readonly kind: "missing" } | { readonly kind: "zoomMissing" };
 
 /**
  * What the worker reads the settings' model tiles by, the archive before the
@@ -42,6 +43,17 @@ export function modelTileWorkerConfig(settings: ImmersiveMapSettings, page: stri
   };
 }
 
+/**
+ * Names what the model tiles come from and how they are kept, the headers
+ * aside: another value of it is another source, whose store starts over,
+ * and other headers ask the same source again (`ModelTileSource.refresh`).
+ */
+export function modelTileSourceKey(config: ModelTileWorkerConfig | undefined): string {
+  if (config === undefined) return "";
+  const { requestHeaders: _headers, identity: _identity, ...source } = config;
+  return JSON.stringify(source);
+}
+
 export class ModelTileSource {
   private readonly worker: Worker;
   private readonly pending = new Map<number, { resolve: (answer: Answer) => void; reject: (error: Error) => void }>();
@@ -56,13 +68,18 @@ export class ModelTileSource {
     this.post({ type: "init", config });
   }
 
-  /** The tile decoded, `missing`, or `zoomMissing` for a zoom the source holds no tiles of. Rejects with a `VersionedTileLoadFailure`. */
-  load(tile: Tile): Promise<Answer> {
+  /** The loads from here on ask the source again, by the headers of `config`, which is of the same source (`modelTileSourceKey`). */
+  refresh(config: ModelTileWorkerConfig): void {
+    this.post({ type: "refresh", config });
+  }
+
+  /** The tile decoded, `unchanged` for one `held`, `missing`, or `zoomMissing` for a zoom the source holds no tiles of. Rejects with a `VersionedTileLoadFailure`. */
+  load(tile: Tile, held?: HeldVersionedTile): Promise<Answer> {
     if (this.failure !== undefined) return Promise.reject(new VersionedTileLoadFailure("unavailable", this.failure.message));
     const id = this.nextId++;
     return new Promise<Answer>((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      this.post({ type: "load", id, tile });
+      this.post({ type: "load", id, tile, held });
     });
   }
 
@@ -85,7 +102,10 @@ export class ModelTileSource {
         this.fail(new Error(`the model tile worker could not start: ${message.message}`));
         return;
       case "tile":
-        this.settle(message.id)?.resolve({ kind: "tile", tile: message.tile, decodeMilliseconds: message.decodeMilliseconds });
+        this.settle(message.id)?.resolve({ kind: "tile", tile: message.tile, decodeMilliseconds: message.decodeMilliseconds, isConfirmed: message.isConfirmed });
+        return;
+      case "unchanged":
+        this.settle(message.id)?.resolve({ kind: "unchanged" });
         return;
       case "missing":
         this.settle(message.id)?.resolve({ kind: "missing" });

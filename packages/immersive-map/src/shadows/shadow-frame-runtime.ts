@@ -73,6 +73,8 @@ export class ShadowFrameRuntime {
   private readonly maskStaging = new Float32Array(GroundShadowMaskUniformLayout.byteLength / 4);
   /** Which window may put a caster change off this frame: they alternate. */
   private parity = false;
+  /** Whether the last frame put a window's casters off to the next one, which has to come. */
+  private deferred = false;
   /** Whether the uniform holds the disabled one already. */
   private holdsDisabled = false;
 
@@ -107,8 +109,14 @@ export class ShadowFrameRuntime {
     return this.gated;
   }
 
+  /** Whether the last frame left a window's render to the next one: an idle map has to draw it. */
+  get isRenderDeferred(): boolean {
+    return this.deferred;
+  }
+
   /** The frame's shadow passes, after the subsystems' update. */
   plan(frame: ShadowCasterFrame): ShadowPassPlan {
+    this.deferred = false;
     const hasBuildingCasters = frame.buildingPlacements.length > 0;
     const modelCasters = frame.modelCasters ?? [];
     const hasMovingModelCasters = frame.hasMovingModelCasters === true;
@@ -143,6 +151,7 @@ export class ShadowFrameRuntime {
         terrain: frame.terrain,
         mayDeferCasterChange: slot === mayDefer,
       });
+      this.deferred ||= this.reuse.isRenderDeferred(slot);
       if (!renders) continue;
       const passPlan = this.withRegion(slot, state, this.reuse.passPlan(slot));
       if (passPlan !== undefined) passPlans.set(slot, passPlan);

@@ -28,6 +28,10 @@
  * it follows (`predecessor`): it takes over what that one held, and those
  * tiles stay on screen until its own arrive (`standIns`).
  *
+ * A source may change under an open map (`refresh`): the tiles the store holds
+ * draw on while they are asked for again, and each gives way to its new
+ * contents once they are on the GPU. Not in Swift.
+ *
  * The load itself (the source or the disk, the decode in a worker's Wasm,
  * the upload) is the caller's (`VersionedTileLoad`), so the store holds only
  * the policy, as the Swift store does.
@@ -57,11 +61,30 @@ export class VersionedTileLoadFailure extends Error {
 /**
  * One tile's load: the tile on the GPU, `missing` for one with nothing in
  * it, or `zoomMissing` when the source holds no tiles of the tile's zoom at
- * all. Throws a `VersionedTileLoadFailure`.
+ * all. `held` is what the store has of the tile when it asks again for it
+ * after a `refresh`, and `unchanged` says that it is still the source's.
+ * `isConfirmed` is false for contents the source could not be asked about (a
+ * copy on disk, with no network). Throws a `VersionedTileLoadFailure`.
  */
-export type VersionedTileLoad<Contents> = (tile: Tile) => Promise<{ readonly kind: "contents"; readonly contents: Contents } | { readonly kind: "missing" } | { readonly kind: "zoomMissing" }>;
+export type VersionedTileLoad<Contents> = (
+  tile: Tile,
+  held: Contents | undefined,
+) => Promise<
+  | { readonly kind: "contents"; readonly contents: Contents; readonly isConfirmed?: boolean }
+  | { readonly kind: "unchanged" }
+  | { readonly kind: "missing" }
+  | { readonly kind: "zoomMissing" }
+>;
 
-type LoadState = { readonly kind: "loading"; readonly failedAttempts: number } | { readonly kind: "failed"; readonly attempts: number; readonly retryAt: number };
+/**
+ * How a refresh ended: every tile the last frame wanted is as the source has
+ * it (`current`), some of them could not be asked for and stay as they were
+ * (`incomplete`), or the store was let go of first (`released`).
+ */
+export type VersionedTileRefreshOutcome = "current" | "incomplete" | "released";
+
+/** `generation` counts the refreshes before the load began: what it brings may be older than a later one. */
+type LoadState = { readonly kind: "loading"; readonly failedAttempts: number; readonly generation: number } | { readonly kind: "failed"; readonly attempts: number; readonly retryAt: number };
 
 export interface VersionedTileStoreOptions<Contents extends VersionedTileContents> {
   readonly costLimitBytes: number;
@@ -93,6 +116,14 @@ export class VersionedTileStore<Contents extends VersionedTileContents> {
   private readonly states = new Map<string, LoadState>();
   private readonly emptyTiles = new Set<string>();
   private wantedTiles: Set<string> = new Set();
+  /** How many times the source was said to have changed (`refresh`). */
+  private generation = 0;
+  /** The tiles held, and the ones known empty, that were not asked for since the last refresh. */
+  private readonly staleTiles = new Set<string>();
+  private refreshWaiters: ((outcome: VersionedTileRefreshOutcome) => void)[] = [];
+  /** The tiles known empty that a refresh filled since the last frame, and the ones it had filled for that frame (`isNewlyFilled`). */
+  private filledTiles = new Set<string>();
+  private newlyFilledTiles: ReadonlySet<string> = new Set();
   /**
    * The tiles taken over from the store before this one, let go once every
    * wanted tile is this store's own. One map however many stores follow each
@@ -133,7 +164,13 @@ export class VersionedTileStore<Contents extends VersionedTileContents> {
     const ready: Contents[] = [];
     const pending: Tile[] = [];
     const toLoad: Tile[] = [];
+    const lastWantedTiles = this.wantedTiles;
     this.wantedTiles = new Set(wanted.map(tileKey));
+    if (this.staleTiles.size > 0) this.forgetStaleTiles(lastWantedTiles);
+    if (this.newlyFilledTiles.size > 0 || this.filledTiles.size > 0) {
+      this.newlyFilledTiles = this.filledTiles;
+      this.filledTiles = new Set();
+    }
     let running = 0;
     for (const state of this.states.values()) if (state.kind === "loading") running++;
     const time = this.now();
@@ -141,23 +178,24 @@ export class VersionedTileStore<Contents extends VersionedTileContents> {
     for (const tile of wanted) {
       const key = tileKey(tile);
       const contents = this.cache.value(key);
-      if (contents !== undefined) {
-        ready.push(contents);
-        continue;
+      if (contents !== undefined) ready.push(contents);
+      // A tile asked for again after a refresh is not on its way: what it had, or its emptiness, stands meanwhile.
+      const isKnown = contents !== undefined || this.emptyTiles.has(key);
+      if (isKnown && !this.staleTiles.has(key)) continue;
+      if (!isKnown) {
+        isWaiting = true;
+        // The store before this one had the tile: it stays until its own arrives.
+        const standIn = this.standIns.get(key);
+        if (standIn !== undefined) ready.push(standIn);
       }
-      if (this.emptyTiles.has(key)) continue;
-      isWaiting = true;
-      // The store before this one had the tile: it stays until its own arrives.
-      const standIn = this.standIns.get(key);
-      if (standIn !== undefined) ready.push(standIn);
       const state = this.states.get(key);
       if (state?.kind === "loading") {
-        pending.push(tile);
+        if (!isKnown) pending.push(tile);
         continue;
       }
       if (state?.kind === "failed" && time < state.retryAt) continue;
       // Past the limit the tile waits for a later frame: a load that ends asks for one.
-      pending.push(tile);
+      if (!isKnown) pending.push(tile);
       if (running < this.concurrentLoads) {
         running++;
         toLoad.push(tile);
@@ -167,10 +205,39 @@ export class VersionedTileStore<Contents extends VersionedTileContents> {
     for (const tile of toLoad) {
       const key = tileKey(tile);
       const state = this.states.get(key);
-      this.states.set(key, { kind: "loading", failedAttempts: state?.kind === "failed" ? state.attempts : 0 });
+      this.states.set(key, { kind: "loading", failedAttempts: state?.kind === "failed" ? state.attempts : 0, generation: this.generation });
       this.startLoad(tile, key);
     }
+    if (this.refreshWaiters.length > 0) this.settleRefresh();
     return { ready, pending };
+  }
+
+  /**
+   * The source may have changed: every tile held is asked for again when a
+   * frame wants it, the known empty ones too, and draws as it is until its
+   * new contents are on the GPU. A tile the source has no more goes, and one
+   * that could not be asked for stays and is asked for again after a pause.
+   * The tiles out of the frame are let go of, so none comes back as it was.
+   *
+   * Resolves on the first frame whose every wanted tile has its answer: that
+   * frame draws the new contents already. A refresh during another one ends
+   * with it, once the tiles were asked for after the later of the two.
+   */
+  refresh(): Promise<VersionedTileRefreshOutcome> {
+    if (this.destroyed) return Promise.resolve("released");
+    this.generation++;
+    for (const key of this.cache.keys()) this.staleTiles.add(key);
+    for (const key of this.emptyTiles) this.staleTiles.add(key);
+    this.forgetFailures();
+    return new Promise((resolve) => {
+      this.refreshWaiters.push(resolve);
+      this.options.invalidate();
+    });
+  }
+
+  /** Whether this is the first frame with the contents a refresh found for a tile known empty: the ground was in view already, and only the source changed. */
+  isNewlyFilled(tile: Tile): boolean {
+    return this.newlyFilledTiles.has(tileKey(tile));
   }
 
   /**
@@ -234,6 +301,7 @@ export class VersionedTileStore<Contents extends VersionedTileContents> {
     this.destroyed = true;
     this.release(this.cache.removeAll());
     this.releaseStandIns();
+    this.endRefresh("released");
   }
 
   /** Everything the store draws from, for the store that follows it: its own tiles, and under them the ones it was standing in with. */
@@ -253,34 +321,94 @@ export class VersionedTileStore<Contents extends VersionedTileContents> {
     this.standIns.clear();
   }
 
+  /** The stale tiles neither this frame nor the last one wants are let go of. One the last frame held may be held again. */
+  private forgetStaleTiles(lastWantedTiles: ReadonlySet<string>): void {
+    for (const key of this.staleTiles) {
+      if (this.wantedTiles.has(key) || lastWantedTiles.has(key)) continue;
+      this.staleTiles.delete(key);
+      this.emptyTiles.delete(key);
+      if (this.states.get(key)?.kind === "failed") this.states.delete(key);
+      this.releaseContents(key);
+    }
+  }
+
+  /** Ends the refresh once every tile the frame wants has its answer, or failed to get one. */
+  private settleRefresh(): void {
+    let isIncomplete = false;
+    for (const key of this.wantedTiles) {
+      if (!this.staleTiles.has(key) && (this.cache.has(key) || this.emptyTiles.has(key))) continue;
+      if (this.states.get(key)?.kind !== "failed") return;
+      isIncomplete = true;
+    }
+    this.endRefresh(isIncomplete ? "incomplete" : "current");
+  }
+
+  private endRefresh(outcome: VersionedTileRefreshOutcome): void {
+    const waiters = this.refreshWaiters;
+    this.refreshWaiters = [];
+    for (const resolve of waiters) resolve(outcome);
+  }
+
   private startLoad(tile: Tile, key: string): void {
-    this.options.load(tile).then(
-      (outcome) => this.finishLoad(key, outcome.kind === "contents" ? outcome.contents : undefined),
+    const held = this.staleTiles.has(key) ? this.cache.value(key) : undefined;
+    this.options.load(tile, held).then(
+      (outcome) => {
+        if (outcome.kind === "unchanged") this.finishUnchanged(key);
+        else if (outcome.kind === "contents") this.finishLoad(key, outcome.contents, outcome.isConfirmed);
+        else this.finishLoad(key, undefined);
+      },
       (error: unknown) => {
         const failure = error instanceof VersionedTileLoadFailure ? error : new VersionedTileLoadFailure("unavailable", String(error));
         const notice = this.destroyed ? undefined : this.options.notice?.(tile, failure);
         if (notice !== undefined) this.report(notice);
-        if (failure.kind === "unreadable") this.finishLoad(key, undefined);
+        // A tile held is not given up for bytes that cannot be read: it stays, not asked for again until the next refresh.
+        if (failure.kind === "unreadable" && held !== undefined) this.failLoad(key, Infinity);
+        else if (failure.kind === "unreadable") this.finishLoad(key, undefined);
         else this.failLoad(key, failure.retryAfter);
       },
     );
   }
 
-  private finishLoad(key: string, contents: Contents | undefined): void {
-    this.states.delete(key);
+  private finishLoad(key: string, contents: Contents | undefined, isConfirmed = true): void {
+    const isCurrent = this.isCurrentLoad(key);
+    // Drawn, but not known to be the source's since the refresh: the refresh counts it as failed.
+    const isUnconfirmed = isCurrent && !isConfirmed && this.generation > 0;
+    if (!isUnconfirmed) this.states.delete(key);
     if (this.destroyed) {
       contents?.destroy();
       return;
     }
+    if (isCurrent && !isUnconfirmed) this.staleTiles.delete(key);
+    else this.staleTiles.add(key);
+    // What the tile had until now gives way between two frames.
+    this.releaseContents(key);
     if (contents !== undefined) {
+      if (this.emptyTiles.delete(key)) this.filledTiles.add(key);
       this.release(this.cache.set(key, contents, contents.costInBytes, this.wantedTiles));
     } else {
       if (this.emptyTiles.size >= VersionedTileStore.maximumRememberedEmptyTiles) this.emptyTiles.clear();
       this.emptyTiles.add(key);
     }
+    if (isUnconfirmed) {
+      this.failLoad(key, undefined);
+      return;
+    }
     // An empty tile changes no picture, but a load that ended frees a slot
     // the next waiting tile takes on the frame this asks for.
     this.options.invalidate();
+  }
+
+  /** The tile held is still the source's. */
+  private finishUnchanged(key: string): void {
+    if (this.isCurrentLoad(key)) this.staleTiles.delete(key);
+    this.states.delete(key);
+    if (!this.destroyed) this.options.invalidate();
+  }
+
+  /** Whether the load of a tile began after the last refresh: an earlier one may bring what the source had before it. */
+  private isCurrentLoad(key: string): boolean {
+    const state = this.states.get(key);
+    return state?.kind !== "loading" || state.generation === this.generation;
   }
 
   /**
@@ -291,16 +419,27 @@ export class VersionedTileStore<Contents extends VersionedTileContents> {
    * the minute it had grown to offline.
    */
   networkDidReturn(): void {
+    if (this.forgetFailures() && !this.destroyed) this.options.invalidate();
+  }
+
+  /** Whether any tile was waiting out a pause. */
+  private forgetFailures(): boolean {
     let released = false;
     for (const [key, state] of this.states) {
       if (state.kind !== "failed") continue;
       this.states.delete(key);
       released = true;
     }
-    if (released && !this.destroyed) this.options.invalidate();
+    return released;
   }
 
   private failLoad(key: string, retryAfter: number | undefined): void {
+    if (!this.isCurrentLoad(key)) {
+      // The failure is of a time before the refresh: the tile is asked for anew.
+      this.states.delete(key);
+      if (!this.destroyed) this.options.invalidate();
+      return;
+    }
     const state = this.states.get(key);
     const attempts = state?.kind === "loading" ? state.failedAttempts + 1 : 1;
     const pause = Math.min(VersionedTileStore.retryMaximumDelay, VersionedTileStore.retryBaseDelay * 2 ** (attempts - 1));
@@ -311,6 +450,7 @@ export class VersionedTileStore<Contents extends VersionedTileContents> {
     // The slot is free now, and the pause's end must draw a frame:
     // on-demand rendering would otherwise wait for a gesture.
     this.options.invalidate();
+    if (!Number.isFinite(delay)) return;
     this.schedule(delay, () => {
       if (!this.destroyed) this.options.invalidate();
     });
@@ -322,6 +462,11 @@ export class VersionedTileStore<Contents extends VersionedTileContents> {
     if (time - this.lastWarning < 60) return;
     this.lastWarning = time;
     this.warn(message);
+  }
+
+  private releaseContents(key: string): void {
+    const entry = this.cache.remove(key);
+    if (entry !== undefined) entry.value.destroy();
   }
 
   private release(entries: readonly { readonly value: Contents }[]): void {

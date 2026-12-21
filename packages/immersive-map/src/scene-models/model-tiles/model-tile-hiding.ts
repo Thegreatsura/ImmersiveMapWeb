@@ -1,0 +1,78 @@
+// Copyright (c) 2025-2026 Artem Bobkin.
+// SPDX-License-Identifier: MIT
+
+/**
+ * The models of the model tiles the app has hidden by their ids
+ * (`ImmersiveMap.setHiddenModelIDs`): a page that shows another model of a
+ * building in its place, as a scene model, before the tiles have it. Not in
+ * Swift.
+ *
+ * A model is a range of its tile's index buffer, so hiding one loads and
+ * writes nothing: the frame draws the tile's other ranges, in the world pass
+ * and in the shadow map.
+ */
+
+import { modelRuns } from "./model-tile-culling.ts";
+import type { ModelTileMesh, ModelTileModel } from "./model-tile-mesh.ts";
+
+/** The one seam between the model tiles and whoever holds the hidden ids, the map. The frame reads it once. */
+export interface HiddenModelTileModelsSource {
+  /** Another set after every change, never the last one written to. */
+  readonly modelIDs: ReadonlySet<string>;
+}
+
+/** The ids the app hid, the map's side of it: kept across the map's renderers and through a change of the settings. */
+export class HiddenModelTileModels implements HiddenModelTileModelsSource {
+  private ids: ReadonlySet<string> = new Set();
+
+  constructor(private readonly requestFrame: () => void) {}
+
+  get modelIDs(): ReadonlySet<string> {
+    return this.ids;
+  }
+
+  /** Hides the models of `ids` and no others. The map is asked for a frame when the set is another. */
+  setModelIDs(ids: Iterable<string>): void {
+    const next = new Set(ids);
+    if (next.size === this.ids.size && [...next].every((id) => this.ids.has(id))) return;
+    this.ids = next;
+    this.requestFrame();
+  }
+}
+
+/**
+ * What is left of a tile some of whose models are hidden. The object is the
+ * tile's identity as a caster (`ShadowCasterKeyPlacement.resident`): the same
+ * one while the same models are left, so the shadow map renders again when
+ * they change and only then.
+ */
+export interface ModelTileCut {
+  readonly models: readonly ModelTileModel[];
+  /** Every triangle left, runs of first triangle and count. */
+  readonly runs: readonly number[];
+}
+
+/** The cuts of the tiles drawn, kept while the hidden ids stay. */
+export class ModelTileCuts {
+  private ids: ReadonlySet<string> = new Set();
+  private cuts = new WeakMap<ModelTileMesh, { readonly ids: ReadonlySet<string>; readonly cut: ModelTileCut | undefined }>();
+
+  /** The frame's hidden ids. */
+  update(ids: ReadonlySet<string>): void {
+    this.ids = ids;
+  }
+
+  /** What the frame draws of a tile, `undefined` for the whole of it. A tile whose table does not cut it into models (`cullModels`) draws whole. */
+  cut(mesh: ModelTileMesh): ModelTileCut | undefined {
+    const { ids } = this;
+    if (ids.size === 0) return undefined;
+    const known = this.cuts.get(mesh);
+    if (known?.ids === ids) return known.cut;
+    const models = mesh.models.filter((model) => !ids.has(model.id));
+    const last = known?.cut;
+    const isSame = last !== undefined && last.models.length === models.length && last.models.every((model, i) => model === models[i]);
+    const cut = models.length === mesh.models.length ? undefined : isSame ? last : { models, runs: modelRuns(models) };
+    this.cuts.set(mesh, { ids, cut });
+    return cut;
+  }
+}

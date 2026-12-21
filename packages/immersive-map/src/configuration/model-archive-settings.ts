@@ -56,7 +56,12 @@ export interface ModelArchiveSettings {
    * can live there. Null, for none, as in the day's file.
    */
   readonly archiveURL: string | null;
-  /** HTTP header fields added to every request, for a tile by address or for the archive, for credentials that travel as headers. */
+  /**
+   * HTTP header fields added to every request, for a tile by address or for
+   * the archive, for credentials that travel as headers. Other headers apply
+   * live: the tiles are asked for again by them, the ones drawn staying until
+   * their new contents are in (`ImmersiveMap.refreshModelTiles`).
+   */
   readonly requestHeaders: Readonly<Record<string, string>>;
   /**
    * The GPU memory the loaded model tiles may hold. The tiles in view stay
