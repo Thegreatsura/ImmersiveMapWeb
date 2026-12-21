@@ -47,6 +47,8 @@
  * trees, which read the roofs.
  */
 
+import { Frustum } from "../camera/frustum.ts";
+import type { Vec3 } from "../math/vec.ts";
 import { ImmersiveMapProjection } from "../geo/immersive-map-projection.ts";
 import { type Mat4, mat4Multiply } from "../math/matrix.ts";
 import type { RenderLayer } from "../render/core/render-layer.ts";
@@ -69,6 +71,7 @@ import { quartersOutsideDisc, visibleQuarters } from "../tile/visibility/quarter
 import { TileDemandPriorityMath } from "../tile/visibility/tile-demand-priority-math.ts";
 import { ExtrusionRise } from "../utils/extrusion-rise.ts";
 import { BuildingRoofCoverage, coarsestRaisedZoom, placeBuildingTiles } from "./building-coverage.ts";
+import { drawBuildingBlocks } from "./building-draw-blocks.ts";
 import { BuildingIndexCopier } from "./building-index-copier.ts";
 import { type BuildingLifts, BuildingReliefLifts } from "./building-relief-lifts.ts";
 import type { BuildingTile } from "./building-tile.ts";
@@ -89,9 +92,8 @@ const flatHeightScale = 0.001;
  * How many times the shadow map is drawn again while a tile rises: its
  * shadows grow in these steps (every 0.1 s over a rise of 0.6 s), not
  * every frame, so a frame of a rising city pays for a caster pass only now
- * and then. Not in Swift, which draws the casters again every frame of the
- * rise. A step adds over the kept shadow map the
- * tiles that rose alone (`ShadowCasterPassPlan.added`).
+ * and then. A change of step invalidates the shadow of the previous
+ * height, since a rising overhang can leave some of it uncovered.
  */
 export const riseShadowSteps = 6;
 
@@ -138,6 +140,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
   private liftSignature = 0;
   private signature = 0;
   private readonly styleGroups = new WeakMap<BuildingTile, GPUBindGroup>();
+  private readonly blockClip = new Frustum();
   private readonly model: Mat4 = new Float64Array(16);
   private readonly composed: Mat4 = new Float64Array(16);
 
@@ -184,7 +187,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
   /**
    * The relief's lifts: a lift redraws the shadow map. The rise steps
    * (`riseShadowSteps`) travel in each placement's `riseStep` (`casters`),
-   * so a step adds the tiles that rose over the map.
+   * so the pass can update the area of the tiles that rose.
    */
   get shadowRiseSignature(): number {
     return this.liftSignature;
@@ -300,7 +303,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
   private caster({ tile, placeIn, quarters, riseStep }: DrawnTile): ShadowCasterKeyPlacement {
     const indices = this.hidden.indices(tile);
     const resident = indices.kind === "whole" ? tile : indices.kind === "working" ? indices.buffer : hiddenWhole;
-    return { resident, placeIn, quarters, riseStep };
+    return { resident, placeIn, quarters, riseStep, bounds: tile.bounds, hidden: this.models.drawnModelIDs };
   }
 
   /** The working index buffers the frame draws from, made and filled before its passes. */
@@ -388,6 +391,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
     const draws = context.drawParameters.bindGroup(this.pipelines.drawLayout);
     pass.setBindGroup(1, draws);
     const { projectionView } = this.state();
+    this.blockClip.update(projectionView);
     const ceiling = standingCeiling(flatRenderState.renderMapSize);
     let selectedRelief: boolean | undefined;
     this.drawn.forEach((drawn, i) => {
@@ -396,7 +400,8 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
       if (indices.kind === "none") return;
       const { geometry } = tile;
       const { x, y, z } = tile.tile;
-      const [ox, oy, size] = ImmersiveMapProjection.flatTileOriginAndSize(x, y, z, placeIn.worldWrap, flatRenderState.pan, flatRenderState.renderMapSize);
+      const square = ImmersiveMapProjection.flatTileOriginAndSize(x, y, z, placeIn.worldWrap, flatRenderState.pan, flatRenderState.renderMapSize);
+      const [ox, oy, size] = square;
       // On the relief the buildings stand on the terrain, so their ceiling is the frame's highest ground too.
       const quarters = lifts === undefined ? visibleQuarters(projectionView, ox, oy, size, ceiling, drawn.quarters, geometry.quarterIndexStarts.length === 5) : drawn.quarters;
       if (quarters === 0) return;
@@ -411,7 +416,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
       // it is not tested (the coverage never overlaps), it keeps the
       // reference shaped like every other tile pass's.
       pass.setStencilReference(TileSourceStencilPriority.reference(z) | TileSourceStencilPriority.surfaceMaskBit);
-      this.drawRuns(pass, tile, indices, instances[i]!, quarters);
+      this.drawRuns(pass, tile, indices, instances[i]!, quarters, square, lifts === undefined ? drawn.heightScale : undefined);
     });
   }
 
@@ -432,6 +437,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
     const region = plan?.region;
     const added = region === undefined ? plan?.added : undefined;
     const cullingProjectionView = region?.cullingProjectionView ?? lightProjectionView;
+    this.blockClip.update(cullingProjectionView, "clamp");
     const hole = plan?.hole;
     for (const drawn of this.drawn) {
       if (drawn.riseStep <= 0) continue;
@@ -442,7 +448,8 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
       // A caster whose box lies outside the window's square in the light's
       // view casts outside it too: the light projects along its own direction.
       const { x, y, z } = tile.tile;
-      const [ox, oy, size] = ImmersiveMapProjection.flatTileOriginAndSize(x, y, z, placeIn.worldWrap, flatRenderState.pan, flatRenderState.renderMapSize);
+      const square = ImmersiveMapProjection.flatTileOriginAndSize(x, y, z, placeIn.worldWrap, flatRenderState.pan, flatRenderState.renderMapSize);
+      const [ox, oy, size] = square;
       const byQuarters = tile.geometry.quarterIndexStarts.length === 5;
       let quarters = lifts === undefined ? visibleQuarters(cullingProjectionView, ox, oy, size, ceiling, drawn.quarters, byQuarters) : drawn.quarters;
       // The hole holds the longest shadow on the plane: a building lifted
@@ -457,7 +464,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
       const record = this.writeRecord(context, drawn, drawn.riseStep, lightProjectionView);
       const draws = context.drawParameters.bindGroup(this.pipelines.drawLayout);
       if (draws !== boundDraws) pass.setBindGroup(1, (boundDraws = draws));
-      this.drawRuns(pass, tile, indices, record.instance, quarters);
+      this.drawRuns(pass, tile, indices, record.instance, quarters, square, lifts === undefined ? drawn.riseStep : undefined);
     }
   }
 
@@ -493,7 +500,10 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
    * one: from the tile's own indices, or from its working buffer when the
    * frame leaves some buildings out.
    */
-  private drawRuns(pass: GPURenderPassEncoder, { buffer, geometry }: BuildingTile, indices: HiddenBuildingIndices, instance: number, quarters: number): void {
+  private drawRuns(
+    pass: GPURenderPassEncoder, { buffer, geometry, blocks }: BuildingTile,
+    indices: HiddenBuildingIndices, instance: number, quarters: number, square: Vec3, height: number | undefined,
+  ): void {
     pass.setVertexBuffer(0, buffer, geometry.vertexOffset, geometry.vertexByteCount);
     const working = indices.kind === "working" ? indices : undefined;
     pass.setIndexBuffer(working?.buffer ?? buffer, geometry.indexFormat);
@@ -501,7 +511,14 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
     const firstIndex = working === undefined ? geometry.firstIndex : 0;
     for (const [start, end] of quarterRuns(working?.quarterStarts ?? geometry.quarterIndexStarts, [0, indexCount], quarters)) {
       const count = Math.min(end, indexCount) - start;
-      if (count > 0) pass.drawIndexed(count, 1, firstIndex + start, 0, instance);
+      if (count <= 0) continue;
+      if (blocks === undefined || working !== undefined || height === undefined) {
+        pass.drawIndexed(count, 1, firstIndex + start, 0, instance);
+        continue;
+      }
+      drawBuildingBlocks(blocks, this.blockClip, start, start + count, ...square, height, (from, length) => {
+        pass.drawIndexed(length, 1, firstIndex + from, 0, instance);
+      });
     }
   }
 

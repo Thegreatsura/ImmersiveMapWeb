@@ -76,7 +76,9 @@ const textRunCounts = { glyphRunCount: 0, poiIconRunCount: 0, routeShieldRunCoun
 function treeTile(device: GPUDevice, count: number): GpuTile {
   const slots = arenaSlots(textRunCounts);
   const spans = slots.map(({ kind }) => (kind === "treeInstances" ? { byteOffset: 0, byteCount: count * 16, elementCount: count, indexWidth: 4 } : { byteOffset: 0, byteCount: 0, elementCount: 0, indexWidth: 4 }));
-  return { buffer: device.createBuffer({ label: "arena", size: count * 16, usage: 0 }), treeBytes: new Uint8Array(count * 16), meta: { spans, textRunCounts, treeQuarterStarts: [] } } as unknown as GpuTile;
+  const words = new Uint32Array(count * 4);
+  for (let i = 0; i < count; i++) words[i * 4 + 3] = i % 2;
+  return { buffer: device.createBuffer({ label: "arena", size: count * 16, usage: 0 }), treeBytes: new Uint8Array(words.buffer), meta: { spans, textRunCounts, treeQuarterStarts: [] } } as unknown as GpuTile;
 }
 
 function drawTrees(tile: Tile, options: { landed?: readonly TreeKind[]; zoom?: number; isEnabled?: boolean } = {}) {
@@ -126,6 +128,7 @@ describe("TreeSubsystem", () => {
   test("a shared tile draws twice, each kind from a slot of its own", () => {
     const { world, uniforms, meshes } = drawTrees(shared);
     expect(world.map((d) => d.dynamicOffset)).toEqual([0, TREE_TILE_SLOT_BYTES]);
+    expect(world.map((d) => d.instanceCount)).toEqual([20, 20]);
     const kinds = world.map((d) => d.indexBuffer.label as TreeKind);
     expect(new Set(kinds)).toEqual(new Set(zones.stands(shared).map((s) => s.kind)));
     const shares = new Map(zones.stands(shared).map((s) => [s.kind, s.share]));

@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
+import type { ShadowCasterBounds } from "./shadow-caster-region.ts";
 import type { GroundReliefShadowSignature } from "../tile/relief/frame/ground-relief-frame.ts";
 import { type ShadowCascadeSlot, shadowCascadeSlots } from "./shadow-cascade-atlas.ts";
 import type { ShadowFrameState } from "./shadow-frame-state.ts";
@@ -20,8 +21,8 @@ export interface ShadowCasterHole {
 /**
  * How one window's caster pass runs this frame. With `added` the pass keeps
  * the slice as it was rendered and changes only what the casters changed:
- * `added` names the casters that arrived or grew taller since, `removed`
- * the ones that left (or stand lower). Without removals the added casters
+ * `added` names the casters that arrived, `removed` the ones that left.
+ * A new rise step replaces the previous one. Without removals the added casters
  * are drawn over the kept depth. With removals the part of the slice the
  * changed casters cover is cleared and drawn again (`region`, made by
  * `ShadowFrameRuntime`). `added` undefined clears the slice and draws every
@@ -70,13 +71,9 @@ export interface ShadowCasterPlace {
  * refit, and the fitted centre snaps to whole texels in pan-anchored space,
  * so a refit moves the window by whole texels.
  *
- * A change of the casters alone does not clear the slice. Casters that
- * only arrived or rose a step are drawn over the kept depth, which is then
- * exactly the map of all of them, since a taller building holds the shorter
- * one and the depth keeps the nearest occluder. Casters that left clear
- * the part of the slice they covered, which is drawn again
- * (`ShadowCasterPassPlan`). Not in Swift, which draws the whole map again
- *.
+ * New casters draw over the kept depth. Departing casters and changes
+ * of height invalidate the part they covered (`ShadowCasterPassPlan`).
+ * A raised base or an overhang can uncover texels of the previous step.
  *
  * The far window leaves out the casters whose whole shadow falls where the
  * receivers read the near window alone (`farCasterHoleShare`), and goes
@@ -154,6 +151,18 @@ export class ShadowMapReuseController {
       if ((slot === "near" ? inputs.near : inputs.far) === undefined) {
         this.fits.delete(slot);
         continue;
+      }
+      // A steep view can see past the near window. A view looking down
+      // often fits both footprints in its sharper slice. Keep the far
+      // fade in that case. Relief still gets both of its caster passes.
+      if (slot === "far" && inputs.far !== undefined && input.groundHeights === undefined) {
+        const near = this.fits.get("near");
+        if (near !== undefined && R.fitCovers(near, inputs, "far", ShadowMapReuseController.radiusMargin)) {
+          this.fits.delete("far");
+          this.farDeferred = false;
+          this.casterRenderDeferred.delete("far");
+          return R.materialize(this.fits, { ...inputs, near: inputs.far, far: undefined });
+        }
       }
       const cached = this.fits.get(slot);
       if (cached !== undefined && R.fitCovers(cached, inputs, slot, ShadowMapReuseController.radiusMargin)) continue;
@@ -311,15 +320,15 @@ export class ShadowMapReuseController {
    */
   static casterKeys(placements: readonly ShadowCasterKeyPlacement[]): Set<string> {
     const keys = new Set<string>();
-    for (const p of placements) keys.add(ShadowMapReuseController.casterKey(p));
+    // A tile still at step zero casts nothing, including on a freshly drawn slice.
+    for (const p of placements) if (p.riseStep !== 0) keys.add(ShadowMapReuseController.casterKey(p));
     return keys;
   }
 
   /**
    * One caster's key: its resident tile object, the slot it draws in, the
    * world copy, the quarters it casts from, and the step of its rise it
-   * casts at (`riseStep`, 1 for a building at full height). A caster rising
-   * a step is the same caster grown (`addedCasters`).
+   * casts at (`riseStep`, 1 for a building at full height).
    */
   static casterKey(placement: ShadowCasterKeyPlacement): string {
     const t = placement.placeIn.tile;
@@ -337,6 +346,9 @@ export class ShadowMapReuseController {
 /** What a caster's key is made of (`ShadowMapReuseController.casterKey`). */
 export interface ShadowCasterKeyPlacement {
   readonly resident: object;
+  /** Optional geometry for scissoring an update, independent of the resident's lifetime. */
+  readonly bounds?: ShadowCasterBounds | undefined;
+  readonly hidden?: ReadonlySet<string> | undefined;
   readonly placeIn: { readonly tile: { readonly x: number; readonly y: number; readonly z: number }; readonly worldWrap: number };
   readonly quarters: number;
   /** The step of its rise the caster casts at, 1 (the default) at full height. */
@@ -345,9 +357,8 @@ export interface ShadowCasterKeyPlacement {
 
 /**
  * How the casters changed since a window's slice was drawn: the casters
- * that arrived or rose a step (`added`), and the ones that left or stand
- * lower (`removed`). A caster a step higher is the same key up to the step
- * and only adds. `undefined` when more than the casters changed (the
+ * that arrived (`added`) and the ones that left (`removed`). A change
+ * of step is both. `undefined` when more than the casters changed (the
  * lifts' heights, the terrain), which clears the slice.
  */
 function casterChange(previous: RenderedWindow, next: RenderedWindow): { added: ReadonlySet<string>; removed: readonly string[] } | undefined {
@@ -355,18 +366,8 @@ function casterChange(previous: RenderedWindow, next: RenderedWindow): { added: 
   if (!sameTerrain(previous.terrain, next.terrain)) return undefined;
   const added = new Set<string>();
   for (const key of next.casterKeys) if (!previous.casterKeys.has(key)) added.add(key);
-  const grown = new Map<string, number>();
-  for (const key of added) {
-    const cut = key.lastIndexOf("|");
-    grown.set(key.slice(0, cut), Number(key.slice(cut + 1)));
-  }
   const removed: string[] = [];
-  for (const key of previous.casterKeys) {
-    if (next.casterKeys.has(key)) continue;
-    const cut = key.lastIndexOf("|");
-    const step = grown.get(key.slice(0, cut));
-    if (step === undefined || !(step > Number(key.slice(cut + 1)))) removed.push(key);
-  }
+  for (const key of previous.casterKeys) if (!next.casterKeys.has(key)) removed.push(key);
   return { added, removed };
 }
 

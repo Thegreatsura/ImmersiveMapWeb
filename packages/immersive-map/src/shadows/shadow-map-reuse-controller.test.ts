@@ -39,7 +39,7 @@ function makeProjectionView(eye: Vec3): Mat4 {
   return mat4Multiply(new Float64Array(16), projection, view);
 }
 
-function resolve(controller: ShadowMapReuseController, options: { eye?: Vec3; pan?: Vec2; scene?: SceneSettings } = {}): ShadowFrameState | undefined {
+function resolve(controller: ShadowMapReuseController, options: { eye?: Vec3; pan?: Vec2; scene?: SceneSettings; groundHeights?: [number, number] } = {}): ShadowFrameState | undefined {
   const eye = options.eye ?? baseEye;
   return controller.resolveFrameState({
     renderSurfaceMode: "flat",
@@ -50,6 +50,7 @@ function resolve(controller: ShadowMapReuseController, options: { eye?: Vec3; pa
     renderMapSize,
     zoom,
     scene: options.scene ?? scene,
+    groundHeights: options.groundHeights,
   });
 }
 
@@ -73,6 +74,21 @@ function projectUV(m: Mat4, p: Vec3): Vec2 {
 }
 
 describe("ShadowMapReuseController", () => {
+  test("one slice covering both footprints keeps the far fade, until the view widens", () => {
+    const controller = new ShadowMapReuseController();
+    const eye: Vec3 = [0, 0, 0.7];
+    const two = resolve(controller, { eye, groundHeights: [0, 0] })!;
+    expect(two.farLightProjectionView).toBeDefined();
+    const one = resolve(controller, { eye })!;
+    expect(one.farLightProjectionView).toBeUndefined();
+    expect(one.shadowUniform.near.fadeStartDistance).toBe(two.shadowUniform.far.fadeStartDistance);
+    expect(one.shadowUniform.near.fadeEndDistance).toBe(two.shadowUniform.far.fadeEndDistance);
+    expect(one.lightProjectionView).toEqual(two.lightProjectionView);
+    const wide = resolve(controller, { eye: [0, -0.7, 0.2] })!;
+    expect(wide.farLightProjectionView).toBeDefined();
+    expect(plan(controller, new Set(), { slot: "far" })).toBe(true);
+  });
+
   test("a hold renders once and then reuses", () => {
     const controller = new ShadowMapReuseController();
     const keys = keysOf([{}]);
@@ -306,7 +322,15 @@ describe("ShadowMapReuseController, a change of the casters alone", () => {
     expect(controller.passPlan("near")!.removed).toEqual([]);
   });
 
-  test("a caster rising a step only adds", () => {
+  test("a building at step zero has no shadow to remove", () => {
+    const placement = { resident: {}, placeIn: { tile: tileOf(0), worldWrap: 0 }, quarters: 15 };
+    const first = ShadowMapReuseController.casterKeys([{ ...placement, riseStep: 0 }]);
+    expect(first.size).toBe(0);
+    const standing = ShadowMapReuseController.casterKeys([placement, { ...placement, riseStep: 1 }]);
+    expect(standing.size).toBe(1);
+  });
+
+  test("a rising caster clears its old shadow, including a base lifted off the ground", () => {
     const controller = new ShadowMapReuseController();
     const a = {};
     resolve(controller);
@@ -314,7 +338,7 @@ describe("ShadowMapReuseController, a change of the casters alone", () => {
     resolve(controller);
     expect(plan(controller, new Set([keyOf(a, 0, 1 / 2)]))).toBe(true);
     expect([...controller.passPlan("near")!.added!]).toEqual([keyOf(a, 0, 1 / 2)]);
-    expect(controller.passPlan("near")!.removed).toEqual([]);
+    expect(controller.passPlan("near")!.removed).toEqual([keyOf(a, 0, 1 / 3)]);
   });
 
   test("casters that leave, or stand lower, are removals", () => {
@@ -451,7 +475,8 @@ describe("ShadowMapReuseController, the step of the world's size at a whole zoom
   // The same camera over the same ground, one whole zoom in: the flat world
   // is twice the size, and every length of the frame with it.
   const frame = (scale: number) => {
-    const eye: Vec3 = [baseEye[0] * scale, baseEye[1] * scale, baseEye[2] * scale];
+    // Tilt far enough to need two slices on both sides of the zoom step.
+    const eye: Vec3 = [0, -0.7 * scale, 0.2 * scale];
     return {
       renderSurfaceMode: "flat" as const,
       projectionView: makeProjectionView(eye),

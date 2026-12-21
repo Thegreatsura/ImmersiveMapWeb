@@ -12,8 +12,8 @@
  * passes: a caster pass a window whose slice went stale, then the ground's
  * mask. The receivers read the gated state (`frameState`), so the passes and
  * the samplers never disagree within a frame. A pass whose casters alone
- * changed keeps its slice: the casters that arrived or rose are drawn over
- * it, and where casters left, the rectangle they covered is cleared and
+ * changed keeps its slice: new casters draw over it, and where casters
+ * left or changed height, the rectangle they covered is cleared and
  * drawn again (`ShadowCasterPassPlan`, `ShadowCasterRegionResolver`).
  */
 
@@ -24,7 +24,7 @@ import { writeGroundShadowMaskUniform, GroundShadowMaskUniformLayout } from "./g
 import { ShadowCascadeAtlas, type ShadowCascadeSlot } from "./shadow-cascade-atlas.ts";
 import { ShadowFrameState } from "./shadow-frame-state.ts";
 import type { ShadowFrameInput } from "./shadow-frame-state-resolver.ts";
-import { ShadowCasterRegionResolver } from "./shadow-caster-region.ts";
+import { ShadowCasterRegionResolver, type ShadowCasterSnapshot } from "./shadow-caster-region.ts";
 import { ShadowGpuResources } from "./shadow-gpu-resources.ts";
 import { standingCeiling } from "../tile/subsystems/standing-frame.ts";
 import { type ShadowCasterKeyPlacement, type ShadowCasterPassPlan, ShadowMapReuseController } from "./shadow-map-reuse-controller.ts";
@@ -64,6 +64,7 @@ const noShadowPasses: ShadowPassPlan = { casterPasses: [], groundShadowMask: und
 
 export class ShadowFrameRuntime {
   readonly resources: ShadowGpuResources;
+  private readonly renderedBounds = new Map<ShadowCascadeSlot, ShadowCasterSnapshot>();
   private readonly reuse = new ShadowMapReuseController();
   private resolved: ShadowFrameState | undefined;
   /** What the frame's windows were resolved from: the pan, the map size and the relief's heights the caster regions are measured by. */
@@ -125,7 +126,9 @@ export class ShadowFrameRuntime {
     this.holdsDisabled = false;
 
     const textureIdentity = this.resources.ensureShadowMap(state.mapResolution);
-    const casterKeys = ShadowMapReuseController.casterKeys(modelCasters.length === 0 ? frame.buildingPlacements : [...frame.buildingPlacements, ...modelCasters]);
+    const placements = modelCasters.length === 0 ? frame.buildingPlacements : [...frame.buildingPlacements, ...modelCasters];
+    const casterKeys = ShadowMapReuseController.casterKeys(placements);
+    let bounds: ShadowCasterSnapshot | undefined;
     const casterPasses: { layer: ShadowPassPlan["casterPasses"][number]["layer"]; view: GPUTextureView; keepsDepth: boolean }[] = [];
     const passPlans = new Map<ShadowCascadeSlot, ShadowCasterPassPlan>();
     // A window whose casters alone changed (a tile landing, the rise) may
@@ -144,7 +147,12 @@ export class ShadowFrameRuntime {
         mayDeferCasterChange: slot === mayDefer,
       });
       if (!renders) continue;
-      const passPlan = this.withRegion(slot, state, this.reuse.passPlan(slot));
+      // A deferred window still contains the geometry of its last actual draw.
+      bounds ??= ShadowCasterRegionResolver.snapshot(placements);
+      const passPlan = this.withRegion(slot, state, this.reuse.passPlan(slot), bounds);
+      this.renderedBounds.set(slot, bounds);
+      const scissor = passPlan?.region?.scissor;
+      if (scissor && (scissor[2] === 0 || scissor[3] === 0)) continue;
       if (passPlan !== undefined) passPlans.set(slot, passPlan);
       // A pass changing some casters keeps the depth its slice holds, and
       // with removals clears the rectangle they covered first.
@@ -167,19 +175,22 @@ export class ShadowFrameRuntime {
 
   /**
    * A plan with removals gets the rectangle of the slice its changed casters
-   * cover, measured from the tiles' ground (or the lowest terrain) to the
-   * highest roof: too large a rectangle makes it a full pass.
+   * cover. Lifted geometry uses the ground and roof limits instead of
+   * tile-local bounds. Too large a rectangle makes it a full pass.
    */
-  private withRegion(slot: ShadowCascadeSlot, state: ShadowFrameState, plan: ShadowCasterPassPlan | undefined): ShadowCasterPassPlan | undefined {
+  private withRegion(slot: ShadowCascadeSlot, state: ShadowFrameState, plan: ShadowCasterPassPlan | undefined, bounds: ShadowCasterSnapshot): ShadowCasterPassPlan | undefined {
     const input = this.input;
     if (plan?.added === undefined || plan.removed.length === 0 || input === undefined) return plan;
     const lightProjectionView = ShadowFrameState.lightProjectionView(state, slot);
     const ground = input.groundHeights ?? [0, 0];
     const heights: [number, number] = [Math.min(ground[0], 0), Math.max(ground[1], 0) + standingCeiling(input.renderMapSize)];
+    const boxes = input.groundHeights === undefined
+      ? ShadowCasterRegionResolver.changedBounds(plan.removed, plan.added, this.renderedBounds.get(slot), bounds)
+      : undefined;
     const region =
       lightProjectionView === undefined
         ? undefined
-        : ShadowCasterRegionResolver.resolve([...plan.removed, ...plan.added], lightProjectionView, input.flatRenderPan, input.renderMapSize, heights, state.mapResolution);
+        : ShadowCasterRegionResolver.resolve([...plan.removed, ...plan.added], lightProjectionView, input.flatRenderPan, input.renderMapSize, heights, state.mapResolution, boxes);
     if (region === undefined) {
       this.reuse.redrawWhole(slot);
       return this.reuse.passPlan(slot);
@@ -189,6 +200,7 @@ export class ShadowFrameRuntime {
 
   /** Forgets the rendered windows: the next frame with shadows draws them again. */
   reset(): void {
+    this.renderedBounds.clear();
     this.reuse.reset();
   }
 
