@@ -38,9 +38,9 @@
  * Also not in Swift, for the same budget: the world pass draws only the
  * models of a tile in view whose outline holds a sample
  * (`visibleModelRuns`), and of a standing tile only the triangles that
- * draw a sample, culled on the GPU each frame the camera moves
- * (`ModelTileTriangleCuller`). Neither changes a pixel. The shadow casters
- * draw their tiles whole.
+ * draw a sample, when GPU triangle culling is active
+ * (`ModelTileTriangleCuller`). The casters use their own runs, bounded by
+ * the light's window and the rectangle being updated in it.
  *
  * The models the app has hidden (`ModelTileCuts`) are left out of both: the
  * tile draws and casts what is left of it, as another caster, and its
@@ -75,6 +75,7 @@ import { type ModelTileCut, ModelTileCuts } from "./model-tile-hiding.ts";
 import type { ModelTileMesh, ModelTileUploader } from "./model-tile-mesh.ts";
 import { type ModelTileCoverage, modelTilePlacement, wantedModelTiles } from "./model-tile-placement.ts";
 import { planModelTiles } from "./model-tile-planner.ts";
+import { intersectShadowRuns, modelShadowRuns } from "./model-shadow-runs.ts";
 import { runTriangleCount, type SampleGrid, sampleGrid, visibleModelRuns } from "./model-tile-culling.ts";
 import type { ModelTileTriangleCuller, TriangleCullJob } from "./model-tile-triangle-culler.ts";
 
@@ -252,7 +253,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     this.frustum.update(input.projectionView);
     this.projectionView = input.projectionView;
     const shadowState = input.shadowFrameState;
-    if (shadowState !== undefined) this.shadowFrustum.update(ShadowFrameState.casterCullingProjectionView(shadowState));
+    if (shadowState !== undefined) this.shadowFrustum.update(ShadowFrameState.casterCullingProjectionView(shadowState), "clamp");
     const center: [number, number, number] = [0, 0, 0];
     const grid = sampleGrid(this.sampleCount);
     this.depthBias = settings.depthBias(context.planningZoom);
@@ -286,7 +287,9 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
       const isRising = heightScale < 1;
       const cut = this.cuts.cut(mesh);
       if (cut?.models.length === 0) continue;
-      const item: DrawItem = { mesh, model, isRising, cut, caster: { resident: cut ?? mesh, placeIn, quarters: quartersAll }, footprint, runs: [], drawsCulled: false, triangleCount: 0 };
+      const bounds = { min: mesh.boundsMinimum, max: mesh.boundsMaximum };
+      const caster = { resident: cut ?? mesh, placeIn, quarters: quartersAll, bounds };
+      const item: DrawItem = { mesh, model, isRising, cut, caster, footprint, runs: [], drawsCulled: false, triangleCount: 0 };
       // A tile casts once it has risen.
       if (!isRising && shadowState !== undefined && this.shadowFrustum.isSphereVisible(center, radius)) {
         this.casterItems.push(item);
@@ -405,8 +408,8 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
   }
 
   /**
-   * Depth-only replay of the tiles from the light's camera, both faces, one
-   * draw a tile, or one a run of what is left of it. A pass over a kept slice draws the casters it adds alone,
+   * Depth-only replay from the light's camera, both faces. A pass
+   * over a kept slice draws the casters it adds alone,
    * or every caster over the region it draws again.
    */
   private drawCasters(pass: GPURenderPassEncoder, context: FrameContext, slot: ShadowCascadeSlot): void {
@@ -421,22 +424,23 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
       if (added !== undefined && !added.has(ShadowMapReuseController.casterKey(item.caster))) continue;
       // The hole holds the longest shadow on the plane: a tile whose whole footprint lies in it casts only where the near window is read.
       if (hole !== undefined && footprintInDisc(item.footprint, hole.x, hole.y, hole.radius)) continue;
+      mat4Multiply(this.composed, plan?.region?.cullingProjectionView ?? lightProjectionView, item.model);
+      this.shadowFrustum.update(this.composed, "clamp");
+      const { mesh } = item;
+      const visible = modelShadowRuns(this.shadowFrustum, mesh.models, mesh.boundsMinimum, mesh.boundsMaximum, mesh.indexCount);
+      const runs = item.cut === undefined ? visible : intersectShadowRuns(visible, item.cut.runs);
+      if (runs.length === 0) continue;
       if (!bound) {
         pass.setPipeline(this.pipelines.pipelines.modelTileCaster);
         pass.setBindGroup(0, this.pipelines.emptyGroup);
         bound = true;
       }
-      mat4Multiply(this.composed, lightProjectionView, item.model);
+      if (plan?.region !== undefined) mat4Multiply(this.composed, lightProjectionView, item.model);
       const instance = this.writeRecord(context, this.composed, 0);
       pass.setBindGroup(1, context.drawParameters.bindGroup(this.pipelines.standingDrawLayout));
       pass.setVertexBuffer(0, item.mesh.vertexBuffer);
       pass.setIndexBuffer(item.mesh.indexBuffer, "uint32");
-      if (item.cut === undefined) {
-        pass.drawIndexed(item.mesh.indexCount, 1, 0, 0, instance);
-        continue;
-      }
-      const { runs } = item.cut;
-      for (let run = 0; run < runs.length; run += 2) pass.drawIndexed(runs[run + 1]! * 3, 1, runs[run]! * 3, 0, instance);
+      for (let i = 0; i < runs.length; i += 2) pass.drawIndexed(runs[i + 1]!, 1, runs[i]!, 0, instance);
     }
   }
 

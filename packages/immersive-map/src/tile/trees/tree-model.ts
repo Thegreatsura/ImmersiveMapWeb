@@ -35,6 +35,8 @@ export interface TreeModelContents {
   readonly levels: readonly TreeModelLevel[];
   readonly heightMetres: number;
   readonly radiusMetres: number;
+  /** Farthest vertex from the foot, in multiples of the model's height. */
+  readonly reach: number;
   /** The whole file's size: what the buffer holds. */
   readonly byteCount: number;
 }
@@ -78,6 +80,7 @@ export const TreeModelContents = {
     }
     if (bytes.byteLength < C.headerByteCount + levelCount * C.levelEntryByteCount) throw new TreeModelError("the file is shorter than its level table");
     const levels: TreeModelLevel[] = [];
+    let radiusSquared = 0;
     for (let index = 0; index < levelCount; index++) {
       const entry = C.headerByteCount + index * C.levelEntryByteCount;
       const level: TreeModelLevel = {
@@ -100,8 +103,16 @@ export const TreeModelContents = {
         const vertex = view.getUint16(level.indexOffset + position * C.indexStride, true);
         if (vertex >= level.vertexCount) throw new TreeModelError(`level ${index} names vertex ${vertex} of ${level.vertexCount}`);
       }
+      for (let i = 0; i < level.vertexCount; i++) {
+        const offset = level.vertexOffset + i * C.vertexStride;
+        const x = view.getFloat32(offset, true);
+        const y = view.getFloat32(offset + 4, true);
+        const z = view.getFloat32(offset + 8, true);
+        radiusSquared = Math.max(radiusSquared, x * x + y * y + z * z);
+      }
       levels.push(Object.freeze(level));
     }
-    return Object.freeze({ levels: Object.freeze(levels), heightMetres, radiusMetres, byteCount: bytes.byteLength });
+    const reach = Math.sqrt(radiusSquared) / heightMetres;
+    return Object.freeze({ levels: Object.freeze(levels), heightMetres, radiusMetres, reach, byteCount: bytes.byteLength });
   },
 } as const;
