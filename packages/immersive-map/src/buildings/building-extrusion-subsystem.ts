@@ -412,10 +412,11 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
       }
       pass.setBindGroup(3, lifts ?? this.emptyLifts);
       pass.setBindGroup(2, this.styles(tile));
-      // The surface mask bit where the building lands. The priority below
-      // it is not tested (the coverage never overlaps), it keeps the
-      // reference shaped like every other tile pass's.
-      pass.setStencilReference(TileSourceStencilPriority.reference(z) | TileSourceStencilPriority.surfaceMaskBit);
+      // The surface mask bit where the building lands, the flat surface bit
+      // for one lying on the ground, which the app's layers draw over. The
+      // priority below it is not tested (the coverage never overlaps), it
+      // keeps the reference shaped like every other tile pass's.
+      pass.setStencilReference(TileSourceStencilPriority.reference(z) | (drawn.isFlat ? TileSourceStencilPriority.flatSurfaceBit : TileSourceStencilPriority.surfaceMaskBit));
       this.drawRuns(pass, tile, indices, instances[i]!, quarters, square, lifts === undefined ? drawn.heightScale : undefined);
     });
   }

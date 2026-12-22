@@ -54,6 +54,7 @@ export interface RecordedDraw {
   readonly instanceCount: number;
   readonly firstIndex: number;
   readonly dynamicOffset: number | undefined;
+  readonly stencilReference: number;
 }
 
 export function makeFakePass(): { pass: GPURenderPassEncoder; draws: RecordedDraw[] } {
@@ -61,6 +62,7 @@ export function makeFakePass(): { pass: GPURenderPassEncoder; draws: RecordedDra
   let pipeline = "";
   let indexBuffer: FakeBuffer | undefined;
   let dynamicOffset: number | undefined;
+  let stencilReference = 0;
   const pass = {
     setPipeline: (p: { label: string }) => void (pipeline = p.label),
     setBindGroup: (_index: number, _group: unknown, offsets?: number[]) => {
@@ -68,8 +70,8 @@ export function makeFakePass(): { pass: GPURenderPassEncoder; draws: RecordedDra
     },
     setVertexBuffer: () => undefined,
     setIndexBuffer: (buffer: FakeBuffer) => void (indexBuffer = buffer),
-    setStencilReference: () => undefined,
-    drawIndexed: (indexCount: number, instanceCount = 1, firstIndex = 0) => void draws.push({ pipeline, indexBuffer: indexBuffer!, indexCount, instanceCount, firstIndex, dynamicOffset }),
+    setStencilReference: (reference: number) => void (stencilReference = reference),
+    drawIndexed: (indexCount: number, instanceCount = 1, firstIndex = 0) => void draws.push({ pipeline, indexBuffer: indexBuffer!, indexCount, instanceCount, firstIndex, dynamicOffset, stencilReference }),
   };
   return { pass: pass as unknown as GPURenderPassEncoder, draws };
 }

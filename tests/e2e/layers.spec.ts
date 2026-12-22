@@ -71,3 +71,39 @@ test("the layers of the app's data draw on the globe with no error", async ({ pa
   await page.waitForFunction(() => (window as any).layerFrame?.drawnAppLayers === 1 && (window as any).layerFrame?.pendingLayerMeshes === 0, null, { timeout: 30_000 });
   expect(errors).toEqual([]);
 });
+
+/** The share of the canvas a zone over the whole view paints in its own colour. */
+async function paintedShare(page: Page): Promise<number> {
+  await page.waitForFunction(() => performance.now() - (window as any).mapSettle.lastFrame > 700 && (window as any).mapSettle.loading === 0, null, { timeout: 30_000 });
+  const png = (await page.locator("#map canvas").screenshot()).toString("base64");
+  return page.evaluate(async (data) => {
+    const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const context = new OffscreenCanvas(picture.width, picture.height).getContext("2d")!;
+    context.drawImage(picture, 0, 0);
+    const pixels = context.getImageData(0, 0, picture.width, picture.height).data;
+    let painted = 0;
+    for (let i = 0; i < pixels.length; i += 4) if (pixels[i]! > 240 && pixels[i + 1]! < 15 && pixels[i + 2]! > 240) painted++;
+    return painted / (pixels.length / 4);
+  }, png);
+}
+
+test("a layer lies over the buildings the map draws flat, and under the standing ones", async ({ page }) => {
+  const errors = collectErrors(page);
+  // Zoom 15, the deepest the fixtures have buildings at.
+  await page.goto(`/?archive=${ARCHIVE}&lon=37.6175&lat=55.752&zoom=15&trees=0&shadows=0&hud=0&modelArchive=none`);
+  await page.waitForFunction(() => (window as any).tileStats?.length >= 4, null, { timeout: 30_000 });
+  await page.evaluate(() => {
+    const map = (window as any).map;
+    const corner = (longitude: number, latitude: number) => ({ longitude, latitude });
+    map.layers.register("zone", { identity: "v1", polygons: [{ exterior: [corner(37.55, 55.72), corner(37.68, 55.72), corner(37.68, 55.78), corner(37.55, 55.78)] }] });
+    map.layers.set([{ id: "zone", source: "zone", polygonStyle: { fillColor: [1, 0, 1, 1], strokeColor: [0, 0, 0, 0] } }]);
+  });
+  const standing = await paintedShare(page);
+  // A zoom no camera reaches: every building lies flat, as in the site's editor.
+  await page.evaluate(() => (window as any).map.setSettings((s: any) => s.sceneSettings({ extrusion: { ...s.data.scene.extrusion, buildingsMinimumZoom: 99 } })));
+  const flat = await paintedShare(page);
+  // The rest is the map's names, which stay over a layer.
+  expect(flat).toBeGreaterThan(0.9);
+  expect(standing).toBeLessThan(flat - 0.1);
+  expect(errors).toEqual([]);
+});

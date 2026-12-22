@@ -83,7 +83,7 @@ export class HorizonPipeline {
           depthCompare: groundSide ? "greater" : "less-equal",
           stencilFront: keep,
           stencilBack: keep,
-          stencilReadMask: groundSide ? TileSourceStencilPriority.surfaceMaskBit : 0,
+          stencilReadMask: groundSide ? TileSourceStencilPriority.coveredMask : 0,
           stencilWriteMask: 0,
         },
         multisample: { count: sampleCount },

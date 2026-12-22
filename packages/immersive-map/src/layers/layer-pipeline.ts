@@ -45,7 +45,7 @@ export const LAYER_CORNER_SLOTS = 16;
  * Where the layers sit in the ground's far-plane depth band (the Swift
  * `LayerDepth`): a step behind the labels painted on the map, which draw over
  * them, and nearer than the ground and the roads, so a layer lies over those
- * and every building and model stays in front of it.
+ * and every standing building and model stays in front of it.
  */
 export const LayerDepth = {
   depth: 1 - GlobeSurfaceDepthRank.appLayersRank * GlobeSurfaceDepthRank.layerDepthStep,
@@ -102,10 +102,11 @@ const pointBuffers: GPUVertexBufferLayout[] = [
  * (`over`) or is, so the relief nearer the camera hides it (`behind`,
  * `ImmersiveMapLayer.hidesBehindTerrain`). Both test the surface mask bit
  * the buildings, the models and the trees raise where they stand
- * (`TileSourceStencilPriority`), as the roads do, so whatever stands in front
- * of a layer covers it, and neither writes depth or stencil. The stencil
- * reference is zero. A line is solid and its shape is its geometry, so it
- * draws without blending.
+ * (`TileSourceStencilPriority`), so whatever stands in front of a layer
+ * covers it, and neither writes depth or stencil. A building lying flat
+ * raises another bit, which a layer does not test: it is ground to the
+ * layer. The stencil reference is zero. A line is solid and its shape is its
+ * geometry, so it draws without blending.
  *
  * The pipelines are compiled once a layer first has something to draw, so a
  * map without layers compiles none of them.

@@ -145,7 +145,7 @@ describe("TreeSubsystem", () => {
 
   test("the shadows are the same models laid into the ground shadow mask, and nothing in the roads' layer", () => {
     const { world, shadows, roads } = drawTrees(shared);
-    expect(shadows).toEqual(world.map((draw) => ({ ...draw, pipeline: "tree shadows" })));
+    expect(shadows).toEqual(world.map((draw) => ({ ...draw, pipeline: "tree shadows", stencilReference: 0 })));
     expect(roads).toEqual([]);
   });
 

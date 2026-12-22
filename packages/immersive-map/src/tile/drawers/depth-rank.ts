@@ -63,11 +63,19 @@ export const TileSourceStencilPriority = {
   /** The reference of a source, 1 to 17: the cleared stencil (0) is ground nobody was given. */
   reference: (sourceZoom: number): number => Math.min(Math.max(sourceZoom, 0), 16) + 1,
   /** The bits the priority lives in. */
-  priorityMask: 0x3f,
+  priorityMask: 0x1f,
+  /**
+   * The buildings lying flat raise it in place of the surface mask bit: the
+   * tiles' ground and roads do not paint over them, the layers of the app's
+   * data do.
+   */
+  flatSurfaceBit: 0x20,
   /** A scene model's ground hole. */
   groundHoleBit: 0x40,
   /** The standing surfaces raise it as they draw: nothing lying on the ground paints over them. */
   surfaceMaskBit: 0x80,
+  /** Both bits, what a tile's ground and roads keep off: a building, whether it stands or lies flat. */
+  coveredMask: 0xa0,
 } as const;
 
 /** The share of a road's alpha its edge lines draw with. */

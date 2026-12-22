@@ -14,7 +14,9 @@ import { SceneModelFrameState } from "../render/core/scene-model-frame-state.ts"
 import type { FrameContext } from "../render/frame-engine.ts";
 import type { VersionedTileStore } from "../tile/loading/versioned/versioned-tile-store.ts";
 import type { VisibleTile } from "../tile/placement/place-tile.ts";
+import { TileSourceStencilPriority } from "../tile/drawers/depth-rank.ts";
 import { StandingPipelines } from "../tile/pipelines/standing-pipelines.ts";
+import { flatTileDepthStencil } from "../tile/pipelines/tile-pipeline.ts";
 import type { StandingFrame, StandingFrameState } from "../tile/subsystems/standing-frame.ts";
 import { type Tile, tileKey } from "../tile/tile.ts";
 import { quarterChild } from "../tile/tile-quarters.ts";
@@ -124,6 +126,22 @@ describe("BuildingExtrusionSubsystem", () => {
     expect(scene.subsystem.isRising).toBe(false);
     const { z, x, y } = tile14;
     expect(scene.subsystem.roofs.roofOfLabel(41n, z, x, y, 800 / 4096, 800 / 4096), "a label on a flat building is on the ground").toBe(0);
+  });
+
+  test("the app's layers draw over the buildings lying flat and under the standing ones, the roads over neither", () => {
+    const P = TileSourceStencilPriority;
+    const scene = makeScene([tile14], { buildingsMinimumZoom: 14, riseSeconds: 0.6 });
+    const marks = () => scene.draw().map((d) => d.stencilReference & P.coveredMask);
+    scene.update(lookingAt(tile14), 13.9, 0);
+    expect(marks(), "flat").toEqual([P.flatSurfaceBit]);
+    scene.update(lookingAt(tile14), 14, 1);
+    expect(marks(), "from the first frame of the rise").toEqual([P.surfaceMaskBit]);
+    // The layers test the surface mask bit alone, the roads both.
+    expect(P.flatSurfaceBit & P.surfaceMaskBit).toBe(0);
+    expect(P.flatSurfaceBit | P.surfaceMaskBit).toBe(P.coveredMask);
+    expect(P.coveredMask & (P.priorityMask | P.groundHoleBit)).toBe(0);
+    expect(P.reference(99), "every source's reference fits its bits").toBeLessThanOrEqual(P.priorityMask);
+    expect(flatTileDepthStencil("depth24plus-stencil8", "roadOpaque").stencilReadMask).toBe(P.priorityMask | P.coveredMask);
   });
 
   test("a rise takes its seconds, and the labels' signature follows it", () => {

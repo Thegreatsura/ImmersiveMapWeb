@@ -79,7 +79,7 @@ export function flatTileDepthStencil(format: GPUTextureFormat, tileClass: FlatTi
   // Over a relief what lies on the ground keeps over it by a bias that
   // scales with the slope (the Swift `setDepthBias(-1, slopeScale: -1)`).
   const biased = relief && !opaque && tileClass !== "roadEdgeLines";
-  const readMask = opaque ? TileSourceStencilPriority.priorityMask : TileSourceStencilPriority.priorityMask | TileSourceStencilPriority.surfaceMaskBit;
+  const readMask = opaque ? TileSourceStencilPriority.priorityMask : TileSourceStencilPriority.priorityMask | TileSourceStencilPriority.coveredMask;
   const writesRank = tileClass === "opaqueFills" || tileClass === "roadOpaque" || tileClass === "roadBlended";
   return {
     format,

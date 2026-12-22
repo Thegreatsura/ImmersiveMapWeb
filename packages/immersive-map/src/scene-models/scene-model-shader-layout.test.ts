@@ -59,7 +59,7 @@ describe("the models' GPU contracts", () => {
   test("the ground hole bit sits outside every other stencil use", () => {
     const bit = TileSourceStencilPriority.groundHoleBit;
     expect(bit & TileSourceStencilPriority.priorityMask).toBe(0);
-    expect(bit & TileSourceStencilPriority.surfaceMaskBit).toBe(0);
+    expect(bit & TileSourceStencilPriority.coveredMask).toBe(0);
     expect(bit.toString(2).replace(/0/g, "").length).toBe(1);
     // The stencil is eight bits.
     expect(bit).toBeLessThanOrEqual(0xff);

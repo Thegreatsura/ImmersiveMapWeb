@@ -9,7 +9,8 @@
  *
  * - the buildings and the trees: the scene depth (less-equal, written), and
  *   the surface mask bit raised where they land (`extrudedStencilTestState`),
- *   so nothing lying on the ground paints over them;
+ *   so nothing lying on the ground paints over them. The buildings lying
+ *   flat raise the flat surface bit instead, which the app's layers draw over;
  * - the casters: the scene depth into the shadow map's depth16unorm slice;
  * - the trees' shadows: none. Each is the tree's model laid flat on the
  *   ground along the sun's rays, written into the ground shadow mask's pass,
@@ -110,7 +111,11 @@ const treeInstanceLayout: GPUVertexBufferLayout = {
   ],
 };
 
-/** The scene depth with the surface mask bit raised where the surface lands. */
+/**
+ * The scene depth with the surface mask bit raised where the surface lands,
+ * or the flat surface bit, as the draw's reference says. Both are written,
+ * so the nearest surface of a pixel is the one that marks it.
+ */
 function surfaceMaskDepthStencil(format: GPUTextureFormat): GPUDepthStencilState {
   const face: GPUStencilFaceState = { compare: "always", failOp: "keep", depthFailOp: "keep", passOp: "replace" };
   return {
@@ -120,7 +125,7 @@ function surfaceMaskDepthStencil(format: GPUTextureFormat): GPUDepthStencilState
     stencilFront: face,
     stencilBack: face,
     stencilReadMask: TileSourceStencilPriority.priorityMask,
-    stencilWriteMask: TileSourceStencilPriority.surfaceMaskBit,
+    stencilWriteMask: TileSourceStencilPriority.coveredMask,
   };
 }
 
