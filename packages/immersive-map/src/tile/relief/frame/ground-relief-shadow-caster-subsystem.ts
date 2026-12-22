@@ -44,7 +44,7 @@ export class GroundReliefShadowCasterSubsystem implements RenderSubsystem {
   readonly name = "GroundReliefShadowCasters";
   readonly layers: readonly RenderLayer[] = ["shadowCasters", "farShadowCasters"];
 
-  /** The most cells a side a vector placement's caster takes: shadows of the same shape at a quarter of the near ring's triangles. */
+  /** The most cells a side a vector placement's caster takes: the near ring's flattening grids reach 512, sixteen times the triangles for shadows of the same shape. */
   static readonly maximumVectorCells = 128;
   /** The depth bias by the slope, in the light's depth: the caster's grid and the receiving ground meet with a sliver of difference. */
   static readonly slopeDepthBias = 4;

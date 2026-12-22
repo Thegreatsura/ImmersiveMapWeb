@@ -6,6 +6,7 @@
 
 import { describe, expect, test } from "vitest";
 import { ImmersiveMapSettings } from "../../configuration/immersive-map-settings.ts";
+import { groundFlatteningGrid } from "../../configuration/tile-settings.ts";
 import { applyTheme, protomapsBasemapMapStyle } from "../../style/theme.ts";
 import { labelAtlasGlyphs, preparedTileCacheNamespace, tileParseOptionsConfig, tileParserConfig } from "./tile-parser-config.ts";
 import { daySettings, nightSettings } from "../../testing/day-settings.ts";
@@ -33,10 +34,12 @@ describe("tileParseOptionsConfig", () => {
   });
 
   test("the flattening's grids are clamped and keyed by zoom", () => {
-    const settings = daySettings.groundFlattening({ grid: 1000, gridByTileZoom: { 12: 0, 13: 96 } });
+    const settings = daySettings.groundFlattening({ grid: 1000, gridByTileZoom: { 12: 0, 13: 96, 14: 512, 15: 1000 } });
     const options = tileParseOptionsConfig(settings);
-    expect(options.groundFlatteningGrid).toBe(256);
-    expect(options.groundFlatteningGridByTileZoom).toEqual({ "12": 1, "13": 96 });
+    expect(options.groundFlatteningGrid).toBe(512);
+    expect(options.groundFlatteningGridByTileZoom).toEqual({ "12": 1, "13": 96, "14": 512, "15": 512 });
+    const drawn = [12, 13, 14, 15, 16].map((zoom) => groundFlatteningGrid(settings.tiles.groundFlattening, zoom));
+    expect(drawn, "the draws take the grid the tile was cut to").toEqual([1, 96, 512, 512, 512]);
   });
 
   test("the relief raises the flattened ground", () => {

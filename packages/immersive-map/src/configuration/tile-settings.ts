@@ -149,7 +149,7 @@ export interface GroundFlatteningSettings {
   readonly fromTileZoom: number | null;
   /**
    * The grid a flattened tile's triangles keep to, cells a side: no triangle
-   * crosses a cell. More cells, more triangles. Clamped to `1...256`. With
+   * crosses a cell. More cells, more triangles. Clamped to `1...512`. With
    * the ground relief on, the relief is as fine as the grid: a cell of a
    * coarse tile covers far more ground than a cell of a deep one, so
    * `gridByTileZoom` gives the coarse zooms more cells. 16 in the day's file.
@@ -171,14 +171,30 @@ export interface GroundFlatteningSettings {
    * (`GroundReliefSettings.displacementMaximumZoom`) from zoom 12 on, every
    * second height at 11, every fourth at 10, which the eye does not tell
    * apart from the near ring's 53 m, the slopes' shading being per pixel and
-   * finer. A finer displacement wants these raised with it.
+   * finer. A finer displacement wants these raised with it, up to 512 cells,
+   * a vertex per height of the terrain of the tile's own zoom, some 520
+   * thousand triangles a tile. Clamped as `grid` is.
    */
   readonly gridByTileZoom: Readonly<Record<number, number>>;
 }
 
-/** The grid of a tile of `tileZoom`. */
+/**
+ * The cells a side a flattening grid may have (the Swift
+ * `GroundFlatteningSettings.gridRange`). The ceiling is the heights a terrain
+ * tile has a side (`GroundReliefStore.nominalTerrainTileSize`): a tile raised
+ * by the terrain of its own zoom then has a vertex per height, and more cells
+ * would show nothing new.
+ */
+export const groundFlatteningGridRange = Object.freeze({ lowerBound: 1, upperBound: 512 });
+
+/** `cells` inside `groundFlatteningGridRange`. */
+export function clampedGroundFlatteningGrid(cells: number): number {
+  return Math.min(Math.max(cells, groundFlatteningGridRange.lowerBound), groundFlatteningGridRange.upperBound);
+}
+
+/** The grid of a tile of `tileZoom`, inside the range a tile is cut to, so what is drawn over the ground takes its lines. */
 export function groundFlatteningGrid(flattening: GroundFlatteningSettings, tileZoom: number): number {
-  return flattening.gridByTileZoom[tileZoom] ?? flattening.grid;
+  return clampedGroundFlatteningGrid(flattening.gridByTileZoom[tileZoom] ?? flattening.grid);
 }
 
 /**

@@ -12,15 +12,10 @@
 
 import type { ImmersiveMapSettings } from "../../configuration/immersive-map-settings.ts";
 import { type LabelFallbackPolicy, type LabelGlyphs, resolvedLabelGlyphs, resolvedLabelLanguage } from "../../configuration/label-settings.ts";
-import { resolvedGroundFlatteningFromTileZoom, resolvedMaximumZoomLevel } from "../../configuration/tile-settings.ts";
+import { clampedGroundFlatteningGrid, resolvedGroundFlatteningFromTileZoom, resolvedMaximumZoomLevel } from "../../configuration/tile-settings.ts";
 import type { ProtomapsBasemapTheme } from "../../style/theme.ts";
 import { StableFNV1aHasher } from "../../utils/fnv1a.ts";
 import { TreeCoveragePlanner } from "../placement/tree-coverage-planner.ts";
-
-/** The grid a flattened tile keeps to stays in this range (the Swift `groundFlatteningGridRange`). */
-const groundFlatteningGridRange = { lowerBound: 1, upperBound: 256 } as const;
-
-const clampGrid = (grid: number): number => Math.min(Math.max(grid, groundFlatteningGridRange.lowerBound), groundFlatteningGridRange.upperBound);
 
 /** `TileParseOptions` as the parser reads it. */
 export interface TileParseOptionsConfig {
@@ -59,13 +54,13 @@ export interface TileParserConfig {
 export function tileParseOptionsConfig(settings: ImmersiveMapSettings): TileParseOptionsConfig {
   const tiles = settings.tiles;
   const grids: Record<string, number> = {};
-  for (const [zoom, grid] of Object.entries(tiles.groundFlattening.gridByTileZoom)) grids[zoom] = clampGrid(grid);
+  for (const [zoom, grid] of Object.entries(tiles.groundFlattening.gridByTileZoom)) grids[zoom] = clampedGroundFlatteningGrid(grid);
   return {
     labelsEnabled: settings.data.labels.isPrepared,
     addTestBorders: tiles.parsing.addTestBorders,
     deepestSourceZoom: resolvedMaximumZoomLevel(tiles),
     groundFlatteningFromTileZoom: resolvedGroundFlatteningFromTileZoom(tiles),
-    groundFlatteningGrid: clampGrid(tiles.groundFlattening.grid),
+    groundFlatteningGrid: clampedGroundFlatteningGrid(tiles.groundFlattening.grid),
     groundFlatteningGridByTileZoom: grids,
     groundReliefEnabled: tiles.groundRelief.isEnabled,
     treeMinimumSourceZoom: TreeCoveragePlanner.minimumSourceZoom(settings),

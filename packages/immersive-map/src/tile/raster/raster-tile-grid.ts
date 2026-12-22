@@ -15,6 +15,7 @@
  * relief lifts the ground.
  */
 
+import { groundFlatteningGridRange } from "../../configuration/tile-settings.ts";
 import { step as subdivisionStep } from "../ground-subdivision.ts";
 import type { PlaceTile, ResidentTile } from "../placement/place-tile.ts";
 import { tileKey } from "../tile.ts";
@@ -41,10 +42,11 @@ export const RasterTileGrid = {
   /**
    * The most cells a side: the flattening grid's ceiling
    * (`GroundFlatteningSettings`), so the raster ground and the placement
-   * marks lie on the vector ground's lines at every zoom. A side of 257
-   * vertices is past 16-bit indices, so such a grid takes 32-bit ones.
+   * marks lie on the vector ground's lines at every zoom. A side of more
+   * than 256 vertices is past 16-bit indices, so such a grid takes 32-bit
+   * ones.
    */
-  maximumCells: 256,
+  maximumCells: groundFlatteningGridRange.upperBound,
   /** The most cells a side 16-bit indices reach: a side of 256 vertices. */
   maximumCellsWith16BitIndices: 255,
 
