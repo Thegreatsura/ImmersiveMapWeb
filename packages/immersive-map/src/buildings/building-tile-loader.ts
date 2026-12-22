@@ -98,6 +98,16 @@ export class BuildingTileLoader {
     return { kind: "tile", tile: packBuildings(prepared) };
   }
 
+  /** A tile the app gave, never kept on disk. */
+  loadLocal(tile: Tile, bytes: Uint8Array): BuildingTileAnswer {
+    try {
+      const prepared = this.parse(bytes, tile);
+      return prepared === undefined ? { kind: "missing" } : { kind: "tile", tile: packBuildings(prepared) };
+    } catch (error) {
+      return { kind: "failed", failure: "unreadable", reason: error instanceof Error ? error.message : String(error), retryAfter: undefined };
+    }
+  }
+
   private parse(bytes: Uint8Array, { z, x, y }: Tile): PreparedBuildingTile | undefined {
     const parsed = this.parser.parseBuildings(bytes, z, x, y);
     if (parsed === undefined) return undefined;

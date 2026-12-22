@@ -7,6 +7,7 @@
  * transferred, and its metadata as a plain object.
  */
 
+import type { LocalTile } from "../../tile/loading/local-tiles.ts";
 import type { TileAddresses } from "../../tile/loading/tile-address-client.ts";
 import type { HeldVersionedTile } from "../../tile/loading/versioned/versioned-tile-source.ts";
 import type { Tile } from "../../tile/tile.ts";
@@ -86,8 +87,8 @@ export type ToModelTileWorker =
   | { readonly type: "init"; readonly config: ModelTileWorkerConfig }
   /** The source may have changed: the loads after this ask it again, by the headers of this configuration. The source itself is the one the worker was started with. */
   | { readonly type: "refresh"; readonly config: ModelTileWorkerConfig }
-  /** `held` for a tile on the GPU already, asked for again. */
-  | { readonly type: "load"; readonly id: number; readonly tile: Tile; readonly held?: HeldVersionedTile | undefined };
+  /** `held` for a tile on the GPU already, asked for again, and `local` for one the app gave, decoded in place of the source's. */
+  | { readonly type: "load"; readonly id: number; readonly tile: Tile; readonly held?: HeldVersionedTile | undefined; readonly local?: LocalTile | undefined };
 
 export type FromModelTileWorker =
   | { readonly type: "ready" }

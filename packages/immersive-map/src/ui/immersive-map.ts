@@ -120,6 +120,7 @@ import type { ImmersiveMapSceneModelsController } from "../scene-models/immersiv
 import type { ImmersiveMapSceneModelTapEvent } from "../scene-models/immersive-map-scene-model-tap-event.ts";
 import type { SceneModelFrameInput } from "../scene-models/scene-model-render-subsystem.ts";
 import type { ModelTileDarknessSource } from "../scene-models/model-tiles/lighting/model-tile-darkness.ts";
+import type { LocalTilesSource } from "../tile/loading/local-tiles.ts";
 import type { HiddenModelTileModelsSource } from "../scene-models/model-tiles/model-tile-hiding.ts";
 import type { ModelTileFrameInput } from "../scene-models/model-tiles/model-tile-render-subsystem.ts";
 import { GeoScreenProjectionFrameConstants } from "../geo/geo-screen-projection-math.ts";
@@ -229,6 +230,8 @@ export interface ImmersiveMapRendererOptions extends ImmersiveMapOptions {
   readonly darkness?: ModelTileDarknessSource;
   /** The models of the model tiles the app hid, kept by the map across renderers, none when left out. */
   readonly hiddenModels?: HiddenModelTileModelsSource | undefined;
+  /** The tiles the app gave the map (`ImmersiveMap.setLocalTiles`). */
+  readonly localTiles?: { readonly models: LocalTilesSource; readonly buildings: LocalTilesSource } | undefined;
   /** Built again for new settings: the disk cache is not cleared as on launch. */
   readonly isRecreation?: boolean;
   /**
@@ -676,6 +679,7 @@ export class ImmersiveMapRenderer {
       controller: options.sceneModels,
       darkness: options.darkness,
       hiddenModels: options.hiddenModels,
+      localTiles: options.localTiles?.models,
       sceneModelFrame: () => ({ ...this.sceneModelFrame!, shadowFrameState: this.shadows.resolvedFrameState }),
       modelTileFrame: () => ({ ...this.modelTileFrame!, standingBuildings: this.buildings.standing, shadowFrameState: this.shadows.resolvedFrameState }),
       requestFrame: () => {
@@ -691,6 +695,7 @@ export class ImmersiveMapRenderer {
         if (!this.destroyed) this.loop.requestFrame("tileAvailable");
       },
       location.href,
+      options.localTiles?.buildings,
     );
     this.buildings = new BuildingExtrusionSubsystem(
       device,
@@ -1268,6 +1273,13 @@ export class ImmersiveMapRenderer {
   /** The model tiles asked for again (`ImmersiveMap.refreshModelTiles`), `released` when the renderer or their source went first. */
   refreshModelTiles(): Promise<VersionedTileRefreshOutcome> {
     return this.destroyed ? Promise.resolve("incomplete") : this.models.refreshModelTiles();
+  }
+
+  /** The app gave other tiles, or took its own back, at these addresses. Answers as `refreshModelTiles` does, once those in view are drawn. */
+  async localTilesDidChange(changed: { readonly models: readonly Tile[]; readonly buildings: readonly Tile[] }): Promise<VersionedTileRefreshOutcome> {
+    if (this.destroyed) return "incomplete";
+    const outcomes = await Promise.all([this.models.localTilesDidChange(changed.models), this.buildingTiles.localTilesDidChange(changed.buildings)]);
+    return outcomes.find((outcome) => outcome === "released") ?? outcomes.find((outcome) => outcome === "incomplete") ?? "current";
   }
 
   private handleMapTap(point: ImmersiveMapScreenPoint): void {

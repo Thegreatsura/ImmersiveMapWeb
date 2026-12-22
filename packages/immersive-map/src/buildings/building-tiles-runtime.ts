@@ -11,8 +11,9 @@
 
 import { buildingTileSource } from "../configuration/building-tiles-settings.ts";
 import type { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
+import type { LocalTile, LocalTilesSource } from "../tile/loading/local-tiles.ts";
 import { versionedTileSourceIdentity } from "../tile/loading/versioned/versioned-tile-source.ts";
-import { VersionedTileLoadFailure, VersionedTileStore } from "../tile/loading/versioned/versioned-tile-store.ts";
+import { VersionedTileLoadFailure, type VersionedTileRefreshOutcome, VersionedTileStore } from "../tile/loading/versioned/versioned-tile-store.ts";
 import type { Tile } from "../tile/tile.ts";
 import { BuildingTile } from "./building-tile.ts";
 import type { BuildingTileAnswer, BuildingTileWorkerSource } from "./building-tile-loader.ts";
@@ -20,7 +21,7 @@ import type { BuildingTileAnswer, BuildingTileWorkerSource } from "./building-ti
 /** The tile workers, as far as the buildings use them (`WorkerTilePipeline`). */
 export interface BuildingTileWorkers {
   setBuildingSource(source: BuildingTileWorkerSource | undefined): void;
-  loadBuilding(tile: Tile): Promise<BuildingTileAnswer>;
+  loadBuilding(tile: Tile, local?: LocalTile): Promise<BuildingTileAnswer>;
 }
 
 /** More than a store's default: a building tile is small, and a street view stands a few dozen of them. */
@@ -53,6 +54,8 @@ export class BuildingTilesRuntime {
     private readonly requestFrame: () => void,
     /** The page's URL, which the settings' relative ones are resolved against. */
     private readonly page: string,
+    /** The building tiles the app gave the map (`ImmersiveMap.setLocalTiles`). */
+    private readonly localTiles?: LocalTilesSource,
   ) {}
 
   /** The source's store, `undefined` for a map without a source of buildings. */
@@ -74,6 +77,11 @@ export class BuildingTilesRuntime {
       return;
     }
     this.current?.setCostLimit(settings.data.buildingTiles.memoryBudgetInBytes);
+  }
+
+  /** The building tiles at these addresses asked for again, alone: the app gave other ones for them, or took its own back. */
+  localTilesDidChange(tiles: readonly Tile[]): Promise<VersionedTileRefreshOutcome> {
+    return this.current?.refreshTiles(tiles) ?? Promise.resolve("current");
   }
 
   /** The network is back after being away: the building tiles that failed without it are asked again. */
@@ -110,8 +118,14 @@ export class BuildingTilesRuntime {
     predecessor?.destroy();
   }
 
+  private ask(workers: BuildingTileWorkers, tile: Tile): Promise<BuildingTileAnswer> {
+    const local = this.localTiles?.tile(tile);
+    if (local === undefined) return workers.loadBuilding(tile);
+    return local.bytes.byteLength === 0 ? Promise.resolve({ kind: "missing" }) : workers.loadBuilding(tile, local);
+  }
+
   private async load(workers: BuildingTileWorkers, tile: Tile): Promise<{ kind: "contents"; contents: BuildingTile } | { kind: "missing" } | { kind: "zoomMissing" }> {
-    const answer = await workers.loadBuilding(tile);
+    const answer = await this.ask(workers, tile);
     if (answer.kind === "failed") throw new VersionedTileLoadFailure(answer.failure, answer.reason, answer.retryAfter);
     if (answer.kind !== "tile") return answer;
     const contents = BuildingTile.make(this.device, tile, answer.tile);

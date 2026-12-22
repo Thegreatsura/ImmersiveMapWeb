@@ -28,6 +28,7 @@
 
 import type { BuildingTileAnswer, BuildingTileWorkerSource } from "../buildings/building-tile-loader.ts";
 import type { SystemGlyph, SystemGlyphPicture } from "../labels/glyphs/system-glyph.ts";
+import type { LocalTile } from "../tile/loading/local-tiles.ts";
 import type { DownloadOutcome, MaterializeOutcome, PrepareOutcome, TileLoadPipeline, TileParseLayerTiming } from "../tile/loading/tile-loader.ts";
 import { type TerrainLoadRequest, type TerrainLoadResult, terrainTileURL } from "../tile/relief/store/terrain-fetch.ts";
 import { type Tile, tileKey } from "../tile/tile.ts";
@@ -225,10 +226,10 @@ export class WorkerTilePipeline implements TileLoadPipeline<DownloadHandle> {
   /**
    * A building tile, read and parsed by a worker. A tile's loads all go to
    * one worker, which knows whether the source has answered for it in this
-   * session. Rejects when the worker is gone.
+   * session. One the app gave (`local`) is parsed as it is. Rejects when the worker is gone.
    */
-  async loadBuilding(tile: Tile): Promise<BuildingTileAnswer> {
-    const answer = await this.call(tile, (id) => ({ type: "building", id, tile }), new AbortController().signal, this.ownWorkerOf(tile));
+  async loadBuilding(tile: Tile, local?: LocalTile): Promise<BuildingTileAnswer> {
+    const answer = await this.call(tile, (id) => ({ type: "building", id, tile, ...(local === undefined ? {} : { local }) }), new AbortController().signal, this.ownWorkerOf(tile));
     if (answer.type !== "building") throw new Error("unexpected answer");
     await this.landing;
     return answer.answer;

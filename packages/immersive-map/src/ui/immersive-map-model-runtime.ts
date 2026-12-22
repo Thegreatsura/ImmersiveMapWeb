@@ -36,10 +36,11 @@ import { SceneModelMeshStore } from "../scene-models/scene-model-mesh-store.ts";
 import { type SceneModelFrameInput, SceneModelRenderSubsystem } from "../scene-models/scene-model-render-subsystem.ts";
 import { SceneModelSelection } from "../scene-models/selection/scene-model-selection.ts";
 import type { SelectionPickData } from "../selection/selectable-map-feature.ts";
+import { isLocalTag, type LocalTilesSource } from "../tile/loading/local-tiles.ts";
 import { type VersionedTileRefreshOutcome, VersionedTileStore } from "../tile/loading/versioned/versioned-tile-store.ts";
 import type { StandingPipelines } from "../tile/pipelines/standing-pipelines.ts";
 import type { TilePipelineContext } from "../tile/pipelines/tile-pipeline.ts";
-import { tileKey } from "../tile/tile.ts";
+import { type Tile, tileKey } from "../tile/tile.ts";
 import type { StandingFrame } from "../tile/subsystems/standing-frame.ts";
 
 export interface ImmersiveMapModelRuntimeOptions {
@@ -54,6 +55,8 @@ export interface ImmersiveMapModelRuntimeOptions {
   readonly darkness: ModelTileDarknessSource | undefined;
   /** The models of the model tiles the app hid, `undefined` for none. */
   readonly hiddenModels: HiddenModelTileModelsSource | undefined;
+  /** The model tiles the app gave the map (`ImmersiveMap.setLocalTiles`). */
+  readonly localTiles: LocalTilesSource | undefined;
   readonly sceneModelFrame: () => SceneModelFrameInput;
   readonly modelTileFrame: () => ModelTileFrameInput;
   /** Asks the map for a frame: a mesh or a tile landed, a retry is due, the app changed its models. */
@@ -173,6 +176,11 @@ export class ImmersiveMapModelRuntime {
     return this.modelTileStore.refresh();
   }
 
+  /** The model tiles at these addresses asked for again, alone: the app gave other ones for them, or took its own back. */
+  localTilesDidChange(tiles: readonly Tile[]): Promise<VersionedTileRefreshOutcome> {
+    return this.modelTileStore?.refreshTiles(tiles) ?? Promise.resolve("current");
+  }
+
   private workerConfig(settings: ImmersiveMapSettings): ModelTileWorkerConfig | undefined {
     // Decision B14: the tiles' ASTC blocks where the GPU samples them, RGBA8 decoded in the worker elsewhere.
     return modelTileWorkerConfig(settings, location.href, this.options.gpu.capabilities.textureCompressionASTC ? "astc" : "rgba8");
@@ -196,7 +204,10 @@ export class ImmersiveMapModelRuntime {
         return reason.startsWith("archive unreadable") ? `ImmersiveMap: the model tiles could not be read (${reason}). Check that modelArchive points at a PMTiles v3 archive of model tiles, or modelTileURLTemplate at model tiles.` : undefined;
       },
       load: async (tile, held) => {
-        const answer = await source.load(tile, held === undefined ? undefined : { sourceETag: held.sourceETag });
+        const local = options.localTiles?.tile(tile);
+        if (local !== undefined && held?.sourceETag === local.tag) return { kind: "unchanged" };
+        // The source is not asked by the tag of a tile the app gave before.
+        const answer = await source.load(tile, held === undefined ? undefined : { sourceETag: isLocalTag(held.sourceETag) ? undefined : held.sourceETag }, local);
         if (answer.kind !== "tile") return answer;
         return { kind: "contents", contents: await uploader.upload(answer.tile), isConfirmed: answer.isConfirmed };
       },

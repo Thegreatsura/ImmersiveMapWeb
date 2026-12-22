@@ -224,10 +224,18 @@ export class VersionedTileStore<Contents extends VersionedTileContents> {
    * with it, once the tiles were asked for after the later of the two.
    */
   refresh(): Promise<VersionedTileRefreshOutcome> {
+    return this.askAgain([...this.cache.keys(), ...this.emptyTiles]);
+  }
+
+  /** The same for these tiles alone, the others staying as they are: the app gave the map their contents, or took them back (`LocalTiles`). */
+  refreshTiles(tiles: readonly Tile[]): Promise<VersionedTileRefreshOutcome> {
+    return this.askAgain(tiles.map(tileKey).filter((key) => this.cache.has(key) || this.emptyTiles.has(key)));
+  }
+
+  private askAgain(keys: readonly string[]): Promise<VersionedTileRefreshOutcome> {
     if (this.destroyed) return Promise.resolve("released");
     this.generation++;
-    for (const key of this.cache.keys()) this.staleTiles.add(key);
-    for (const key of this.emptyTiles) this.staleTiles.add(key);
+    for (const key of keys) this.staleTiles.add(key);
     this.forgetFailures();
     return new Promise((resolve) => {
       this.refreshWaiters.push(resolve);

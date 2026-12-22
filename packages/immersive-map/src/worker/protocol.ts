@@ -8,6 +8,7 @@ import type { GroundReliefEncoding } from "../configuration/terrain-source.ts";
 import type { SystemGlyph, SystemGlyphPicture } from "../labels/glyphs/system-glyph.ts";
 import type { ArchiveFailure } from "../tile/loading/archive-client.ts";
 import type { DownloadFailure } from "../tile/loading/download-failure.ts";
+import type { LocalTile } from "../tile/loading/local-tiles.ts";
 import type { TileAddresses } from "../tile/loading/tile-address-client.ts";
 import type { TerrainLoadResult } from "../tile/relief/store/terrain-fetch.ts";
 import type { Tile } from "../tile/tile.ts";
@@ -66,7 +67,8 @@ export type ToWorker =
   | { type: "terrain"; id: number; tile: Tile; url: string; encoding: GroundReliefEncoding; source: string }
   /** Where the building tiles are read from now on, `undefined` for nowhere. */
   | { type: "buildingSource"; source: BuildingTileWorkerSource | undefined }
-  | { type: "building"; id: number; tile: Tile }
+  /** `local` for a tile the app gave, parsed in place of the source's. */
+  | { type: "building"; id: number; tile: Tile; local?: LocalTile | undefined }
   /** The pictures of glyphs the atlas does not have yet, drawn by the worker's canvas. */
   | { type: "glyphs"; id: number; glyphs: SystemGlyph[] }
   | { type: "cancel"; id: number };

@@ -13,6 +13,7 @@
  */
 
 import type { ImmersiveMapSettings } from "../../configuration/immersive-map-settings.ts";
+import type { LocalTile } from "../../tile/loading/local-tiles.ts";
 import { type HeldVersionedTile, versionedTileSourceIdentity } from "../../tile/loading/versioned/versioned-tile-source.ts";
 import { VersionedTileLoadFailure } from "../../tile/loading/versioned/versioned-tile-store.ts";
 import type { Tile } from "../../tile/tile.ts";
@@ -73,13 +74,13 @@ export class ModelTileSource {
     this.post({ type: "refresh", config });
   }
 
-  /** The tile decoded, `unchanged` for one `held`, `missing`, or `zoomMissing` for a zoom the source holds no tiles of. Rejects with a `VersionedTileLoadFailure`. */
-  load(tile: Tile, held?: HeldVersionedTile): Promise<Answer> {
+  /** The tile decoded, the app's own when it gave one (`local`), `unchanged` for one `held`, `missing`, or `zoomMissing` for a zoom the source holds no tiles of. Rejects with a `VersionedTileLoadFailure`. */
+  load(tile: Tile, held?: HeldVersionedTile, local?: LocalTile): Promise<Answer> {
     if (this.failure !== undefined) return Promise.reject(new VersionedTileLoadFailure("unavailable", this.failure.message));
     const id = this.nextId++;
     return new Promise<Answer>((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
-      this.post({ type: "load", id, tile, held });
+      this.post({ type: "load", id, tile, held, local });
     });
   }
 

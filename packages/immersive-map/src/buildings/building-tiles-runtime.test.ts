@@ -3,6 +3,7 @@
 
 import { describe, expect, test, vi } from "vitest";
 import { buildingTileWorkerSource, BuildingTilesRuntime, type BuildingTileWorkers } from "./building-tiles-runtime.ts";
+import { LocalTiles } from "../tile/loading/local-tiles.ts";
 import { daySettings } from "../testing/day-settings.ts";
 import { makeFakeDevice } from "../testing/fake-gpu.ts";
 
@@ -59,5 +60,25 @@ describe("BuildingTilesRuntime", () => {
     expect(other.loadBuilding).toHaveBeenCalledWith(tile);
     expect(workers.loadBuilding).not.toHaveBeenCalled();
     expect(runtime.store!.isKnownEmpty(tile)).toBe(true);
+  });
+
+  test("a tile the app gave goes to the workers with its bytes, and is the source's again once it is not given", async () => {
+    const { workers, requestFrame } = make();
+    const local = new LocalTiles();
+    const runtime = new BuildingTilesRuntime(makeFakeDevice().device, requestFrame, page, local);
+    const tile = { z: 14, x: 10707, y: 7005 };
+    const bytes = Uint8Array.of(1);
+    local.set([{ ...tile, bytes }]);
+    runtime.connect(workers, settings);
+    runtime.store!.contents([tile]);
+    await vi.waitFor(() => expect(runtime.store!.isKnownEmpty(tile)).toBe(true));
+    expect(workers.loadBuilding).toHaveBeenLastCalledWith(tile, expect.objectContaining({ bytes }));
+    const changed = runtime.localTilesDidChange(local.set([]));
+    runtime.store!.contents([tile]);
+    await vi.waitFor(() => expect(workers.loadBuilding).toHaveBeenCalledTimes(2));
+    expect(workers.loadBuilding).toHaveBeenLastCalledWith(tile);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    runtime.store!.contents([tile]);
+    expect(await changed).toBe("current");
   });
 });

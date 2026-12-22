@@ -126,6 +126,17 @@ if ((await map.refreshModelTiles()) === "current") {
 
 `refreshModelTiles({ requestHeaders })` sends other headers from then on. Changing `requestHeaders` in the settings refreshes the tiles in the same way.
 
+`setLocalTiles` draws tiles the page has put together itself in place of the server's at the same addresses, model tiles and building tiles alike, so a page can show its own work before, or without, the server having it:
+
+```ts
+await map.setLocalTiles({
+  models: [{ z: 16, x, y, bytes: modelTile }],
+  buildings: [{ z: 16, x, y, bytes: buildingTile }],
+});
+```
+
+Each call takes the place of the last, `setLocalTiles({})` gives every address back to the server, and what is drawn stays until the new tile is on the GPU.
+
 ## Installation
 
 Add the package from npm:

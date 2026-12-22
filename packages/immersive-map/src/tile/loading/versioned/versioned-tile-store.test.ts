@@ -357,6 +357,18 @@ describe("a refresh of the store", () => {
     expect(loads.length, "asked once").toBe(1);
   });
 
+  it("asks again for the tiles named alone", async () => {
+    const { store, loads, old } = await makeHolding([tileA, tileB]);
+    const refreshed = store.refreshTiles([tileB]);
+    store.contents([tileA, tileB]);
+    expect(loads.map((load) => load.tile)).toEqual([tileB]);
+    const next = new FakeTile(tileB);
+    await loads[0]!.answer(contentsOf(next));
+    expect(store.contents([tileA, tileB]).ready).toEqual([old[0], next]);
+    expect(await refreshed).toBe("current");
+    expect(old[0]!.destroyed).toBe(false);
+  });
+
   it("keeps what has not changed", async () => {
     const { store, loads, old } = await makeHolding([tileA]);
     const refreshed = store.refresh();

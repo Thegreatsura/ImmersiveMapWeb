@@ -251,3 +251,41 @@ test("a stand-in takes a hidden model's place and gives it back to the new tile 
   expect((await picture(page)).equals(whole), "nothing of the stand-in is left, its shadow neither").toBe(true);
   expect(errors).toEqual([]);
 });
+
+test("a tile the app gives draws in place of the server's with no bare frame, and goes back to it", async ({ page }) => {
+  const errors = collectErrors(page);
+  const host = await hostModelTiles(page);
+  await page.goto(`/?archive=${ARCHIVE}&modelArchive=none&lon=37.6175&lat=55.752&zoom=14.4&pitch=40&globe=0&hud=0`);
+  await page.waitForFunction(() => (window as any).map?.setSettings !== undefined);
+  await page.evaluate(() => (window as any).map.setSettings((s: any) => s.modelTileURLTemplate("/hosted-models/{z}/{x}/{y}.tile")));
+  const whole = await picture(page);
+  host.asked.length = 0;
+  // The tile drawn, given back as the app's own, then an empty one, then none.
+  const seen = await page.evaluate(async () => {
+    const map = (window as any).map;
+    const { modelTiles } = map.renderer.models;
+    const { z, x, y } = modelTiles.drawItems[0].mesh.tile;
+    const drawn = modelTiles.drawItems.length;
+    const bytes = new Uint8Array(await (await fetch(`/hosted-models/${z}/${x}/${y}.tile`)).arrayBuffer());
+    let bare = 0;
+    const off = map.onFrame(() => void (modelTiles.drawItems.length < drawn && bare++));
+    const etagOf = () => modelTiles.drawItems.map((item: any) => item.mesh).find((mesh: any) => mesh.tile.z === z && mesh.tile.x === x && mesh.tile.y === y)?.sourceETag;
+    const given = await map.setLocalTiles({ models: [{ z, x, y, bytes }] });
+    const own = etagOf();
+    await map.setSettings((s: any) => s.modelArchiveSettings({ requestHeaders: { "X-Archive-Version": "9" } }));
+    await map.refreshModelTiles();
+    const after = etagOf();
+    off();
+    const emptied = await map.setLocalTiles({ models: [{ z, x, y, bytes: new Uint8Array() }] });
+    const without = modelTiles.drawItems.length;
+    const back = await map.setLocalTiles({});
+    return { given, own, after, bare, emptied, gone: drawn - without, back, etag: etagOf() };
+  });
+  expect(seen).toMatchObject({ given: "current", bare: 0, emptied: "current", back: "current" });
+  expect(seen.own).toMatch(/^local:/);
+  expect(seen.after, "a refresh leaves it").toBe(seen.own);
+  expect(seen.gone).toBeGreaterThan(0);
+  expect(seen.etag).not.toMatch(/^local:/);
+  expect((await picture(page)).equals(whole)).toBe(true);
+  expect(errors).toEqual([]);
+});

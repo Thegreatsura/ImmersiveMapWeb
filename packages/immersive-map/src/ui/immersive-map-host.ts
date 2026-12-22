@@ -36,6 +36,7 @@ import { ImmersiveMapPinsController } from "../pins/immersive-map-pins-controlle
 import type { ImmersiveMapPinTapEvent } from "../pins/selection/pin-selection.ts";
 import { ImmersiveMapSceneModelsController } from "../scene-models/immersive-map-scene-models-controller.ts";
 import type { ImmersiveMapSceneModelTapEvent } from "../scene-models/immersive-map-scene-model-tap-event.ts";
+import { LocalTiles } from "../tile/loading/local-tiles.ts";
 import { HiddenModelTileModels } from "../scene-models/model-tiles/model-tile-hiding.ts";
 import { ModelTileDarkness } from "../scene-models/model-tiles/lighting/model-tile-darkness.ts";
 import type { ImmersiveMapSelectionController } from "../selection/immersive-map-selection.ts";
@@ -72,6 +73,14 @@ export interface ImmersiveMapOptions extends ImmersiveMapRendererAppOptions {
  * `incomplete` when some could not be read and stay as they were.
  */
 export type ImmersiveMapModelTilesRefreshOutcome = "current" | "incomplete";
+
+/** A tile the app gives the map itself (`ImmersiveMap.setLocalTiles`): its address, and its bytes decompressed, empty for a tile with nothing in it. */
+export interface ImmersiveMapLocalTile {
+  readonly z: number;
+  readonly x: number;
+  readonly y: number;
+  readonly bytes: Uint8Array<ArrayBuffer>;
+}
 
 /** A listener the map keeps and hands every renderer it builds. */
 interface ForwardedListeners<Listener> {
@@ -115,6 +124,7 @@ export class ImmersiveMap {
   private readonly modelDarkness = new ModelTileDarkness(() => this.requestFrame());
   /** The models of the model tiles the app hid, across every renderer. */
   private readonly hiddenModels = new HiddenModelTileModels(() => this.requestFrame());
+  private readonly localTiles = { models: new LocalTiles(), buildings: new LocalTiles() };
   private attachedTourVideoRecorder: ImmersiveMapTourVideoRecorder | null = null;
   /** The settings the map runs by, the debug panel's drags on top and the archive's depth resolved (the Swift `cameraRuntime.currentSettings`). */
   private currentSettings: ImmersiveMapSettings;
@@ -228,6 +238,7 @@ export class ImmersiveMap {
       annotationsController: this.annotations,
       darkness: this.modelDarkness,
       hiddenModels: this.hiddenModels,
+      localTiles: this.localTiles,
       isRecreation,
       onArchiveDepthChange: (next) => this.applySettings(next),
       debugHooks: this.debug.frameHooks,
@@ -546,6 +557,43 @@ export class ImmersiveMap {
       if (this.destroyed || renderer === null) return "incomplete";
       const outcome = await renderer.refreshModelTiles();
       // Released: the renderer was built again meanwhile, or the settings name another source. The one there now is asked.
+      if (outcome !== "released") return outcome;
+    }
+  }
+
+  /**
+   * Draws tiles of the app's own in place of the ones the sources have at the
+   * same addresses: the model tiles' (`modelTileURLTemplate`) and the building
+   * tiles' (`buildingTiles`), of the same formats. For a page that puts a tile
+   * together itself and shows it before its server has it.
+   *
+   * The tiles given take the place of all those given before, and a layer left
+   * out has none. An address no longer given is the source's again. What is
+   * drawn at an address stays until its new tile is on the GPU, and no other
+   * tile is asked for. The tiles stay through a change of the settings and a
+   * refresh, and are not kept on disk. A map without a source of a layer draws
+   * none of that layer's.
+   *
+   * To go over to the server's own tiles without the old ones in between,
+   * have them read anew first:
+   *
+   * ```ts
+   * await map.setLocalTiles({ models: [{ z: 16, x, y, bytes }] });
+   * // The server has the tile now.
+   * await map.refreshModelTiles();
+   * await map.setLocalTiles({});
+   * ```
+   *
+   * Resolves as `refreshModelTiles` does, once the tiles in view are drawn.
+   */
+  async setLocalTiles(tiles: { readonly models?: Iterable<ImmersiveMapLocalTile> | undefined; readonly buildings?: Iterable<ImmersiveMapLocalTile> | undefined }): Promise<ImmersiveMapModelTilesRefreshOutcome> {
+    const changed = { models: this.localTiles.models.set(tiles.models ?? []), buildings: this.localTiles.buildings.set(tiles.buildings ?? []) };
+    if (changed.models.length === 0 && changed.buildings.length === 0) return "current";
+    for (;;) {
+      while (this.recreation !== null) await this.recreation;
+      const renderer = this.renderer;
+      if (this.destroyed || renderer === null) return "incomplete";
+      const outcome = await renderer.localTilesDidChange(changed);
       if (outcome !== "released") return outcome;
     }
   }

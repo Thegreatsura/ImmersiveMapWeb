@@ -22,6 +22,7 @@ import { buildingTileZooms } from "../buildings/building-tile-zooms.ts";
 import type { SystemGlyph } from "../labels/glyphs/system-glyph.ts";
 import { type ArchiveDirectoryReader, ArchiveFailure, type ArchiveModule, type ArchiveRange, PMTilesArchiveClient } from "../tile/loading/archive-client.ts";
 import { TileArchiveVersion } from "../tile/loading/archive-version.ts";
+import type { LocalTile } from "../tile/loading/local-tiles.ts";
 import { openPreparedTileDatabase, PreparedTileDiskCache } from "../tile/loading/prepared-tile-cache.ts";
 import { TileAddressClient } from "../tile/loading/tile-address-client.ts";
 import { VersionedTileSource } from "../tile/loading/versioned/versioned-tile-source.ts";
@@ -303,10 +304,10 @@ async function openBuildings({ source, base, requestHeaders, identity, diskCache
   return new BuildingTileLoader(new VersionedTileSource(origin, cache), parser, formatVersion);
 }
 
-async function building(id: number, tile: Tile): Promise<void> {
+async function building(id: number, tile: Tile, local: LocalTile | undefined): Promise<void> {
   // The source as it was when the tile was asked for.
   const loader = await buildings;
-  const answer = loader === undefined ? ({ kind: "missing" } as const) : await loader.load(tile);
+  const answer = loader === undefined ? ({ kind: "missing" } as const) : local !== undefined ? loader.loadLocal(tile, local.bytes) : await loader.load(tile);
   post({ type: "building", id, answer }, answer.kind === "tile" ? [answer.tile.arena, answer.tile.roofs.buffer] : []);
 }
 
@@ -370,7 +371,7 @@ self.onmessage = (event: MessageEvent<ToWorker>) => {
       break;
     }
     case "building":
-      run(message.id, () => building(message.id, message.tile));
+      run(message.id, () => building(message.id, message.tile, message.local));
       break;
     case "glyphs":
       run(message.id, () => drawGlyphs(message.id, message.glyphs));

@@ -31,6 +31,7 @@
 
 import init, { Archive, decodeModelTile, LocateKind } from "../../wasm/model_wasm/model_wasm.js";
 import { type ArchiveModule, PMTilesArchiveClient } from "../../tile/loading/archive-client.ts";
+import type { LocalTile } from "../../tile/loading/local-tiles.ts";
 import { TileAddressClient } from "../../tile/loading/tile-address-client.ts";
 import { clearPreparedTileDatabase, openPreparedTileDatabase, PreparedTileDiskCache } from "../../tile/loading/prepared-tile-cache.ts";
 import { type HeldVersionedTile, type HeldVersionedTileOutcome, VersionedTileSource, versionedTileFailure } from "../../tile/loading/versioned/versioned-tile-source.ts";
@@ -81,9 +82,15 @@ function makeSource(config: ModelTileWorkerConfig, db: IDBDatabase | undefined, 
   return new VersionedTileSource(origin, cache);
 }
 
-async function load(id: number, tile: Tile, held: HeldVersionedTile | undefined): Promise<void> {
+async function load(id: number, tile: Tile, held: HeldVersionedTile | undefined, local: LocalTile | undefined): Promise<void> {
   // The source as it is now: a refresh puts another in its place for the loads after it.
   const { source, textureMode } = await state!;
+  if (local !== undefined) {
+    if (local.bytes.byteLength === 0) post({ type: "missing", id });
+    // Not kept on disk, nor a copy there dropped for it: it is not the source's.
+    else decode(id, tile, local.bytes, local.tag, textureMode, true);
+    return;
+  }
   let found: HeldVersionedTileOutcome<null>;
   try {
     found = await source.tile(tile, held);
@@ -107,15 +114,19 @@ async function load(id: number, tile: Tile, held: HeldVersionedTile | undefined)
   if (found.kind === "fresh") void source.keep(tile, { arena: found.bytes.slice().buffer, meta: null, sourceETag: found.sourceETag });
   const bytes = found.kind === "fresh" ? found.bytes : new Uint8Array(found.entry.arena);
   const sourceETag = (found.kind === "fresh" ? found.sourceETag : found.entry.sourceETag) || undefined;
+  // The bytes may be a cached file gone bad: without it the next request asks the source again.
+  if (!decode(id, tile, bytes, sourceETag, textureMode, found.kind === "fresh" || found.isConfirmed !== false)) await source.discard(tile);
+}
+
+/** The tile's bytes decoded and sent back, or word that they cannot be: `false`. */
+function decode(id: number, tile: Tile, bytes: Uint8Array, sourceETag: string | undefined, textureMode: 0 | 1, isConfirmed: boolean): boolean {
   const start = performance.now();
   let decoded: ReturnType<typeof decodeModelTile>;
   try {
     decoded = decodeModelTile(bytes, tile.z, tile.x, tile.y, textureMode);
   } catch (error) {
-    // The bytes may be a cached file gone bad: without it the next request asks the source again.
-    await source.discard(tile);
     post({ type: "failed", id, kind: "unreadable", reason: error instanceof Error ? error.message : String(error) });
-    return;
+    return false;
   }
   try {
     const meta = JSON.parse(decoded.meta) as ModelTileMeta;
@@ -123,7 +134,8 @@ async function load(id: number, tile: Tile, held: HeldVersionedTile | undefined)
     const indices = decoded.takeIndices() as Uint32Array<ArrayBuffer>;
     const texture = decoded.takeTexture() as Uint8Array<ArrayBuffer>;
     const decodeMilliseconds = performance.now() - start;
-    post({ type: "tile", id, tile: { meta, sourceETag, vertices, indices, texture }, decodeMilliseconds, isConfirmed: found.kind === "fresh" || found.isConfirmed !== false }, [vertices.buffer, indices.buffer, texture.buffer]);
+    post({ type: "tile", id, tile: { meta, sourceETag, vertices, indices, texture }, decodeMilliseconds, isConfirmed }, [vertices.buffer, indices.buffer, texture.buffer]);
+    return true;
   } finally {
     decoded.free();
   }
@@ -144,7 +156,7 @@ self.onmessage = (event: MessageEvent<ToModelTileWorker>) => {
       break;
     }
     case "load":
-      load(message.id, message.tile, message.held).catch((error: unknown) => post({ type: "failed", id: message.id, kind: "unavailable", reason: String(error) }));
+      load(message.id, message.tile, message.held, message.local).catch((error: unknown) => post({ type: "failed", id: message.id, kind: "unavailable", reason: String(error) }));
       break;
   }
 };
