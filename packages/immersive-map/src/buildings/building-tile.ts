@@ -21,8 +21,6 @@ export class BuildingTile implements VersionedTileContents, BuildingAnchorTile {
   /** Another one for each tile that landed: what tells it from a later tile of the same ground. */
   readonly id = nextId++;
   readonly buildingAnchors: Float32Array;
-  readonly bounds: PreparedBuildingTile["bounds"];
-  readonly blocks: PreparedBuildingTile["blocks"];
   readonly isFlat: boolean;
   readonly costInBytes: number;
   private destroyed = false;
@@ -36,8 +34,6 @@ export class BuildingTile implements VersionedTileContents, BuildingAnchorTile {
   ) {
     this.buildingAnchors = Float32Array.from(prepared.meta.buildingAnchors.flat());
     this.isFlat = prepared.meta.isFlat;
-    this.bounds = prepared.bounds;
-    this.blocks = prepared.blocks;
     this.costInBytes = buffer.size;
   }
 

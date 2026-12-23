@@ -20,13 +20,14 @@ import type { TreeInstances } from "../store/tree-instances.ts";
 /** What the clearance reads of a map tile: the trees' bytes, as the arena has them. */
 export interface TreeClearanceTile {
   readonly tile: Tile;
+  readonly buffer: GPUBuffer;
   readonly trees: TreeInstances;
   readonly treeBytes: Uint8Array;
 }
 
-/** The bytes start at the first tree, even for an unmodified tile. */
+/** What a tile's trees draw from: the buffer, and the trees in it. */
 export interface StandingTrees {
-  readonly bytes: Uint8Array;
+  readonly buffer: GPUBuffer;
   readonly trees: TreeInstances;
 }
 
@@ -42,6 +43,8 @@ export class TreeBuildingClearance<Owner extends object> {
   /** The entries of the frame being prepared: the tiles it leaves out let go of their copies. */
   private kept = new Map<Owner, Entry>();
 
+  constructor(private readonly makeBuffer: (bytes: Uint8Array) => GPUBuffer) {}
+
   /** Starts a frame: the tiles not asked for by its end (`endFrame`) let go of their copies. */
   beginFrame(): void {
     this.kept = new Map();
@@ -49,19 +52,22 @@ export class TreeBuildingClearance<Owner extends object> {
 
   /** The trees of `owner`'s tile off the buildings of `roofs`, `undefined` when none is left. */
   trees(owner: Owner, tile: TreeClearanceTile, roofs: Pick<BuildingRoofCoverage, "sources" | "treesOffBuildings">): StandingTrees | undefined {
-    const own: StandingTrees = { bytes: tile.treeBytes, trees: tile.trees };
+    const own: StandingTrees = { buffer: tile.buffer, trees: tile.trees };
     const { z, x, y } = tile.tile;
     const sources = roofs.sources(z, x, y).join(",");
     if (sources === "") return own;
     let entry = this.kept.get(owner) ?? this.entries.get(owner);
     if (entry?.sources !== sources) {
+      if (entry !== undefined) release(entry);
       entry = { sources, trees: this.clear(tile, roofs) };
+      this.entries.delete(owner);
     }
     this.kept.set(owner, entry);
     return entry.trees === "own" ? own : entry.trees;
   }
 
   endFrame(): void {
+    for (const [owner, entry] of this.entries) if (!this.kept.has(owner)) release(entry);
     this.entries = this.kept;
   }
 
@@ -77,6 +83,10 @@ export class TreeBuildingClearance<Owner extends object> {
     const quarterStarts = [...cleared.quarterStarts];
     cleared.free();
     if (bytes.byteLength === 0) return undefined;
-    return { bytes, trees: { byteOffset: 0, count: bytes.byteLength / TREE_INSTANCE_STRIDE, quarterStarts } };
+    return { buffer: this.makeBuffer(bytes), trees: { byteOffset: 0, count: bytes.byteLength / TREE_INSTANCE_STRIDE, quarterStarts } };
   }
+}
+
+function release(entry: Entry): void {
+  if (typeof entry.trees === "object") entry.trees.buffer.destroy();
 }

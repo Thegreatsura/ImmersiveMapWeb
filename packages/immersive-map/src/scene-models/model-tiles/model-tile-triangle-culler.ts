@@ -37,9 +37,8 @@ interface MeshCulling {
   /** Built again when the shared scratch grows. */
   group: GPUBindGroup | undefined;
   scratchGeneration: number;
-  /** The last request. A direct draw remembers its key but has no culled result for it. */
+  /** What the culled buffer was culled for (`cullKey`): a frame that asks the same again draws it as it is. */
   key: Float64Array | undefined;
-  ready: boolean;
 }
 
 /** One tile's culling of the frame. */
@@ -72,8 +71,6 @@ export class ModelTileTriangleCuller {
     private readonly device: GPUDevice,
     /** The frame's camera uniform, the one the model tiles draw with. */
     private readonly cameraBuffer: GPUBuffer,
-    /** Draw the visible runs directly until the frame asks for the same triangles twice. */
-    private readonly waitForReuse = false,
   ) {
     const compute = GPUShaderStage.COMPUTE;
     const uniform: GPUBufferBindingLayout = { type: "uniform" };
@@ -87,8 +84,7 @@ export class ModelTileTriangleCuller {
 
   /** The indirect draw of a tile culled this frame: its culled index buffer's kept triangles, under its record. */
   drawArguments(mesh: ModelTileMesh): GPUBuffer | undefined {
-    const state = this.meshes.get(mesh);
-    return state?.ready ? state.drawArguments : undefined;
+    return this.meshes.get(mesh)?.drawArguments;
   }
 
   /**
@@ -109,24 +105,16 @@ export class ModelTileTriangleCuller {
     this.forgetDestroyed();
     if (jobs.length === 0) return;
     const { device } = this;
-    let largest = 0;
-    for (const job of jobs) largest = Math.max(largest, job.triangleCount);
     let pass: GPUComputePassEncoder | undefined;
     for (const job of jobs) {
       const culling = this.culling(job.mesh);
-      const key = cullKey(job, width, height, grid);
-      const same = culling.key !== undefined && keysEqual(culling.key, key);
-      if (!same) {
-        culling.key = key;
-        culling.ready = false;
-        if (this.waitForReuse) continue;
-      }
-      // Even a reused indirect draw needs this frame's record.
+      // The draw's record is the frame's, culled again or not.
       this.recordStaging[0] = job.record;
       device.queue.writeBuffer(culling.drawArguments, 16, this.recordStaging);
-      if (culling.ready) continue;
-      culling.ready = true;
-      const scratch = this.ensureScratch(largest);
+      const key = cullKey(job, width, height, grid);
+      if (culling.key !== undefined && keysEqual(culling.key, key)) continue;
+      culling.key = key;
+      const scratch = this.ensureScratch(Math.max(...jobs.map((other) => other.triangleCount)));
       const pipelines = this.computePipelines();
       pass ??= encoder.beginComputePass({ label: "model tile cull", ...timestamps("modelTileCull") });
       const runCount = job.runs.length / 2;
@@ -192,7 +180,6 @@ export class ModelTileTriangleCuller {
         group: undefined,
         scratchGeneration: -1,
         key: undefined,
-        ready: false,
       };
       this.meshes.set(mesh, culling);
     }

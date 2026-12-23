@@ -124,12 +124,7 @@ export class ImmersiveMapModelRuntime {
       options.modelTileFrame,
       this.state,
       // The culled draws name their record as the indirect draw's first instance, and the culling ranks by subgroup ballots.
-      // Apple GPUs draw the visible runs faster during motion than they
-      // filter and repack them each frame. Once a view repeats, the
-      // smaller indirect draw pays for itself on subsequent frames.
-      gpu.capabilities.indirectFirstInstance && gpu.capabilities.subgroups
-        ? new ModelTileTriangleCuller(device, options.standingFrame.cameraBuffer, gpu.adapterInfo.vendor === "apple")
-        : undefined,
+      gpu.capabilities.indirectFirstInstance && gpu.capabilities.subgroups ? new ModelTileTriangleCuller(device, options.standingFrame.cameraBuffer) : undefined,
       options.pipeline.sampleCount,
       ...(hiddenModels === undefined ? [] : [() => hiddenModels.modelIDs]),
     );

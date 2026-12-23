@@ -3,8 +3,6 @@
 
 /** A building tile as a worker prepares it and the disk keeps it, read and checked by both sides. */
 
-import type { ShadowCasterBounds } from "../shadows/shadow-caster-region.ts";
-import type { BuildingBlock } from "./building-draw-blocks.ts";
 import { ARENA_SPAN_ALIGNMENT, type ArenaSpan, ArenaStride } from "../tile/store/tile-gpu.ts";
 
 /** The 12-byte extruded vertex of a building tile (the Swift `ExtrudedVertexIn`). */
@@ -27,8 +25,6 @@ export interface BuildingTileMeta {
 
 /** A building tile as a worker hands it over. */
 export interface PreparedBuildingTile {
-  readonly bounds?: ShadowCasterBounds;
-  readonly blocks?: readonly BuildingBlock[];
   readonly arena: ArrayBuffer;
   readonly meta: BuildingTileMeta;
   /** The roofs, as the core's `BuildingRoofs` reads them back. */
@@ -60,7 +56,7 @@ export function readExtrudedGeometry(meta: BuildingTileMeta, arenaByteLength: nu
   const [vertices, indices, styles] = meta.spans as [ArenaSpan, ArenaSpan, ArenaSpan];
   const strides = [EXTRUDED_VERTEX_STRIDE, indices.indexWidth === 2 ? 2 : 4, ArenaStride.polygonStyle];
   const isWhole = meta.spans.every(
-    (span, i) => span.elementCount > 0 && span.byteCount === span.elementCount * strides[i]! && span.byteOffset >= 0 && span.byteOffset % ARENA_SPAN_ALIGNMENT === 0 && span.byteOffset + span.byteCount <= arenaByteLength,
+    (span, i) => span.elementCount > 0 && span.byteCount === span.elementCount * strides[i]! && span.byteOffset % ARENA_SPAN_ALIGNMENT === 0 && span.byteOffset + span.byteCount <= arenaByteLength,
   );
   if (!isWhole) return undefined;
   return {

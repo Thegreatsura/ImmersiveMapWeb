@@ -6,7 +6,7 @@ import { ImmersiveMapProjection } from "../geo/immersive-map-projection.ts";
 import { Matrix } from "../math/matrix.ts";
 import type { Vec2 } from "../math/vec.ts";
 import { visibleQuarters } from "../tile/visibility/quarter-frustum.ts";
-import { type ShadowCasterBounds, type ShadowCasterBox, ShadowCasterRegionResolver } from "./shadow-caster-region.ts";
+import { ShadowCasterRegionResolver } from "./shadow-caster-region.ts";
 import { ShadowMapReuseController } from "./shadow-map-reuse-controller.ts";
 
 const renderMapSize = 1024;
@@ -41,47 +41,6 @@ describe("ShadowCasterRegionResolver", () => {
   test("casters outside the window clamp to the slice", () => {
     const region = ShadowCasterRegionResolver.resolve([keyOf(600, 512, 10)], lightProjectionView, pan, renderMapSize, [0, 0], 1024)!;
     expect(region.scissor[2] * region.scissor[3]).toBe(0);
-  });
-
-  test("a working buffer change invalidates just the changed buildings of the same tile", () => {
-    const a = keyOf(32, 32, 6);
-    const b = keyOf(32, 32, 6);
-    const box = { min: [256, 256, 0], max: [512, 512, 100] } as const;
-    const bounds: ShadowCasterBounds = {
-      min: [0, 0, 0], max: [4096, 4096, 800],
-      replacements: new Map<string, ShadowCasterBox>([["house", box], ["tower", { min: [3000, 3000, 0], max: [4000, 4000, 800] }]]),
-    };
-    const before = new Map([[a, { bounds, hidden: new Set(["tower"]) }]]);
-    const after = new Map([[b, { bounds, hidden: new Set(["tower", "house"]) }]]);
-    const changed = ShadowCasterRegionResolver.changedBounds([a], new Set([b]), before, after);
-    expect(changed.get(a)).toEqual(box);
-    expect(changed.get(b)).toEqual(box);
-    const result = ShadowCasterRegionResolver.resolve([a, b], lightProjectionView, pan, renderMapSize, [0, 400], 1024, changed);
-    expect(result?.scissor).toEqual([519, 623, 10, 10]);
-    const restored = ShadowCasterRegionResolver.changedBounds([b], new Set([a]), after, before);
-    expect(restored.get(b)).toEqual(box);
-
-    // Reloaded or moved geometry may differ outside the changed building.
-    const reloaded = new Map([[b, { bounds: { ...bounds }, hidden: new Set(["tower", "house"]) }]]);
-    expect(ShadowCasterRegionResolver.changedBounds([a], new Set([b]), before, reloaded).get(a)).toBe(bounds);
-    const other = keyOf(33, 32, 6);
-    const moved = new Map([[other, after.get(b)!]]);
-    expect(ShadowCasterRegionResolver.changedBounds([a], new Set([other]), before, moved).get(a)).toBe(bounds);
-  });
-
-  test("a snapshot retains only the geometry of standing placements", () => {
-    const tile = { x: 32, y: 32, z: 6 };
-    const bounds = { min: [0, 0, 0], max: [4096, 4096, 100] } as const;
-    const item = { resident: {}, placeIn: { tile, worldWrap: 0 }, quarters: 15, hidden: new Set(["tower"]), bounds };
-    const snapshot = ShadowCasterRegionResolver.snapshot([item, { ...item, riseStep: 0 }, { ...item, resident: {}, bounds: undefined }]);
-    expect(snapshot.size).toBe(1);
-    expect(snapshot.get(ShadowMapReuseController.casterKey(item))).toEqual({ bounds, hidden: undefined });
-  });
-
-  test("opposite off-screen removals leave the slice alone", () => {
-    const outside = [keyOf(602, 512, 10), keyOf(412, 512, 10)];
-    const result = ShadowCasterRegionResolver.resolve(outside, lightProjectionView, pan, renderMapSize, [0, 0], 1024);
-    expect(result?.scissor).toEqual([0, 0, 0, 0]);
   });
 
   test("a region over half the slice is no region", () => {

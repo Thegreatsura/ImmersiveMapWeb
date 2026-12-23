@@ -14,7 +14,6 @@ import type { ImmersiveMapBuildingTileSource } from "../configuration/building-t
 import { versionedTileFailure, type VersionedTileOutcome } from "../tile/loading/versioned/versioned-tile-source.ts";
 import type { PreparedTileEntry } from "../tile/loading/prepared-tile-cache.ts";
 import type { Tile } from "../tile/tile.ts";
-import { packBuildings } from "./building-draw-blocks.ts";
 import { type BuildingTileMeta, type PreparedBuildingTile, readExtrudedGeometry } from "./building-tile-format.ts";
 
 /** The database the building tiles are kept in, apart from the map's and the models' and their quotas. */
@@ -76,7 +75,7 @@ export class BuildingTileLoader {
       found = await this.origin.tile(tile);
       if (found.kind === "kept") {
         const kept = this.unpack(found.entry);
-        if (kept !== undefined) return { kind: "tile", tile: packBuildings(kept) };
+        if (kept !== undefined) return { kind: "tile", tile: kept };
         // A copy cut short or gone bad: without it the source is asked again.
         await this.origin.discard(tile);
         found = await this.origin.tile(tile);
@@ -95,14 +94,14 @@ export class BuildingTileLoader {
     if (prepared === undefined) return { kind: "missing" };
     // The tile itself goes to the main thread, the disk takes its own copy.
     void this.origin.keep(tile, pack(prepared, found.sourceETag));
-    return { kind: "tile", tile: packBuildings(prepared) };
+    return { kind: "tile", tile: prepared };
   }
 
   /** A tile the app gave, never kept on disk. */
   loadLocal(tile: Tile, bytes: Uint8Array): BuildingTileAnswer {
     try {
       const prepared = this.parse(bytes, tile);
-      return prepared === undefined ? { kind: "missing" } : { kind: "tile", tile: packBuildings(prepared) };
+      return prepared === undefined ? { kind: "missing" } : { kind: "tile", tile: prepared };
     } catch (error) {
       return { kind: "failed", failure: "unreadable", reason: error instanceof Error ? error.message : String(error), retryAfter: undefined };
     }

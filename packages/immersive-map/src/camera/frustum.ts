@@ -12,7 +12,6 @@ import type { Mat4 } from "../math/matrix.ts";
  */
 export class Frustum {
   readonly planes = new Float64Array(24);
-  private end = 24;
 
   constructor(pv?: Mat4) {
     if (pv !== undefined) {
@@ -23,10 +22,8 @@ export class Frustum {
   /**
    * Extracts the planes using Gribb-Hartmann adjusted for a 0 to 1 depth
    * buffer (Metal and WebGPU): the near plane is the matrix's z row alone.
-   * A shadow vertex clamps its depth into the window, so only the four
-   * side planes can exclude a caster.
    */
-  update(pv: Mat4, depth: "clip" | "clamp" = "clip"): void {
+  update(pv: Mat4): void {
     const m0x = pv[0]!, m0y = pv[1]!, m0z = pv[2]!, m0w = pv[3]!;
     const m1x = pv[4]!, m1y = pv[5]!, m1z = pv[6]!, m1w = pv[7]!;
     const m2x = pv[8]!, m2y = pv[9]!, m2z = pv[10]!, m2w = pv[11]!;
@@ -35,8 +32,6 @@ export class Frustum {
     this.setPlane(1, m0w - m0x, m1w - m1x, m2w - m2x, m3w - m3x);
     this.setPlane(2, m0w + m0y, m1w + m1y, m2w + m2y, m3w + m3y);
     this.setPlane(3, m0w - m0y, m1w - m1y, m2w - m2y, m3w - m3y);
-    this.end = depth === "clamp" ? 16 : 24;
-    if (depth === "clamp") return;
     this.setPlane(4, m0z, m1z, m2z, m3z);
     this.setPlane(5, m0w - m0z, m1w - m1z, m2w - m2z, m3w - m3z);
   }
@@ -57,7 +52,7 @@ export class Frustum {
 
   isBoxVisibleXYZ(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): boolean {
     const planes = this.planes;
-    for (let base = 0; base < this.end; base += 4) {
+    for (let base = 0; base < 24; base += 4) {
       const a = planes[base]!, b = planes[base + 1]!, c = planes[base + 2]!, d = planes[base + 3]!;
       const px = a >= 0 ? maxX : minX;
       const py = b >= 0 ? maxY : minY;
@@ -72,7 +67,7 @@ export class Frustum {
   isSphereVisible(center: ArrayLike<number>, radius: number): boolean {
     const planes = this.planes;
     const x = center[0]!, y = center[1]!, z = center[2]!;
-    for (let base = 0; base < this.end; base += 4) {
+    for (let base = 0; base < 24; base += 4) {
       const distance = planes[base]! * x + planes[base + 1]! * y + planes[base + 2]! * z + planes[base + 3]!;
       if (distance < -radius) {
         return false;
@@ -84,7 +79,7 @@ export class Frustum {
   containsSphere(center: ArrayLike<number>, radius: number): boolean {
     const planes = this.planes;
     const x = center[0]!, y = center[1]!, z = center[2]!;
-    for (let base = 0; base < this.end; base += 4) {
+    for (let base = 0; base < 24; base += 4) {
       const distance = planes[base]! * x + planes[base + 1]! * y + planes[base + 2]! * z + planes[base + 3]!;
       if (distance < radius) {
         return false;
