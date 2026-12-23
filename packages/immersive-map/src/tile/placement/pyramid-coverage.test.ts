@@ -11,7 +11,7 @@ import { modelTileZooms } from "../../scene-models/model-tiles/model-tile-zooms.
 import { type Tile, tilesShareGround } from "../tile.ts";
 import { quarterChild } from "../tile-quarters.ts";
 import { type VisibleTile, visibleTileKey } from "./place-tile.ts";
-import { type PyramidDistance, pyramidNeighbours, pyramidSquares } from "./pyramid-coverage.ts";
+import { type PyramidDistance, pyramidNeighbours, pyramidSquares, pyramidWithoutPastCoarsest } from "./pyramid-coverage.ts";
 
 const cell: Tile = { z: 14, x: 9908, y: 5140 };
 const near: Tile = { z: 15, x: 19900, y: 10300 };
@@ -94,6 +94,18 @@ describe("the distance from the eye", () => {
     expectNoSharedGround(result);
     expect(new Set(result.map(({ tile }) => tile.z))).toEqual(new Set([13, 14, 15, 16]));
     expect(pyramidSquares(visible(ground), 15, 16.5, buildingTileZooms, { ...tilted, coarsest: 15 }, []).every(({ tile }) => tile.z >= 15)).toBe(true);
+  });
+});
+
+describe("pyramidWithoutPastCoarsest", () => {
+  test("leaves out only the ground too far for the coarsest tile", () => {
+    const row = visible([0, 8, 64, 512].map((away) => ({ z: 15, x: 16384, y: 16384 - away })));
+    const tilted: PyramidDistance = { ...ringsAlone, eye: [0, -1.6, 1.2], zoomDrop: 1 };
+    const kept = pyramidWithoutPastCoarsest(row, 1, 16.5, tilted, []);
+    expect(keys(kept)).toContain(visibleTileKey(row[0]!));
+    expect(keys(kept)).not.toContain(visibleTileKey(row[3]!));
+    expect(pyramidWithoutPastCoarsest(row, 1, 16.5, ringsAlone, []), "the distance taking nothing").toEqual(row);
+    expect(pyramidWithoutPastCoarsest([], 1, 16.5, tilted, [])).toEqual([]);
   });
 });
 

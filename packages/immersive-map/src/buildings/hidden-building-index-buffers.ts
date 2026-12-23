@@ -24,8 +24,9 @@
  * A working buffer is built in the frame the drawn models change and kept
  * for as long as its tile lives. With no model drawn the tile draws its own
  * indices, and the working buffer waits: the same models drawn again cost
- * nothing. The world pass and the shadow casters draw the same tiles and
- * share the buffers.
+ * nothing. The world pass and the shadow casters have buffers of their own:
+ * a building a model stands in for casts the model's shadow, and only the
+ * ones of a model the app has hidden cast none.
  */
 
 import type { BuildingIndexLayout } from "../wasm/frame_wasm/frame_wasm.js";

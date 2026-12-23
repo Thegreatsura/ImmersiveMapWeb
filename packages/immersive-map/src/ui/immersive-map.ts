@@ -440,7 +440,7 @@ export class ImmersiveMapRenderer {
   private readonly hiddenModels: HiddenModelTileModelsSource | undefined;
   /** What the models read of the frame being drawn. */
   private sceneModelFrame: Omit<SceneModelFrameInput, "shadowFrameState"> | undefined;
-  private modelTileFrame: Omit<ModelTileFrameInput, "shadowFrameState" | "standingBuildings"> | undefined;
+  private modelTileFrame: Omit<ModelTileFrameInput, "standingBuildings"> | undefined;
   /** How an export's map draws, `undefined` for a map on screen. */
   private readonly offscreen: OffscreenMapRendering | undefined;
   /** What the last offscreen frame left to settle. */
@@ -681,7 +681,7 @@ export class ImmersiveMapRenderer {
       hiddenModels: options.hiddenModels,
       localTiles: options.localTiles?.models,
       sceneModelFrame: () => ({ ...this.sceneModelFrame!, shadowFrameState: this.shadows.resolvedFrameState }),
-      modelTileFrame: () => ({ ...this.modelTileFrame!, standingBuildings: this.buildings.standing, shadowFrameState: this.shadows.resolvedFrameState }),
+      modelTileFrame: () => ({ ...this.modelTileFrame!, standingBuildings: this.buildings.standing }),
       requestFrame: () => {
         if (!this.destroyed) this.loop.requestFrame("sceneModelAssetLoaded");
       },
@@ -1657,7 +1657,6 @@ export class ImmersiveMapRenderer {
       this.shadows.plan({
         buildingPlacements: this.buildings.casters,
         buildingRiseSignature: this.buildings.shadowRiseSignature,
-        modelCasters: this.models.state.staticShadowCasters,
         hasMovingModelCasters: this.models.state.hasMovingShadowCasters,
         terrain: reliefFrame?.shadowSignature,
         projectionView,

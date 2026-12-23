@@ -44,12 +44,6 @@ export interface ShadowCasterFrame {
    * rise travels in its own `riseStep`.
    */
   readonly buildingRiseSignature: number;
-  /**
-   * The model tiles that cast this frame (`SceneModelFrameState.staticShadowCasters`):
-   * they never move, so they join the buildings in the caster set, one key
-   * a tile and world copy.
-   */
-  readonly modelCasters?: readonly ShadowCasterPlacement[] | undefined;
   /** The app's scene models cast this frame: they may move, so the map renders again every frame while one casts. */
   readonly hasMovingModelCasters?: boolean | undefined;
   /** The CPU camera matrix the mask unprojects its pixels by. */
@@ -118,10 +112,8 @@ export class ShadowFrameRuntime {
   plan(frame: ShadowCasterFrame): ShadowPassPlan {
     this.deferred = false;
     const hasBuildingCasters = frame.buildingPlacements.length > 0;
-    const modelCasters = frame.modelCasters ?? [];
     const hasMovingModelCasters = frame.hasMovingModelCasters === true;
-    const hasModelCasters = modelCasters.length > 0 || hasMovingModelCasters;
-    this.gated = ShadowPassGateResolver.resolve(this.resolved, { hasBuildingCasters, hasModelCasters, hasTerrainCasters: frame.terrain !== undefined });
+    this.gated = ShadowPassGateResolver.resolve(this.resolved, { hasBuildingCasters, hasModelCasters: hasMovingModelCasters, hasTerrainCasters: frame.terrain !== undefined });
     const state = this.gated;
     if (!state) {
       this.writeDisabled();
@@ -133,7 +125,7 @@ export class ShadowFrameRuntime {
     this.holdsDisabled = false;
 
     const textureIdentity = this.resources.ensureShadowMap(state.mapResolution);
-    const casterKeys = ShadowMapReuseController.casterKeys(modelCasters.length === 0 ? frame.buildingPlacements : [...frame.buildingPlacements, ...modelCasters]);
+    const casterKeys = ShadowMapReuseController.casterKeys(frame.buildingPlacements);
     const casterPasses: { layer: ShadowPassPlan["casterPasses"][number]["layer"]; view: GPUTextureView; keepsDepth: boolean }[] = [];
     const passPlans = new Map<ShadowCascadeSlot, ShadowCasterPassPlan>();
     // A window whose casters alone changed (a tile landing, the rise) may

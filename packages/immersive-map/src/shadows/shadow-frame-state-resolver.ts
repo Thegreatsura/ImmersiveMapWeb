@@ -307,6 +307,31 @@ export const ShadowFrameStateResolver = {
     return points;
   },
 
+  /**
+   * The depths, along the light, of everything that stands over a window's
+   * square: where the light's rays through its corners meet the lowest
+   * ground and the top of the tallest caster on the highest. `undefined` for
+   * a light that lies in the ground's plane.
+   */
+  squareDepths(centerX: number, centerY: number, extent: number, maxCasterHeight: number, groundHeights: readonly [number, number], lightView: Mat4): [number, number] | undefined {
+    const lightToWorld = new Float64Array(16);
+    if (!mat4Invert(lightToWorld, lightView)) return undefined;
+    // How far a point sinks for each unit further from the light.
+    const fall = lightToWorld[10]!;
+    const half = extent * 0.5;
+    let least = Infinity;
+    let greatest = -Infinity;
+    for (const [x, y] of [[-half, -half], [half, -half], [half, half], [-half, half]] as const) {
+      const heightAtNoDepth = lightToWorld[2]! * (centerX + x) + lightToWorld[6]! * (centerY + y) + lightToWorld[14]!;
+      for (const height of [groundHeights[0], groundHeights[1] + maxCasterHeight]) {
+        const depth = (heightAtNoDepth - height) / fall;
+        least = Math.min(least, depth);
+        greatest = Math.max(greatest, depth);
+      }
+    }
+    return Number.isFinite(least) && Number.isFinite(greatest) ? [least, greatest] : undefined;
+  },
+
   /** Raw light-space extremes of the receiver volume: the footprint at the ground and lifted to the caster cap. */
   cascadeExtremes(footprint: readonly Vec2[], maxCasterHeight: number, groundHeights: readonly [number, number], lightView: Mat4): ShadowCascadeExtremes | undefined {
     if (footprint.length === 0 || !(maxCasterHeight > 0) || !Number.isFinite(maxCasterHeight)) return undefined;
@@ -397,9 +422,14 @@ export const ShadowFrameStateResolver = {
 
     // The depth planes keep the travel slack too: a zoom changes the caster
     // height's world units and a tilt the footprint's depths every frame.
-    const near = minDepth - spec.maxCasterHeight / inputs.lightDirection[2] - pad;
+    // They hold everything over the window's whole square, not over the
+    // footprint alone: the footprint may then move anywhere inside the
+    // square and stay between them, so a pan toward the light keeps the fit.
+    const square = R.squareDepths(anchoredCenterX + pan.x, anchoredCenterY + pan.y, extent, spec.maxCasterHeight, inputs.groundHeights, inputs.lightView);
+    if (square === undefined) return undefined;
+    const near = Math.min(minDepth, square[0]) - spec.maxCasterHeight / inputs.lightDirection[2] - pad;
     // Slack in proportion to the scale.
-    const far = maxDepth + Math.max(0.01, 2.0 * texelWorldSize) + pad;
+    const far = Math.max(maxDepth, square[1]) + Math.max(0.01, 2.0 * texelWorldSize) + pad;
     return {
       lightDirection: inputs.lightDirection,
       mapResolution: inputs.mapResolution,

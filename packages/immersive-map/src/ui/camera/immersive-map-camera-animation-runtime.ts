@@ -11,6 +11,7 @@ import type { ImmersiveMapPathAnimationCurve } from "../../geo/immersive-map-pat
 import { GlobeCameraPanInertiaMath } from "../../math/globe-camera-pan-inertia-math.ts";
 import type { Vec2 } from "../../math/vec.ts";
 import { GlobeCameraPanInertia, GlobeCameraPanInertiaConfiguration } from "../gestures/globe-camera-pan-inertia.ts";
+import { PinchZoomInertia } from "../gestures/pinch-zoom-inertia.ts";
 import type { CameraRenderRequests } from "../render-loop-pacing.ts";
 import type { CameraCompletion } from "./immersive-map-camera-controller.ts";
 import { type CameraAnimationOwner, ImmersiveMapCameraFlightController } from "./immersive-map-camera-flight-controller.ts";
@@ -21,7 +22,7 @@ import type { ImmersiveMapInteractionRuntime } from "./immersive-map-interaction
 
 /**
  * Owns the time-based camera animations of one map: the flight, the path
- * follow, the globe pan inertia, the pitch and bearing follows, the elastic
+ * follow, the glides after a pan and a pinch, the pitch and bearing follows, the elastic
  * bounds' pull and the globe's upright pull. The map advances them once per
  * frame (`advanceAnimationsIfNeeded`) before it resolves the frame's camera,
  * and the runtime keeps the render loop's camera animation activity set
@@ -38,6 +39,9 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
   private readonly pathFollowController: ImmersiveMapCameraPathFollowController;
   private readonly globeCameraPanInertia: GlobeCameraPanInertia;
   private globeCameraPanInertiaIsActive = false;
+  private readonly pinchZoomInertia: PinchZoomInertia;
+  /** Where the pinch was as the fingers lifted: the ground there stays put while the zoom glides on. */
+  private pinchZoomInertiaAnchorPoint: Vec2 | null = null;
   private readonly cameraPitchFollow: CameraPitchFollow;
   private cameraPitchFollowIsActive = false;
   private readonly cameraBearingFollow: CameraBearingFollow;
@@ -55,6 +59,7 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
     this.flightController = new ImmersiveMapCameraFlightController(cameraRuntime, interactionRuntime, this, render);
     this.pathFollowController = new ImmersiveMapCameraPathFollowController(cameraRuntime, interactionRuntime, this, render);
     this.globeCameraPanInertia = new GlobeCameraPanInertia(this.makeGlobeCameraPanInertiaConfiguration());
+    this.pinchZoomInertia = new PinchZoomInertia(this.makeGlobeCameraPanInertiaConfiguration());
     this.cameraPitchFollow = new CameraPitchFollow(this.makeCameraPitchFollowConfiguration());
     this.cameraBearingFollow = new CameraBearingFollow(this.makeCameraBearingFollowConfiguration());
   }
@@ -81,9 +86,15 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
     return this.globeCameraPanInertiaIsActive;
   }
 
+  /** Whether the zoom glides on after a pinch. */
+  get isPinchZoomInertiaActive(): boolean {
+    return this.pinchZoomInertia.active;
+  }
+
   /** Takes the camera settings over after `ImmersiveMapCameraRuntime.updateSettings`. */
   updateSettings(): void {
     this.globeCameraPanInertiaIsActive = this.globeCameraPanInertia.updateConfiguration(this.makeGlobeCameraPanInertiaConfiguration());
+    this.pinchZoomInertia.updateConfiguration(this.makeGlobeCameraPanInertiaConfiguration());
     this.cameraPitchFollowIsActive = this.cameraPitchFollow.updateConfiguration(this.makeCameraPitchFollowConfiguration());
     this.cameraBearingFollowIsActive = this.cameraBearingFollow.updateConfiguration(this.makeCameraBearingFollowConfiguration());
     this.refreshRenderingState();
@@ -219,12 +230,8 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
     this.flightController.advanceIfNeeded(currentTime);
   }
 
-  /** The pan's release on the globe: starts the inertia from `initialVelocity`, in CSS pixels per second. The flat map has none. */
+  /** The pan's release: starts the inertia from `initialVelocity`, in CSS pixels per second, on the globe and on the flat map alike. */
   startGlobeCameraPanInertiaIfNeeded(initialVelocity: Vec2, currentTime: number = this.now()): void {
-    if (!this.cameraRuntime.isSphericalRenderSurfaceActive()) {
-      this.cancelGlobeCameraPanInertia();
-      return;
-    }
     const didStart = this.globeCameraPanInertia.start(initialVelocity, currentTime);
     this.globeCameraPanInertiaIsActive = didStart;
     this.refreshRenderingState();
@@ -239,6 +246,39 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
     this.refreshRenderingState();
   }
 
+  /**
+   * The fingers of a pinch lifted `fingerDistance` CSS pixels apart, parting
+   * at `spreadVelocity` pixels per second: the zoom glides on when that is
+   * fast enough (`PinchZoomInertia`).
+   */
+  startPinchZoomInertiaIfNeeded(spreadVelocity: number, fingerDistance: number, anchorPoint: Vec2, currentTime: number = this.now()): void {
+    const didStart = this.pinchZoomInertia.start(spreadVelocity, fingerDistance, currentTime);
+    this.pinchZoomInertiaAnchorPoint = didStart ? anchorPoint : null;
+    this.refreshRenderingState();
+    if (didStart) {
+      this.render.requestFrame();
+    }
+  }
+
+  cancelPinchZoomInertia(): void {
+    this.pinchZoomInertia.cancel();
+    this.pinchZoomInertiaAnchorPoint = null;
+    this.refreshRenderingState();
+  }
+
+  /**
+   * A finger or a button came down on the map: the glides a drag and a pinch
+   * left behind stop under it. Whether there was one to stop.
+   */
+  stopGlides(): boolean {
+    const wasGliding = this.globeCameraPanInertiaIsActive || this.pinchZoomInertia.active;
+    if (wasGliding) {
+      this.cancelGlobeCameraPanInertia();
+      this.cancelPinchZoomInertia();
+    }
+    return wasGliding;
+  }
+
   /** Cancels the app's own camera motion, a flight or a path follow, and leaves the gestures' easing and inertia running. */
   cancelCameraMovements(): void {
     this.flightController.cancel(true);
@@ -247,6 +287,7 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
 
   cancelAnimations(): void {
     this.cancelGlobeCameraPanInertia();
+    this.cancelPinchZoomInertia();
     this.cancelCameraPitchFollow();
     this.cancelCameraBearingFollow();
     // The follow goes last: its completion runs synchronously, and a camera
@@ -261,6 +302,7 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
     this.advanceCameraPitchFollowIfNeeded(currentTime);
     this.advanceCameraBearingFollowIfNeeded(currentTime);
     this.advanceGlobeCameraPanInertiaIfNeeded(currentTime);
+    this.advancePinchZoomInertiaIfNeeded(currentTime);
     this.pathFollowController.advanceIfNeeded(currentTime);
     this.flightController.advanceIfNeeded(currentTime);
     // Last, so the pulls act on the camera every other animation left this
@@ -272,6 +314,8 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
   reset(): void {
     this.globeCameraPanInertia.cancel();
     this.globeCameraPanInertiaIsActive = false;
+    this.pinchZoomInertia.cancel();
+    this.pinchZoomInertiaAnchorPoint = null;
     this.cameraPitchFollow.cancel();
     this.cameraPitchFollowIsActive = false;
     this.cameraBearingFollow.cancel();
@@ -288,6 +332,7 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
   refreshRenderingState(): void {
     this.render.setCameraAnimationRenderingActive(
       this.globeCameraPanInertiaIsActive ||
+        this.pinchZoomInertia.active ||
         this.flightController.isActive ||
         this.pathFollowController.isActive ||
         this.cameraPitchFollowIsActive ||
@@ -363,7 +408,7 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
       this.refreshRenderingState();
       return;
     }
-    if (this.interactionRuntime.hasActiveUserInteraction || !this.cameraRuntime.isSphericalRenderSurfaceActive()) {
+    if (this.interactionRuntime.hasActiveUserInteraction) {
       this.cancelGlobeCameraPanInertia();
       return;
     }
@@ -375,6 +420,23 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
     }
     if (!step.isActive) {
       this.refreshRenderingState();
+    }
+  }
+
+  private advancePinchZoomInertiaIfNeeded(currentTime: number): void {
+    if (!this.pinchZoomInertia.active) {
+      return;
+    }
+    if (this.interactionRuntime.hasActiveUserInteraction) {
+      this.cancelPinchZoomInertia();
+      return;
+    }
+    const step = this.pinchZoomInertia.advance(currentTime);
+    if (step.zoomDelta !== 0) {
+      this.cameraRuntime.zoomCameraByDelta(step.zoomDelta, this.pinchZoomInertiaAnchorPoint);
+    }
+    if (!step.isActive) {
+      this.cancelPinchZoomInertia();
     }
   }
 

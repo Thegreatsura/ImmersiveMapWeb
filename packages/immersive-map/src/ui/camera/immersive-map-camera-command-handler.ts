@@ -23,7 +23,8 @@ export class ImmersiveMapCameraCommandHandler {
    * The position a jump that yields to the user's gestures goes to: the
    * jump's, but the user's value of what a gesture is changing (a pan, a
    * pinch, the wheel, a turn or a tilt, the on-screen controls, and the
-   * turn's and the tilt's easing and the globe's pan inertia after them).
+   * turn's and the tilt's easing and the glides of a pan and a pinch after
+   * them).
    */
   private yieldedPosition(position: ImmersiveMapCameraPosition): ImmersiveMapCameraPosition {
     const current = this.cameraRuntime.currentCameraPosition();
@@ -31,7 +32,7 @@ export class ImmersiveMapCameraCommandHandler {
     const active = (source: Parameters<ImmersiveMapInteractionRuntime["isActive"]>[0]) => this.interactionRuntime?.isActive(source) ?? false;
     const animation = this.cameraAnimationRuntime;
     const keepsCenter = active("mapPan") || animation.isGlobeCameraPanInertiaActive;
-    const keepsZoom = active("mapPinch") || active("scrollZoom") || active("zoomControl");
+    const keepsZoom = active("mapPinch") || active("scrollZoom") || active("zoomControl") || animation.isPinchZoomInertiaActive;
     // A mouse's tilt drag turns the map too (horizontally), so it holds the bearing as well.
     const keepsBearing = active("mapRotation") || active("mapTilt") || animation.isCameraBearingFollowActive;
     const keepsPitch = active("mapTilt") || active("pitchControl") || animation.isCameraPitchFollowActive;

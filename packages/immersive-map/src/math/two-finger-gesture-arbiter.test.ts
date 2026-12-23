@@ -10,21 +10,18 @@ function sideBySide(): TwoFingerGestureArbiter {
   return new TwoFingerGestureArbiter([150, 100], [250, 100]);
 }
 
-function turned(angle: number): [Vec2, Vec2] {
+/** The fingers turned about their middle, each `radius` from it. */
+function turned(angle: number, radius = 50): [Vec2, Vec2] {
   return [
-    [200 - 50 * Math.cos(angle), 100 - 50 * Math.sin(angle)],
-    [200 + 50 * Math.cos(angle), 100 + 50 * Math.sin(angle)],
+    [200 - radius * Math.cos(angle), 100 - radius * Math.sin(angle)],
+    [200 + radius * Math.cos(angle), 100 + radius * Math.sin(angle)],
   ];
 }
 
 describe("TwoFingerGestureArbiter", () => {
-  test("a touch starts undecided, or as a pinch when the fingers are stacked", () => {
-    expect(sideBySide().mode).toBe("undecided");
-    expect(new TwoFingerGestureArbiter([200, 50], [210, 200]).mode).toBe("zoomRotate");
-  });
-
   test("a vertical drag is a tilt and never zooms or turns after", () => {
     const arbiter = sideBySide();
+    expect(arbiter.mode).toBe("undecided");
     arbiter.observe([150, 110], [250, 100]);
     expect(arbiter.mode, "one finger ahead of the other is no turn").toBe("undecided");
     arbiter.observe([150, 110], [250, 110]);
@@ -33,42 +30,58 @@ describe("TwoFingerGestureArbiter", () => {
     expect(arbiter.mode).toBe("tilt");
   });
 
-  test("a horizontal drag is no tilt", () => {
+  test("stacked fingers never tilt", () => {
+    const arbiter = new TwoFingerGestureArbiter([200, 50], [210, 200]);
+    arbiter.observe([200, 90], [210, 240]);
+    expect(arbiter.mode).toBe("undecided");
+  });
+
+  test("a horizontal drag is no tilt, and leaves the touch to become a pinch or a turn", () => {
     const arbiter = sideBySide();
-    arbiter.observe([160, 101], [260, 101]);
-    expect(arbiter.mode).toBe("zoomRotate");
+    arbiter.observe([170, 101], [270, 101]);
+    expect(arbiter.mode).toBe("undecided");
+    arbiter.observe([160, 101], [280, 101]);
+    expect(arbiter.mode).toBe("zoom");
   });
 
   test("fingers pulling apart are a pinch and never tilt after", () => {
     const arbiter = sideBySide();
-    arbiter.observe([147, 101], [252, 101]);
+    arbiter.observe([143, 101], [257, 101]);
     expect(arbiter.mode).toBe("undecided");
-    arbiter.observe([147, 101], [254, 101]);
-    expect(arbiter.mode).toBe("zoomRotate");
-    arbiter.observe([147, 160], [254, 160]);
-    expect(arbiter.mode).toBe("zoomRotate");
+    arbiter.observe([141, 101], [259, 101]);
+    expect(arbiter.mode).toBe("zoom");
+    arbiter.observe([141, 160], [259, 160]);
+    expect(arbiter.mode).toBe("zoom");
   });
 
-  test("one finger pulling away is a pinch", () => {
-    const arbiter = sideBySide();
-    arbiter.observe([150, 100], [256, 100]);
-    expect(arbiter.mode).toBe("zoomRotate");
-  });
-
-  test("fingers turning about their middle are a turn", () => {
+  test("fingers turning about their middle are a turn, a drift outward with it", () => {
     const arbiter = sideBySide();
     arbiter.observe(...turned(0.15));
     expect(arbiter.mode, "an arc of 7.5 pixels").toBe("undecided");
-    arbiter.observe(...turned(0.2));
-    expect(arbiter.mode).toBe("zoomRotate");
+    arbiter.observe(...turned(0.2, 58));
+    expect(arbiter.mode).toBe("rotate");
   });
 
   test("one finger pivoting about the other is a turn", () => {
     const arbiter = sideBySide();
-    arbiter.observe([150, 100], [250, 85]);
-    expect(arbiter.mode).toBe("undecided");
     arbiter.observe([150, 100], [250, 70]);
-    expect(arbiter.mode).toBe("zoomRotate");
+    expect(arbiter.mode).toBe("rotate");
+  });
+
+  test("a first reading gives way when the fingers go on the other way", () => {
+    const pinch = sideBySide();
+    pinch.observe(...turned(0, 59));
+    expect(pinch.mode).toBe("zoom");
+    pinch.observe(...turned(0.3, 59));
+    expect(pinch.mode, "an arc of 17.7 pixels").toBe("zoom");
+    pinch.observe(...turned(0.5, 59));
+    expect(pinch.mode).toBe("rotate");
+
+    const turn = sideBySide();
+    turn.observe(...turned(0.2));
+    expect(turn.mode).toBe("rotate");
+    turn.observe(...turned(0.2, 80));
+    expect(turn.mode).toBe("zoom");
   });
 
   test("the fingers may be named in either order", () => {

@@ -84,12 +84,12 @@ export interface ShadowCasterPlace {
  *
  * A window also goes stale when the terrain under it changes: a terrain
  * tile arriving or welded, the rise, the datum the ground is drawn from
- * (`GroundReliefShadowSignature`). The static model casters (the model
- * tiles) are keys of the caster set like the buildings' placements, and a
- * building tile with buildings left out for the models casts under a key of
- * its own (its working index buffer), so both join the set's changes. The
- * Swift window keeps them as fields of their own (`staticModelCasters`,
- * `hiddenBuildings`) and draws the whole map again on any change.
+ * (`GroundReliefShadowSignature`). The model tiles cast nothing, and the
+ * buildings they stand in for cast for them. A building tile with buildings
+ * left out for the models the app has hidden casts under a key of its own
+ * (its working index buffer), so it joins the set's changes. The Swift window
+ * keeps the hidden models as a field of its own and draws the whole map again
+ * on any change.
  */
 export class ShadowMapReuseController {
   /**

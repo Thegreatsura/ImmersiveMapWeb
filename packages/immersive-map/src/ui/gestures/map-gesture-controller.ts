@@ -69,9 +69,6 @@ const doubleTapDistance = 40;
 const tapMaximumDuration = 0.5;
 /** The window the release velocity is measured over, in seconds. */
 const velocityWindow = 0.1;
-/** How far two fingers must spread or turn before the pinch or the rotation is recognized. */
-const pinchSlop = 6;
-const rotationSlop = 0.06;
 /** A pause in the wheel stream this long ends the scroll interaction, in seconds. */
 const wheelIdleSeconds = 0.15;
 /** Wheel units: a trackpad's pixels per zoom level, a wheel notch's lines, a page. */
@@ -99,6 +96,8 @@ interface TrackedPointer {
   recognized: boolean;
   /** The press was taken as a long press: its release is no tap. */
   spent?: boolean;
+  /** The press stopped a glide: released in place it is no tap, since it was meant for the glide and not for what lay under it. */
+  readonly stoppedGlide: boolean;
   /** Recent (time, x, y) samples, for the release velocity. */
   samples: [number, number, number][];
 }
@@ -106,15 +105,14 @@ interface TrackedPointer {
 interface TwoFingerState {
   readonly first: number;
   readonly second: number;
-  readonly startDistance: number;
+  /** The fingers' distance and angle the camera has followed them to: where they came down while the touch is undecided. */
   lastDistance: number;
   lastAngle: number;
-  accumulatedRotation: number;
   lastCentroid: Vec2;
   tiltTranslation: Vec2;
-  /** Which one meaning the fingers have: zoom and rotation, or tilt, never both. */
+  /** Which one meaning the fingers have: zoom, rotation or tilt, never two of them. */
   readonly arbiter: TwoFingerGestureArbiter;
-  /** A single finger's latest report while the other can still report in this frame. */
+  /** A single finger's latest report the arbiter has not seen, while the other can still report in this frame. */
   pendingMove: { pointer: number; time: number } | null;
   tiltActive: boolean;
   pinchActive: boolean;
@@ -132,14 +130,15 @@ type SingleMode = "none" | "pan" | "tilt";
  * one (`MapGestureControllerMac`) and the scroll zoom (`ScrollZoomGesture`),
  * telling touch from mouse by `pointerType`:
  *
- * - one pointer drag: pan, with the globe's inertia on release;
+ * - one pointer drag: pan, gliding on after a fast release;
  * - mouse right-button drag, or Alt (Option) with the left button: vertical
  *   tilts (down tilts further, by `tiltGestureSensitivity`), horizontal
  *   rotates by half a turn across the width;
- * - two touches: pinch to zoom at their centre and twist to rotate
- *   (`rotationGestureSensitivity`), or a side-by-side vertical drag to tilt
- *   (`TwoFingerTiltGestureMath`), one or the other until the fingers lift
- *   (`TwoFingerGestureArbiter`);
+ * - two touches: pinch to zoom at their centre, gliding on after a fast
+ *   lift, or twist to rotate (`rotationGestureSensitivity`), or a
+ *   side-by-side vertical drag to tilt (`TwoFingerTiltGestureMath`), one of
+ *   the three at a time (`TwoFingerGestureArbiter`);
+ * - a press stops the glides, and a touch that stopped one is no tap;
  * - wheel: zoom at the cursor, a trackpad pinch (`ctrlKey`) or Safari's
  *   gesture events scaling and rotating;
  * - tap or click: `onTap`, once no second one follows. A double tap or
@@ -177,7 +176,7 @@ export class MapGestureController {
   private singleMode: SingleMode = "none";
   private singlePointer: number | null = null;
   private twoFinger: TwoFingerState | null = null;
-  private pendingTap: { point: Vec2; time: number; type: string; handle: unknown } | null = null;
+  private pendingTap: { point: Vec2; time: number; type: string; isSilent: boolean; handle: unknown } | null = null;
   /** The touch that becomes a long press if it stays down on its place. */
   private longPress: { pointer: number; handle: unknown } | null = null;
   private wheelIdleHandle: unknown = null;
@@ -265,6 +264,7 @@ export class MapGestureController {
     if (isMouse && event.button !== 0 && event.button !== 2) {
       return;
     }
+    const stoppedGlide = this.host.cameraAnimationRuntime.stopGlides() && !isMouse;
     this.controlZones?.layout(this.rect.width, this.rect.height);
     const mapPointers = this.mapPointerIds();
     const zone = event.pointerType === "touch" && mapPointers.length === 0 ? (this.controlZones?.hitTest(point) ?? null) : null;
@@ -280,6 +280,7 @@ export class MapGestureController {
       position: point,
       last: point,
       recognized: false,
+      stoppedGlide,
       samples: [[time, point[0], point[1]]],
     };
     this.pointers.set(event.pointerId, pointer);
@@ -331,12 +332,13 @@ export class MapGestureController {
     const twoFinger = this.twoFinger;
     if (twoFinger !== null) {
       if (pointer.id === twoFinger.first || pointer.id === twoFinger.second) {
-        // Half a two-finger drag can look like a turn. While deciding, wait
-        // for the other finger or this frame's draw, whichever comes first.
-        if (twoFinger.arbiter.mode === "undecided" && (twoFinger.pendingMove === null || twoFinger.pendingMove.pointer === pointer.id)) {
-          twoFinger.pendingMove = { pointer: pointer.id, time };
-        } else {
-          this.moveTwoFinger(twoFinger, time);
+        // Half a two-finger drag can look like a turn. The arbiter waits for
+        // the other finger or this frame's draw, whichever comes first, and
+        // the camera with it while the touch is undecided.
+        const isHalf = twoFinger.pendingMove === null || twoFinger.pendingMove.pointer === pointer.id;
+        twoFinger.pendingMove = isHalf ? { pointer: pointer.id, time } : null;
+        if (!isHalf || twoFinger.arbiter.mode !== "undecided") {
+          this.moveTwoFinger(twoFinger, time, !isHalf);
         }
       }
       return;
@@ -371,7 +373,12 @@ export class MapGestureController {
 
     const twoFinger = this.twoFinger;
     if (twoFinger !== null && (pointer.id === twoFinger.first || pointer.id === twoFinger.second)) {
+      const other = this.pointers.get(pointer.id === twoFinger.first ? twoFinger.second : twoFinger.first);
+      const isPinch = !cancelled && twoFinger.pinchActive && twoFinger.arbiter.mode === "zoom";
       this.endTwoFinger();
+      if (isPinch && other !== undefined) {
+        this.glidePinch(pointer, other, time);
+      }
       // The finger left down pans again once it moves past the slop, from
       // where it is now.
       const remainingId = pointer.id === twoFinger.first ? twoFinger.second : twoFinger.first;
@@ -396,7 +403,7 @@ export class MapGestureController {
       const isPrimary = pointer.type !== "mouse" || pointer.button === 0;
       if (!cancelled && pointer.spent !== true && time - pointer.startTime <= tapMaximumDuration) {
         if (isPrimary) {
-          this.handleTap(pointer.position, pointer.type, time);
+          this.handleTap(pointer.position, pointer.type, time, pointer.stoppedGlide);
         } else if (this.isTapClaimed("secondary")) {
           // The right button pressed and released on one place: a drag of it tilts, a click picks.
           this.onClaimedTap?.("secondary", pointer.position);
@@ -498,7 +505,9 @@ export class MapGestureController {
   flushPendingTouch(): void {
     const state = this.twoFinger;
     if (state !== null && state.pendingMove !== null) {
-      this.moveTwoFinger(state, state.pendingMove.time);
+      const { time } = state.pendingMove;
+      state.pendingMove = null;
+      this.moveTwoFinger(state, time, true);
     }
   }
 
@@ -509,10 +518,8 @@ export class MapGestureController {
     this.twoFinger = {
       first,
       second,
-      startDistance: distance,
       lastDistance: distance,
       lastAngle: Math.atan2(b.position[1] - a.position[1], b.position[0] - a.position[0]),
-      accumulatedRotation: 0,
       lastCentroid: centroid(a.position, b.position),
       tiltTranslation: [0, 0],
       arbiter: new TwoFingerGestureArbiter(a.position, b.position),
@@ -524,8 +531,8 @@ export class MapGestureController {
     };
   }
 
-  private moveTwoFinger(state: TwoFingerState, time: number): void {
-    state.pendingMove = null;
+  /** Moves the camera to where the two fingers are, told to the arbiter first when both have reported (`isWhole`). */
+  private moveTwoFinger(state: TwoFingerState, time: number, isWhole: boolean): void {
     const a = this.pointers.get(state.first);
     const b = this.pointers.get(state.second);
     if (a === undefined || b === undefined) {
@@ -539,34 +546,35 @@ export class MapGestureController {
     const deltaTime = time - state.lastTime;
     state.lastTime = time;
 
-    state.arbiter.observe(a.position, b.position);
+    if (isWhole) {
+      state.arbiter.observe(a.position, b.position);
+    }
     const mode = state.arbiter.mode;
 
     // Pinch: the spread's ratio since the last event, at the fingers' centre.
-    // It starts from the spread the fingers came down with, so the spread
-    // held while the touch was undecided is applied too.
-    if (mode === "zoomRotate" && !state.pinchActive && Math.abs(distance - state.startDistance) >= pinchSlop) {
-      state.pinchActive = true;
-      state.lastDistance = state.startDistance;
-      this.setInteractionActive(true, "mapPinch");
-    }
-    if (state.pinchActive && state.lastDistance > 0 && distance > 0) {
+    // While the touch is undecided the last spread and angle stay where the
+    // fingers came down, so what was held is applied once it is decided. What
+    // the touch is not is let go.
+    if (mode === "zoom" && state.lastDistance > 0 && distance > 0) {
+      if (!state.pinchActive) {
+        state.pinchActive = true;
+        this.setInteractionActive(true, "mapPinch");
+      }
       const scale = distance / state.lastDistance;
       const velocity = deltaTime > 0 ? (scale - 1) / deltaTime : 0;
       cameraRuntime.zoomCameraByScale(scale, velocity, center);
     }
-    state.lastDistance = distance;
-
     // Rotation: clockwise on screen is positive, as UIKit's rotation is.
-    const angleDelta = wrapAngle(angle - state.lastAngle);
-    state.lastAngle = angle;
-    state.accumulatedRotation += angleDelta;
-    if (mode === "zoomRotate" && !state.rotationActive && Math.abs(state.accumulatedRotation) >= rotationSlop) {
-      state.rotationActive = true;
-      this.setInteractionActive(true, "mapRotation");
-      cameraRuntime.rotateCameraYaw(state.accumulatedRotation * settings.rotationGestureSensitivity);
-    } else if (state.rotationActive) {
-      cameraRuntime.rotateCameraYaw(angleDelta * settings.rotationGestureSensitivity);
+    if (mode === "rotate") {
+      if (!state.rotationActive) {
+        state.rotationActive = true;
+        this.setInteractionActive(true, "mapRotation");
+      }
+      cameraRuntime.rotateCameraYaw(wrapAngle(angle - state.lastAngle) * settings.rotationGestureSensitivity);
+    }
+    if (mode !== "undecided") {
+      state.lastDistance = distance;
+      state.lastAngle = angle;
     }
 
     // Tilt: the fingers' common movement. It keeps accumulating until the
@@ -595,6 +603,18 @@ export class MapGestureController {
     const sensitivity = cameraRuntime.currentSettings.camera.tiltGestureSensitivity;
     const pitchDelta = TwoFingerTiltGestureMath.pitchDelta(translationY, this.rect.height, cameraRuntime.currentMaximumPitch(), sensitivity);
     this.host.cameraAnimationRuntime.setPitchTarget(currentPitch + pitchDelta);
+  }
+
+  /** The first finger of a pinch is up: the zoom glides on at the speed the two were parting at along their line. */
+  private glidePinch(a: TrackedPointer, b: TrackedPointer, time: number): void {
+    const line: Vec2 = [b.position[0] - a.position[0], b.position[1] - a.position[1]];
+    const distance = Math.hypot(line[0], line[1]);
+    if (!(distance > 0)) {
+      return;
+    }
+    const [va, vb] = [releaseVelocity(a, time), releaseVelocity(b, time)];
+    const spreadVelocity = ((vb[0] - va[0]) * line[0] + (vb[1] - va[1]) * line[1]) / distance;
+    this.host.cameraAnimationRuntime.startPinchZoomInertiaIfNeeded(spreadVelocity, distance, centroid(a.position, b.position), time);
   }
 
   private endTwoFinger(): void {
@@ -646,7 +666,7 @@ export class MapGestureController {
    * means nothing on the map (the zoom is off in the settings and no
    * feature claims it), nothing is waited for: every tap reports at once.
    */
-  private handleTap(point: Vec2, pointerType: string, time: number): void {
+  private handleTap(point: Vec2, pointerType: string, time: number, isSilent: boolean): void {
     const pending = this.pendingTap;
     const claimed = this.isTapClaimed("double");
     const waitsForDouble = claimed || this.host.cameraRuntime.currentSettings.camera.isDoubleTapZoomEnabled;
@@ -654,9 +674,9 @@ export class MapGestureController {
       if (pending !== null) {
         this.clearTimer(pending.handle);
         this.pendingTap = null;
-        this.onTap?.(pending.point, pending.type);
+        this.reportTap(pending);
       }
-      this.onTap?.(point, pointerType);
+      this.reportTap({ point, type: pointerType, isSilent });
       return;
     }
     if (
@@ -675,16 +695,23 @@ export class MapGestureController {
     }
     if (pending !== null) {
       this.clearTimer(pending.handle);
-      this.onTap?.(pending.point, pending.type);
+      this.reportTap(pending);
     }
     const handle = this.timers.setTimeout(() => {
       const tap = this.pendingTap;
       this.pendingTap = null;
       if (tap !== null) {
-        this.onTap?.(tap.point, tap.type);
+        this.reportTap(tap);
       }
     }, doubleTapInterval * 1000);
-    this.pendingTap = { point, time, type: pointerType, handle };
+    this.pendingTap = { point, time, type: pointerType, isSilent, handle };
+  }
+
+  /** Reports a single tap, unless its press stopped a glide. */
+  private reportTap(tap: { readonly point: Vec2; readonly type: string; readonly isSilent: boolean }): void {
+    if (!tap.isSilent) {
+      this.onTap?.(tap.point, tap.type);
+    }
   }
 
   /**

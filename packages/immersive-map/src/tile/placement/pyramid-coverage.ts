@@ -15,7 +15,7 @@
  * tile.
  */
 
-import { pyramidNeighbours as neighbours, pyramidSquares as squares } from "../../wasm/frame_wasm/frame_wasm.js";
+import { pyramidNeighbours as neighbours, pyramidSquares as squares, pyramidWithoutPastCoarsest as withoutPastCoarsest } from "../../wasm/frame_wasm/frame_wasm.js";
 import type { Vec3 } from "../../math/vec.ts";
 import type { FlatRenderState } from "../../presentation/resolved-presentation-state.ts";
 import type { VisibleTile } from "./place-tile.ts";
@@ -64,9 +64,24 @@ function readSquares(values: Int32Array): VisibleTile[] {
  */
 export function pyramidSquares(targets: readonly VisibleTile[], baseZoom: number, cameraZoom: number, zooms: PyramidZooms, distance: PyramidDistance, last: readonly VisibleTile[]): VisibleTile[] {
   if (targets.length === 0) return [];
-  const { eye, flatRenderState, zoomDrop, coarsest } = distance;
-  const view = Float64Array.of(...eye, ...flatRenderState.pan, flatRenderState.renderMapSize);
-  return readSquares(squares(flatSquares(targets), baseZoom, cameraZoom, zooms.coarsest, zooms.deepest, view, zoomDrop, coarsest, flatSquares(last)));
+  return readSquares(squares(flatSquares(targets), baseZoom, cameraZoom, zooms.coarsest, zooms.deepest, viewOf(distance), distance.zoomDrop, distance.coarsest, flatSquares(last)));
+}
+
+/**
+ * `tiles` without the ones so far that their distance wants a tile more than
+ * `zooms` coarser than the coarsest the pyramid has: detail that far is finer
+ * than the screen shows it. The ones among `last`, the tiles of the last
+ * frame, stay a little longer, so a camera trembling at the distance does not
+ * flick them on and off.
+ */
+export function pyramidWithoutPastCoarsest(tiles: readonly VisibleTile[], zooms: number, cameraZoom: number, distance: PyramidDistance, last: readonly VisibleTile[]): VisibleTile[] {
+  if (tiles.length === 0) return [];
+  return readSquares(withoutPastCoarsest(flatSquares(tiles), zooms, cameraZoom, viewOf(distance), distance.zoomDrop, distance.coarsest, flatSquares(last)));
+}
+
+/** The eye and the flat world as they cross to the Wasm. */
+function viewOf({ eye, flatRenderState }: PyramidDistance): Float64Array {
+  return Float64Array.of(...eye, ...flatRenderState.pan, flatRenderState.renderMapSize);
 }
 
 /**

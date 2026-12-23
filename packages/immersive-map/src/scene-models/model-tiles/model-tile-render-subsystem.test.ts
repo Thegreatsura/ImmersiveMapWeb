@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // The model tiles' subsystem over a real store and a device that draws
-// nothing: what a tile draws and casts with some of its models hidden, and
+// nothing: what a tile draws with some of its models hidden, and
 // how it stands while a refresh swaps its contents.
 
 import { describe, expect, test } from "vitest";
@@ -12,8 +12,6 @@ import { ImmersiveMapProjection } from "../../geo/immersive-map-projection.ts";
 import { DrawParameters } from "../../render/core/draw-parameters.ts";
 import { SceneModelFrameState } from "../../render/core/scene-model-frame-state.ts";
 import type { FrameContext } from "../../render/frame-engine.ts";
-import type { ShadowFrameState } from "../../shadows/shadow-frame-state.ts";
-import { ShadowMapReuseController } from "../../shadows/shadow-map-reuse-controller.ts";
 import { type VersionedTileLoad, VersionedTileStore } from "../../tile/loading/versioned/versioned-tile-store.ts";
 import type { VisibleTile } from "../../tile/placement/place-tile.ts";
 import type { StandingFrame } from "../../tile/subsystems/standing-frame.ts";
@@ -51,22 +49,21 @@ function makeScene(load: VersionedTileLoad<ModelTileMesh>, options: { culled?: b
   let frames = 0;
   const hidden = new HiddenModelTileModels(() => void frames++);
   const store = new VersionedTileStore<ModelTileMesh>({ costLimitBytes: 1 << 20, concurrentLoads: 64, load: (at, held) => (tileKey(at) === tileKey(tile) ? load(at, held) : Promise.resolve({ kind: "missing" })), invalidate: () => undefined });
-  // A camera that sees the whole of the tile from straight above, the sun as well.
+  // A camera that sees the whole of the tile from straight above.
   const [x, y, size] = ImmersiveMapProjection.flatTileOriginAndSize(tile.x, tile.y, tile.z, 0, [0, 0], 1);
   const flatRenderState = { pan: [-2 * (x + size / 2), 2 * (y + size / 2)] as const, renderMapSize: 1 };
   const projectionView = new Float64Array([1 / size, 0, 0, 0, 0, 1 / size, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, 1]);
-  const shadows = { lightProjectionView: projectionView, farLightProjectionView: projectionView } as unknown as ShadowFrameState;
   const state = new SceneModelFrameState();
   let time = 0;
   let jobs: readonly TriangleCullJob[] = [];
   const culler = { encode: (_encoder: unknown, next: readonly TriangleCullJob[]) => void (jobs = next), drawArguments: () => ({}), destroy: () => undefined } as unknown as ModelTileTriangleCuller;
   const named = (label: string) => ({ label });
-  const pipelines = { pipelines: { modelTile: named("tile"), modelTileClipped: named("rising"), modelTileCaster: named("caster") }, writeModelTileLighting: () => undefined } as unknown as ModelPipelines;
+  const pipelines = { pipelines: { modelTile: named("tile"), modelTileClipped: named("rising") }, writeModelTileLighting: () => undefined } as unknown as ModelPipelines;
   const { modelLighting } = daySettings.scene;
   const visibleTiles = options.tiles ?? [{ tile, worldWrap: 0 }];
   const subsystem = new ModelTileRenderSubsystem(
     pipelines,
-    { bindGroup: () => ({}), shadows: { frameState: shadows } } as unknown as StandingFrame,
+    { bindGroup: () => ({}) } as unknown as StandingFrame,
     store,
     undefined,
     () => ({ minimumZoom: 13, distanceZoomDrop: 0, riseSeconds: 1, depthBias: () => 0, modelLighting, darkness: 0 }),
@@ -79,7 +76,6 @@ function makeScene(load: VersionedTileLoad<ModelTileMesh>, options: { culled?: b
       projectionView,
       timeSeconds: time,
       standingBuildings: [],
-      shadowFrameState: shadows,
     }),
     state,
     options.culled === true ? culler : undefined,
@@ -87,7 +83,7 @@ function makeScene(load: VersionedTileLoad<ModelTileMesh>, options: { culled?: b
     () => hidden.modelIDs,
   );
   const context = { planningZoom: 14, drawWidth: 800, drawHeight: 800, drawParameters: new DrawParameters(device, "test") } as unknown as FrameContext;
-  const counts = (layer: "sceneModels" | "shadowCasters" | "farShadowCasters") => {
+  const counts = (layer: "sceneModels") => {
     const { pass, draws } = makeFakePass();
     subsystem.encode(layer, pass, context);
     return draws.map((draw) => [draw.pipeline, draw.firstIndex, draw.indexCount]);
@@ -100,7 +96,6 @@ function makeScene(load: VersionedTileLoad<ModelTileMesh>, options: { culled?: b
     counts,
     frames: () => frames,
     jobs: () => jobs,
-    casterKeys: () => ShadowMapReuseController.casterKeys(state.staticShadowCasters),
     async frame(at: number): Promise<void> {
       // What landed since the last frame is in the store by now.
       for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -124,27 +119,24 @@ async function standing(options: { culled?: boolean; tiles?: readonly VisibleTil
 }
 
 describe("models hidden by their ids", () => {
-  test("go from the world pass and from both windows of the shadow map, and come back", async () => {
+  test("go from the world pass, and come back", async () => {
     const scene = await standing();
-    const whole = { drawn: [["tile", 0, 27]], cast: [["caster", 0, 27]] };
-    expect(scene.counts("sceneModels")).toEqual(whole.drawn);
-    expect(scene.counts("shadowCasters")).toEqual(whole.cast);
-    expect(scene.counts("farShadowCasters")).toEqual(whole.cast);
+    const whole = [["tile", 0, 27]];
+    expect(scene.counts("sceneModels")).toEqual(whole);
+    expect(scene.state.hiddenDrawnModelIDs.size).toBe(0);
 
     scene.hidden.setModelIDs(["way/2", "way/404"]);
     await scene.frame(4);
     expect(scene.counts("sceneModels")).toEqual([["tile", 0, 6], ["tile", 15, 12]]);
-    expect(scene.counts("shadowCasters")).toEqual([["caster", 0, 6], ["caster", 15, 12]]);
-    expect(scene.counts("farShadowCasters")).toEqual([["caster", 0, 6], ["caster", 15, 12]]);
     expect([...scene.state.drawnModelIDs], "its building stays out").toEqual(["way/1", "way/2"]);
+    expect([...scene.state.hiddenDrawnModelIDs], "and casts nothing").toEqual(["way/2"]);
 
     scene.hidden.setModelIDs([]);
     await scene.frame(5);
-    expect(scene.counts("sceneModels")).toEqual(whole.drawn);
-    expect(scene.counts("shadowCasters")).toEqual(whole.cast);
+    expect(scene.counts("sceneModels")).toEqual(whole);
   });
 
-  test("go with every range of their id, and a tile of nothing else draws and casts nothing", async () => {
+  test("go with every range of their id, and a tile of nothing else draws nothing", async () => {
     const scene = await standing();
     scene.hidden.setModelIDs(["way/1"]);
     await scene.frame(4);
@@ -152,8 +144,6 @@ describe("models hidden by their ids", () => {
     scene.hidden.setModelIDs(["way/1", "way/2"]);
     await scene.frame(5);
     expect(scene.counts("sceneModels")).toEqual([]);
-    expect(scene.counts("shadowCasters")).toEqual([]);
-    expect(scene.casterKeys().size).toBe(0);
     expect(scene.state.drawnModelIDs.size).toBe(2);
   });
 
@@ -170,27 +160,8 @@ describe("models hidden by their ids", () => {
     const scene = makeScene(loaded, { tiles: [{ tile, worldWrap: 0 }, { tile, worldWrap: 1 }] });
     scene.hidden.setModelIDs(["way/2"]);
     for (const at of [0, 1, 3]) await scene.frame(at);
-    expect(scene.casterKeys().size).toBeGreaterThan(0);
-    for (const { resident } of scene.state.staticShadowCasters) expect(resident).not.toBeInstanceOf(ModelTileMesh);
+    expect(scene.counts("sceneModels").length).toBeGreaterThan(0);
     expect(scene.counts("sceneModels").every(([, first]) => first !== 6)).toBe(true);
-  });
-
-  test("make the tile another caster, and only when what it draws changes", async () => {
-    const scene = await standing();
-    const whole = scene.casterKeys();
-    scene.hidden.setModelIDs(["way/2"]);
-    await scene.frame(4);
-    const cut = scene.casterKeys();
-    expect(cut).not.toEqual(whole);
-    await scene.frame(5);
-    expect(scene.casterKeys(), "a still set is the same caster").toEqual(cut);
-    // Hidden in a tile somewhere else: this one casts what it did.
-    scene.hidden.setModelIDs(["way/2", "way/3"]);
-    await scene.frame(6);
-    expect(scene.casterKeys()).toEqual(cut);
-    scene.hidden.setModelIDs([]);
-    await scene.frame(7);
-    expect(scene.casterKeys()).toEqual(whole);
   });
 
   test("ask for a frame when the set is another", () => {
@@ -212,7 +183,6 @@ describe("models hidden by their ids", () => {
 describe("a tile a refresh swaps", () => {
   test("stands at its height, the hidden model hidden in the new contents too", async () => {
     const scene = await standing();
-    const before = scene.casterKeys();
     scene.hidden.setModelIDs(["way/2"]);
     const refreshed = scene.store.refresh();
     await scene.frame(4);
@@ -225,7 +195,6 @@ describe("a tile a refresh swaps", () => {
     scene.hidden.setModelIDs([]);
     await scene.frame(6);
     expect(scene.counts("sceneModels")).toEqual([["tile", 0, 27]]);
-    expect(scene.casterKeys(), "the new contents cast anew").not.toEqual(before);
   });
 
   test("known empty before stands at once and does not rise", async () => {

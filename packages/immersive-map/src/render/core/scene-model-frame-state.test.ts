@@ -7,6 +7,7 @@ import { SceneModelFrameState } from "./scene-model-frame-state.ts";
 it("starts a frame over with no model drawn, so every building is back", () => {
   const state = new SceneModelFrameState();
   state.drawnModelIDs = new Set(["tower"]);
+  state.hiddenDrawnModelIDs = new Set(["tower"]);
   state.hasDrawnModels = true;
   state.isRising = true;
   state.reset();

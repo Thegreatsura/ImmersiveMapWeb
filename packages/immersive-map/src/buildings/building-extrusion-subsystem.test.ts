@@ -94,7 +94,7 @@ describe("BuildingExtrusionSubsystem", () => {
     [13, tile13],
     [14, tile14],
     [15.5, tile15],
-  ] as const)("at zoom %d the buildings stand and cast, and go with their shadow in the frame their model draws", (zoom, tile) => {
+  ] as const)("at zoom %d the buildings stand and cast, go in the frame their model draws, and cast on until the app hides it", (zoom, tile) => {
     const scene = makeScene([tile]);
     scene.update(lookingAt(tile), zoom, 0);
     const whole = scene.draw();
@@ -106,13 +106,16 @@ describe("BuildingExtrusionSubsystem", () => {
     scene.update(lookingAt(tile), zoom, 1);
     // The model tiles update after the buildings, in the same frame.
     scene.models.drawnModelIDs = new Set(["tower"]);
-    expect(scene.subsystem.casters[0]!.resident, "another caster").not.toBe(caster!.resident);
+    expect(scene.subsystem.casters[0]!.resident, "the same caster, for its model").toBe(caster!.resident);
     const without = scene.draw();
     expect(without).toHaveLength(1);
     expect(without[0]!.indexCount).toBeLessThan(whole[0]!.indexCount);
+    scene.models.hiddenDrawnModelIDs = new Set(["tower"]);
+    expect(scene.subsystem.casters[0]!.resident, "another caster").not.toBe(caster!.resident);
 
     scene.update(lookingAt(tile), zoom, 2);
     scene.models.drawnModelIDs = new Set();
+    scene.models.hiddenDrawnModelIDs = new Set();
     expect(scene.subsystem.casters[0]!.resident).toBe(caster!.resident);
     expect(scene.draw()[0]!.indexCount, "the model gone, the building is back").toBe(whole[0]!.indexCount);
   });

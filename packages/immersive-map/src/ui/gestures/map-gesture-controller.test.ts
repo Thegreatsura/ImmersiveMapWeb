@@ -125,7 +125,7 @@ describe("MapGestureController", () => {
     expect(map.taps).toEqual([]);
   });
 
-  test("a fast release on the globe starts the inertia, the flat map has none", () => {
+  test("a fast release glides on, on the globe and on the flat map, until a touch that is then no tap", () => {
     const globe = makeMap(ImmersiveMapCameraPosition.make(0, 0, 2));
     globe.pointer("pointerdown", 1, 100, 150);
     for (let step = 1; step <= 6; step++) {
@@ -147,7 +147,37 @@ describe("MapGestureController", () => {
       flat.pointer("pointermove", 1, 100 + step * 20, 150);
     }
     flat.pointer("pointerup", 1, 220, 150);
+    expect(flat.cameraAnimationRuntime.isGlobeCameraPanInertiaActive).toBe(true);
+    flat.advance(0.1);
+    flat.pointer("pointerdown", 2, 200, 150);
     expect(flat.cameraAnimationRuntime.isGlobeCameraPanInertiaActive).toBe(false);
+    flat.pointer("pointerup", 2, 200, 150);
+    flat.fireTimers();
+    expect(flat.taps, "the touch was for the glide").toEqual([]);
+    flat.advance(1);
+    flat.pointer("pointerdown", 3, 200, 150);
+    flat.pointer("pointerup", 3, 200, 150);
+    flat.fireTimers();
+    expect(flat.taps).toHaveLength(1);
+  });
+
+  test("a pinch lifted fast zooms on, and one held still does not", () => {
+    const pinch = (rest: number) => {
+      const map = makeMap();
+      map.pointer("pointerdown", 1, 150, 150);
+      map.pointer("pointerdown", 2, 250, 150);
+      for (let step = 1; step <= 6; step++) {
+        map.advance(0.01);
+        map.pointer("pointermove", 1, 150 - step * 10, 150);
+        map.pointer("pointermove", 2, 250 + step * 10, 150);
+      }
+      map.advance(rest);
+      map.pointer("pointerup", 1, 90, 150);
+      map.pointer("pointerup", 2, 310, 150);
+      return map.cameraAnimationRuntime.isPinchZoomInertiaActive;
+    };
+    expect(pinch(0)).toBe(true);
+    expect(pinch(0.3)).toBe(false);
   });
 
   test("a pinch zooms at the fingers' centre", () => {

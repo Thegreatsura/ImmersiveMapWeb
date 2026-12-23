@@ -30,7 +30,7 @@ export class GlobeCameraPanInertiaConfiguration {
 const zero: Vec2 = Object.freeze([0, 0] as const);
 
 /**
- * Simulates post-pan inertia for globe camera movement. Holds the decay
+ * Simulates the camera's glide on after a pan, on the globe and on the flat map. Holds the decay
  * state and returns translations for each frame until the motion stops.
  */
 export class GlobeCameraPanInertia {

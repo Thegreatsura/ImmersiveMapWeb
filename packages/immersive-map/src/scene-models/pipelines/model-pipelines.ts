@@ -64,11 +64,6 @@ const modelTileVertexLayout: GPUVertexBufferLayout = {
   ],
 };
 
-const modelTileCasterVertexLayout: GPUVertexBufferLayout = {
-  arrayStride: MODEL_TILE_VERTEX_STRIDE,
-  attributes: [{ shaderLocation: 0, offset: 0, format: "unorm16x4" }],
-};
-
 const sceneModelVertexLayout: GPUVertexBufferLayout = {
   arrayStride: SceneModelVertexLayout.stride,
   attributes: [
@@ -112,7 +107,6 @@ const casterDepth: GPUDepthStencilState = { format: ShadowCascadeAtlas.depthForm
 type Built = {
   modelTile: GPURenderPipeline;
   modelTileClipped: GPURenderPipeline;
-  modelTileCaster: GPURenderPipeline;
   sceneModel: GPURenderPipeline;
   sceneModelHoleInside: GPURenderPipeline;
   sceneModelHoleOutside: GPURenderPipeline;
@@ -230,7 +224,6 @@ export class ModelPipelines {
     const sceneModule = device.createShaderModule({ label: "scene model", code: sceneCode });
     const s = this.standing;
     const tileLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, s.drawLayout, this.modelTileTextureLayout, this.modelTileLightingLayout] });
-    const tileCasterLayout = device.createPipelineLayout({ bindGroupLayouts: [s.emptyLayout, s.drawLayout] });
     const sceneLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, this.sceneModelDrawLayout, this.sceneModelTextureLayout] });
     const sceneFootprintLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, this.sceneModelDrawLayout] });
     const sceneCasterLayout = device.createPipelineLayout({ bindGroupLayouts: [s.emptyLayout, this.sceneModelDrawLayout] });
@@ -268,14 +261,6 @@ export class ModelPipelines {
     return {
       modelTile: modelTile(false),
       modelTileClipped: modelTile(true),
-      // Depth only, both faces, like the scene models' casters.
-      modelTileCaster: {
-        label: "model tile caster",
-        layout: tileCasterLayout,
-        vertex: { module: tileModule, entryPoint: "modelTileShadowVertex", buffers: [modelTileCasterVertexLayout] },
-        primitive: both,
-        depthStencil: casterDepth,
-      },
       sceneModel: sceneModel("scene model", false, surfaceMask(depthStencilFormat)),
       sceneModelHoleInside: sceneModel("scene model in its ground hole", false, holeTest(depthStencilFormat)),
       sceneModelHoleOutside: sceneModel("scene model outside its ground hole", true, holeTest(depthStencilFormat)),
