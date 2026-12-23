@@ -4,8 +4,8 @@
 /**
  * The models of the model tiles the app has hidden by their ids
  * (`ImmersiveMap.setHiddenModelIDs`): a page that shows another model of a
- * building in its place, as a scene model, before the tiles have it. Not in
- * Swift.
+ * building in its place, as a scene model, before the tiles have it (the
+ * Swift `ImmersiveMapModelTilesController`).
  *
  * A model is a range of its tile's index buffer, so hiding one loads and
  * writes nothing: the frame draws the tile's other ranges, in the world pass

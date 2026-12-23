@@ -22,7 +22,7 @@
  *
  * A tile the layer holds already is asked for with the ETag it came with
  * (`held`), and neither the disk nor an earlier answer of the session speaks
- * for the source then: it is `unchanged`, or it comes anew. Not in Swift.
+ * for the source then: it is `unchanged`, or it comes anew, as in Swift.
  *
  * What the disk keeps of a tile is the layer's: the bytes as they came, or
  * the tile prepared. The layer hands it over once it has read the tile

@@ -30,7 +30,7 @@
  *
  * A source may change under an open map (`refresh`): the tiles the store holds
  * draw on while they are asked for again, and each gives way to its new
- * contents once they are on the GPU. Not in Swift.
+ * contents once they are on the GPU, as in Swift.
  *
  * The load itself (the source or the disk, the decode in a worker's Wasm,
  * the upload) is the caller's (`VersionedTileLoad`), so the store holds only

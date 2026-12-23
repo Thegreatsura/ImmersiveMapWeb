@@ -4,7 +4,7 @@
 /**
  * The tiles the app gives the map itself, in place of the ones its sources
  * have at the same addresses (`ImmersiveMap.setLocalTiles`): a page that has
- * put a tile together before its server has. Not in Swift.
+ * put a tile together before its server has (the Swift `LocalTiles`).
  *
  * A tile given is read, checked and drawn as one that came from the source,
  * and is never kept on disk. The tiles belong to the map and outlive its
