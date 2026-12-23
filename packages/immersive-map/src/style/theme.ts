@@ -665,6 +665,20 @@ export interface FeatureStyles {
    * prepared tiles, so a change re-parses them.
    */
   readonly buildingEdgeRadius: number;
+  /**
+   * The tile zooms an extruded building's edges are rounded at, and how much
+   * of the rounding a tile of each zoom is built with. A building's tiles are
+   * of zooms 13 to 16, the finest under the eye and a zoom coarser for each
+   * doubling of the distance, so the rounding can be kept for the near
+   * buildings, where it is seen, and left out of the far ones, where it is
+   * most of their triangles. The detail of a zoom is 1, the rim of the roof
+   * alone (about 4 triangles to a footprint edge, where a sharp box has 2),
+   * 2, the rim and a bevel down every corner (about 7), or 3, those and the
+   * walls widening to the footprint on the ground (about 10). A zoom left out
+   * keeps the sharp boxes, and so does a detail of 0. Baked into the prepared
+   * tiles, so a change re-parses them.
+   */
+  readonly buildingEdgeDetailByTileZoom: Readonly<Record<number, number>>;
 }
 
 // MARK: Route signs
