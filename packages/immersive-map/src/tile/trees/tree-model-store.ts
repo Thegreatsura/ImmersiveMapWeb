@@ -29,6 +29,8 @@ export interface TreeModelMesh {
   readonly contents: TreeModelContents;
   /** The whole file: vertices and indices at the levels' offsets. */
   readonly buffer: GPUBuffer;
+  /** The file's bytes, which the kind's pictures are drawn from (`TreeKindPictures`). */
+  readonly bytes: Uint8Array;
 }
 
 export class TreeModelStore {
@@ -95,7 +97,7 @@ export class TreeModelStore {
     });
     new Uint8Array(buffer.getMappedRange(), 0, contents.byteCount).set(new Uint8Array(bytes, 0, contents.byteCount));
     buffer.unmap();
-    return { contents, buffer };
+    return { contents, buffer, bytes: new Uint8Array(bytes.slice(0, contents.byteCount)) };
   }
 }
 

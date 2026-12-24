@@ -1149,8 +1149,9 @@ export class ImmersiveMapSettings {
    * The trees that stand on the woods and the parks of the flat map
    * (`TreeSettings`): whether they draw, the camera zoom they draw from, the
    * zoom from which every tree of a tile draws (thinned below it), the zoom
-   * from which they draw in their near detail, and the most a tile keeps
-   * (held to zero and up). An omitted value is left as configured.
+   * from which they draw in their near detail, the share of the view's
+   * height below which a tree is a sprite (held to 0 to 1), and the most a
+   * tile keeps (held to zero and up). An omitted value is left as configured.
    * `isEnabled` and `maximumPerTile` are baked into the prepared tiles, the
    * rest applies live.
    *
@@ -1161,7 +1162,10 @@ export class ImmersiveMapSettings {
    */
   trees(options: Options<SceneSettings["trees"]>): ImmersiveMapSettings {
     return this.withScene({
-      trees: mergeOptions(this.data.scene.trees, options, { maximumPerTile: (value: number) => Math.max(value, 0) }),
+      trees: mergeOptions(this.data.scene.trees, options, {
+        maximumPerTile: (value: number) => Math.max(value, 0),
+        spriteScreenHeight: (value: number) => Math.min(Math.max(value, 0), 1),
+      }),
     });
   }
 

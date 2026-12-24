@@ -79,10 +79,11 @@ function treeTile(device: GPUDevice, count: number): GpuTile {
   return { buffer: device.createBuffer({ label: "arena", size: count * 16, usage: 0 }), treeBytes: new Uint8Array(count * 16), meta: { spans, textRunCounts, treeQuarterStarts: [] } } as unknown as GpuTile;
 }
 
-function drawTrees(tile: Tile, options: { landed?: readonly TreeKind[]; zoom?: number; isEnabled?: boolean } = {}) {
-  const { landed = treeKinds, zoom = 17, isEnabled = true } = options;
+/** Draws a tile's trees. `spriteScreenHeight` is 0 unless given, which keeps every tree its model. */
+function drawTrees(tile: Tile, options: { landed?: readonly TreeKind[]; zoom?: number; isEnabled?: boolean; spriteScreenHeight?: number } = {}) {
+  const { landed = treeKinds, zoom = 17, isEnabled = true, spriteScreenHeight = 0 } = options;
   const { device, writes } = makeFakeDevice();
-  const meshes = new Map<TreeKind, TreeModelMesh>(landed.map((kind) => [kind, { contents: TreeModelContents.read(models[kind].slice().buffer), buffer: device.createBuffer({ label: kind, size: 4, usage: 0 }) }]));
+  const meshes = new Map<TreeKind, TreeModelMesh>(landed.map((kind) => [kind, { contents: TreeModelContents.read(models[kind].slice().buffer), buffer: device.createBuffer({ label: kind, size: 4, usage: 0 }), bytes: models[kind] }]));
   const pipelines = new StandingPipelines({ device, colorFormat: "bgra8unorm", depthStencilFormat: "depth24plus-stencil8", sampleCount: 4 }, device.createBindGroupLayout({ entries: [] }));
   const placement = { placeIn: { tile, worldWrap: 0 }, resident: { tile, gpu: treeTile(device, 40) }, quarters: quartersAll } as unknown as PlaceTile<FlatResidentTile>;
   const [x, y, size] = ImmersiveMapProjection.flatTileOriginAndSize(tile.x, tile.y, tile.z, 0, [0, 0], 1);
@@ -95,7 +96,7 @@ function drawTrees(tile: Tile, options: { landed?: readonly TreeKind[]; zoom?: n
     pipelines,
     frame,
     { meshes, zones } as unknown as TreeModelStore,
-    () => ({ ...daySettings.data.scene.trees, isEnabled }),
+    () => ({ ...daySettings.data.scene.trees, isEnabled, spriteScreenHeight }),
     () => 0,
     () => daySettings.data.scene.light,
     (kind) => themeTreePalette(theme, kind),
@@ -106,12 +107,12 @@ function drawTrees(tile: Tile, options: { landed?: readonly TreeKind[]; zoom?: n
   trees.update(context);
   trees.prepareGPU();
   const passes = (["buildingExtrusion", "groundShadowMask", "flatMapRoads"] as const).map((layer) => {
-    const { pass, draws } = makeFakePass();
+    const { pass, draws, plainDraws } = makeFakePass();
     trees.encode(layer, pass);
-    return draws;
+    return { draws, plainDraws };
   });
   const uniforms = writes.find((w) => w.buffer.label === "tree tiles")?.data;
-  return { world: passes[0]!, shadows: passes[1]!, roads: passes[2]!, uniforms, meshes };
+  return { world: passes[0]!.draws, sprites: passes[0]!.plainDraws, shadows: passes[1]!.plainDraws, shadowModels: passes[1]!.draws, roads: [...passes[2]!.draws, ...passes[2]!.plainDraws], uniforms, meshes };
 }
 
 describe("TreeSubsystem", () => {
@@ -140,10 +141,18 @@ describe("TreeSubsystem", () => {
     expect(crown(0), "in its own colours").not.toEqual(crown(1));
   });
 
-  test("the shadows are the same models laid into the ground shadow mask, and nothing in the roads' layer", () => {
-    const { world, shadows, roads } = drawTrees(shared);
-    expect(shadows).toEqual(world.map((draw) => ({ ...draw, pipeline: "tree shadows", stencilReference: 0 })));
+  test("the shadows are a quad a tree in the ground shadow mask, and nothing in the roads' layer", () => {
+    const { world, shadows, shadowModels, roads } = drawTrees(shared);
+    expect(shadows).toEqual(world.map((draw) => ({ pipeline: "tree shadows", vertexCount: 4, instanceCount: draw.instanceCount, firstInstance: 0, dynamicOffset: draw.dynamicOffset, stencilReference: 0 })));
+    expect(shadowModels).toEqual([]);
     expect(roads).toEqual([]);
+  });
+
+  test("the trees too low on the screen are a quad each, and still lay their shadows", () => {
+    const { world, sprites, shadows } = drawTrees(moscow, { spriteScreenHeight: 0.5 });
+    expect(world).toEqual([]);
+    expect(sprites).toMatchObject([{ pipeline: "tree sprites", vertexCount: 4, instanceCount: 40, firstInstance: 0 }]);
+    expect(shadows).toMatchObject([{ pipeline: "tree shadows", vertexCount: 4, instanceCount: 40 }]);
   });
 
   test("a kind whose model has not landed is not drawn, and the other is", () => {

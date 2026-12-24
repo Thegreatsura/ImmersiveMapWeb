@@ -25,7 +25,7 @@
  * whose terrain is not in, or a tile parsed in layers, draws on the plane.
  */
 
-import { GlobeSurfaceDepthRank, RoadRankDepth, roadEdgeLineAlpha, TileSourceStencilPriority } from "./depth-rank.ts";
+import { GlobeSurfaceDepthRank, RoadRankDepth, TileSourceStencilPriority } from "./depth-rank.ts";
 import { ImmersiveMapProjection } from "../../geo/immersive-map-projection.ts";
 import type { Mat4 } from "../../math/matrix.ts";
 import { mat4Invert } from "../../math/mat4-invert.ts";
@@ -236,12 +236,12 @@ export class FlatMapSurfaceDrawer {
       }
     };
 
-    const drawLayer = (source: Source, layer: GpuGeometryLayer, c: FlatTileClass, bandOffset: number, spans: [number, number][], alphaScale = 1) => {
+    const drawLayer = (source: Source, layer: GpuGeometryLayer, c: FlatTileClass, bandOffset: number, spans: [number, number][]) => {
       if (spans.length === 0 || !layer.styles) return;
       // The fills of a flattened ground take one depth: no rank step between their styles.
       const rankStep = c === "opaqueFills" && layer.isFlattened ? 0 : GlobeSurfaceDepthRank.layerDepthStep;
       select(c, source);
-      const instance = this.writeDraw(frame, source, bandOffset, rankStep, alphaScale);
+      const instance = this.writeDraw(frame, source, bandOffset, rankStep);
       const draws = frame.drawParameters.bindGroup(this.pipelines.drawLayout);
       if (draws !== boundDraws) pass.setBindGroup(1, (boundDraws = draws));
       if (layer.styles !== boundStyles) pass.setBindGroup(2, (boundStyles = layer.styles));
@@ -295,22 +295,13 @@ export class FlatMapSurfaceDrawer {
         roadDraws.push({ source, layer, band: entry.band, pass: p });
       }
     }
-    const edgeStart = (layer: GpuGeometryLayer) => Math.min(Math.max(layer.edgeLineIndexStart ?? layer.indexCount, 0), layer.indexCount);
     for (const opaque of [true, false]) {
       for (const d of roadDraws) {
         if ((d.pass === "opaque") !== opaque) continue;
         const offset = RoadRankDepth.depthOffset(d.band);
-        if (d.pass === "baked") drawLayer(d.source, d.layer, "lines", offset, [[0, d.layer.indexCount]]);
-        else {
-          const bodies = edgeStart(d.layer);
-          drawLayer(d.source, d.layer, d.pass === "opaque" ? "roadOpaque" : "roadBlended", offset, bodies > 0 ? [[0, bodies]] : []);
-        }
+        const tileClass = d.pass === "baked" ? "lines" : d.pass === "opaque" ? "roadOpaque" : "roadBlended";
+        drawLayer(d.source, d.layer, tileClass, offset, [[0, d.layer.indexCount]]);
       }
-    }
-    for (const d of roadDraws) {
-      if (d.pass === "baked") continue;
-      const start = edgeStart(d.layer);
-      if (start < d.layer.indexCount) drawLayer(d.source, d.layer, "roadEdgeLines", RoadRankDepth.depthOffset(d.band), [[start, d.layer.indexCount - start]], roadEdgeLineAlpha);
     }
     for (const s of lined) {
       const layer = s.resident.gpu.bridgeOverlay;
@@ -318,8 +309,8 @@ export class FlatMapSurfaceDrawer {
     }
   }
 
-  /** The draw's uniform slot: the tile's model matrix, its depth band, its alpha scale and its dash scale. */
-  private writeDraw(frame: FlatSurfaceFrame, source: Source, bandOffset: number, rankStep: number, alphaScale: number): number {
+  /** The draw's uniform slot: the tile's model matrix, its depth band and its dash scale. */
+  private writeDraw(frame: FlatSurfaceFrame, source: Source, bandOffset: number, rankStep: number): number {
     const tile = source.resident.tile;
     const [ox, oy, size] = ImmersiveMapProjection.flatTileOriginAndSize(tile.x, tile.y, tile.z, source.worldWrap, frame.flatRenderState.pan, frame.flatRenderState.renderMapSize);
     const scale = size / 4096;
@@ -334,7 +325,8 @@ export class FlatMapSurfaceDrawer {
     f[i + 15] = 1;
     f[i + 16] = bandOffset;
     f[i + 17] = rankStep;
-    f[i + 18] = alphaScale;
+    // The slot the other tile shaders' draws keep their alpha scale in: unread here.
+    f[i + 18] = 1;
     f[i + 19] = frame.pixelsPerPoint * lineDashUnitsPerPixel(size, frame.drawHeightPx);
     return record.instance;
   }

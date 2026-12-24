@@ -11,7 +11,6 @@ const meta = () => ({
   spans: [{ byteOffset: 0, byteCount: 16, elementCount: 1 }],
   textRunCounts: { glyphRunCount: 0, poiIconRunCount: 0, routeShieldRunCount: 0 },
   groundStyleRuns: [],
-  roadEdgeLineIndexStarts: [],
   treeQuarterStarts: [],
   groundIsFlattened: true,
   labels: emptyTileLabelsMeta(),

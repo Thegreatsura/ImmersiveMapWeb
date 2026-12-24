@@ -22,7 +22,6 @@ const layer = (runs: GpuGeometryLayer["runs"]): GpuGeometryLayer => ({
   runs,
   isFlattened: false,
   roadStyles: [],
-  edgeLineIndexStart: undefined,
 });
 
 const resident = (tile: Tile): FlatResidentTile => ({ tile, gpu: { ground: layer([]) } as unknown as GpuTile });

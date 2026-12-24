@@ -42,7 +42,7 @@ export function readPreparedTileMeta(meta: unknown): PreparedTileMeta | undefine
   if (!isArray(m.spans) || !m.spans.every((s) => typeof s === "object" && s !== null && isNumber(s.byteOffset) && isNumber(s.byteCount) && isNumber(s.elementCount))) return undefined;
   const counts = m.textRunCounts as Partial<Record<string, unknown>> | undefined;
   if (typeof counts !== "object" || counts === null || !isNumber(counts.glyphRunCount) || !isNumber(counts.poiIconRunCount) || !isNumber(counts.routeShieldRunCount)) return undefined;
-  if (!isArray(m.groundStyleRuns) || !isArray(m.roadEdgeLineIndexStarts) || !isArray(m.treeQuarterStarts)) return undefined;
+  if (!isArray(m.groundStyleRuns) || !isArray(m.treeQuarterStarts)) return undefined;
   if (!isTileLabelsMeta(m.labels, { glyphRunCount: counts.glyphRunCount, poiIconRunCount: counts.poiIconRunCount, routeShieldRunCount: counts.routeShieldRunCount })) return undefined;
   return { ...(meta as TileArenaMeta), groundIsFlattened: m.groundIsFlattened === true };
 }

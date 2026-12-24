@@ -38,7 +38,6 @@ function metaWith(labels: TileLabelsMeta, glyphRuns: number[], road: number, sur
     spans,
     textRunCounts,
     groundStyleRuns: [],
-    roadEdgeLineIndexStarts: [],
     treeQuarterStarts: [],
     labels,
   };

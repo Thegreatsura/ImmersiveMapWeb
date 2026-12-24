@@ -335,6 +335,12 @@ export interface TreeSettings {
    */
   readonly nearDetailZoom: number;
   /**
+   * The share of the view's height a tree has to stand to be drawn as its
+   * model: a tree that stands lower is a quad with the picture of its kind.
+   * 0 draws every tree as its model. 0 to 1.
+   */
+  readonly spriteScreenHeight: number;
+  /**
    * The most trees a tile keeps, the first by priority, so a dense wood
    * never costs more than this many per tile. Part of the prepared tiles'
    * identity. 4000 in the day's file, at least 0.

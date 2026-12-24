@@ -77,6 +77,3 @@ export const TileSourceStencilPriority = {
   /** Both bits, what a tile's ground and roads keep off: a building, whether it stands or lies flat. */
   coveredMask: 0xa0,
 } as const;
-
-/** The share of a road's alpha its edge lines draw with. */
-export const roadEdgeLineAlpha = 0.5;

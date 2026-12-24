@@ -95,8 +95,6 @@ export interface TileArenaMeta {
   spans: ArenaSpan[];
   textRunCounts: ArenaTextRunCounts;
   groundStyleRuns: GroundStyleRun[];
-  /** Where the edge lines start in each road layer's indices, in the arena's layer order. */
-  roadEdgeLineIndexStarts: number[];
   treeQuarterStarts: number[];
   /** The labels' records and run styles; their vertices are the label slots. */
   labels: TileLabelsMeta;
@@ -146,8 +144,6 @@ export interface GpuGeometryLayer {
   runs: GroundStyleRun[];
   isFlattened: boolean;
   roadStyles: RoadStyleInfo[];
-  /** The road buckets only: the index element the edge lines start at. */
-  edgeLineIndexStart: number | undefined;
 }
 
 /** One label slot of the arena: where its vertices start in the tile's buffer and how many there are. */
@@ -283,7 +279,6 @@ export function createGpuTile(device: GPUDevice, stylesLayout: GPUBindGroupLayou
 
   const layerIds = geometryLayerIds();
   const layers: GpuGeometryLayer[] = [];
-  let roadIndex = 0;
   for (let l = 0; l < layerIds.length; l++) {
     const [vertices, indices, styles, fades, lines] = meta.spans.slice(l * 5, l * 5 + 5) as [ArenaSpan, ArenaSpan, ArenaSpan, ArenaSpan, ArenaSpan];
     const id = layerIds[l]!;
@@ -309,9 +304,7 @@ export function createGpuTile(device: GPUDevice, stylesLayout: GPUBindGroupLayou
       runs: id.kind === "ground" ? meta.groundStyleRuns : [],
       isFlattened: id.kind === "ground" && meta.groundStyleRuns.some((r) => (r.flags & GroundStyleRunFlag.flattened) !== 0),
       roadStyles: isRoad ? readRoadStyles(arena, styles, fades, lines) : [],
-      edgeLineIndexStart: isRoad ? meta.roadEdgeLineIndexStarts[roadIndex] : undefined,
     });
-    if (isRoad) roadIndex++;
   }
   const treeSpan = meta.spans[slots.findIndex((slot) => slot.kind === "treeInstances")]!;
   const treeBytes = new Uint8Array(arena.slice(treeSpan.byteOffset, treeSpan.byteOffset + treeSpan.byteCount));

@@ -25,10 +25,11 @@ export interface TreeClearanceTile {
   readonly treeBytes: Uint8Array;
 }
 
-/** What a tile's trees draw from: the buffer, and the trees in it. */
+/** What a tile's trees draw from: the buffer, the trees in it, and their bytes from the first tree on (`TreeDetailSplit` reads them). */
 export interface StandingTrees {
   readonly buffer: GPUBuffer;
   readonly trees: TreeInstances;
+  readonly bytes: Uint8Array;
 }
 
 interface Entry {
@@ -36,6 +37,8 @@ interface Entry {
   readonly sources: string;
   /** The copy without the trees under the buildings, `own` for a tile with none there, `undefined` when no tree is left. */
   readonly trees: StandingTrees | "own" | undefined;
+  /** The tile's own trees, one object while the entry lives, so a reader can tell them by identity. */
+  readonly own: StandingTrees;
 }
 
 export class TreeBuildingClearance<Owner extends object> {
@@ -52,18 +55,17 @@ export class TreeBuildingClearance<Owner extends object> {
 
   /** The trees of `owner`'s tile off the buildings of `roofs`, `undefined` when none is left. */
   trees(owner: Owner, tile: TreeClearanceTile, roofs: Pick<BuildingRoofCoverage, "sources" | "treesOffBuildings">): StandingTrees | undefined {
-    const own: StandingTrees = { buffer: tile.buffer, trees: tile.trees };
     const { z, x, y } = tile.tile;
     const sources = roofs.sources(z, x, y).join(",");
-    if (sources === "") return own;
     let entry = this.kept.get(owner) ?? this.entries.get(owner);
     if (entry?.sources !== sources) {
       if (entry !== undefined) release(entry);
-      entry = { sources, trees: this.clear(tile, roofs) };
+      const own: StandingTrees = entry?.own ?? { buffer: tile.buffer, trees: tile.trees, bytes: tile.treeBytes };
+      entry = { sources, trees: sources === "" ? "own" : this.clear(tile, roofs), own };
       this.entries.delete(owner);
     }
     this.kept.set(owner, entry);
-    return entry.trees === "own" ? own : entry.trees;
+    return entry.trees === "own" ? entry.own : entry.trees;
   }
 
   endFrame(): void {
@@ -83,7 +85,7 @@ export class TreeBuildingClearance<Owner extends object> {
     const quarterStarts = [...cleared.quarterStarts];
     cleared.free();
     if (bytes.byteLength === 0) return undefined;
-    return { buffer: this.makeBuffer(bytes), trees: { byteOffset: 0, count: bytes.byteLength / TREE_INSTANCE_STRIDE, quarterStarts } };
+    return { buffer: this.makeBuffer(bytes), trees: { byteOffset: 0, count: bytes.byteLength / TREE_INSTANCE_STRIDE, quarterStarts }, bytes };
   }
 }
 
