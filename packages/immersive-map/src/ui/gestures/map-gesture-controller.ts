@@ -235,6 +235,7 @@ export class MapGestureController {
       }
     }
     this.pointers.clear();
+    this.host.interactionRuntime.setTouchDown(false);
     if (this.singleMode === "pan") {
       this.host.cameraRuntime.endPan();
     }
@@ -284,6 +285,7 @@ export class MapGestureController {
       samples: [[time, point[0], point[1]]],
     };
     this.pointers.set(event.pointerId, pointer);
+    this.host.interactionRuntime.setTouchDown(true);
     try {
       this.surface.setPointerCapture?.(event.pointerId);
     } catch {
@@ -354,6 +356,7 @@ export class MapGestureController {
       return;
     }
     this.pointers.delete(event.pointerId);
+    this.host.interactionRuntime.setTouchDown(this.pointers.size > 0);
     try {
       this.surface.releasePointerCapture?.(event.pointerId);
     } catch {

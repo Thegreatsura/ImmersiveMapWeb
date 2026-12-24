@@ -36,6 +36,9 @@ const invalidationReasonDescriptions: Readonly<Record<RenderInvalidationReason, 
  *   keeps the loop running the way a gesture does, instead of stopping it
  *   after each one-shot frame and starting it again on the next jump, which
  *   loses refreshes.
+ * - `touchDown`: a pointer lies pressed on the map (Swift's `touchDown`).
+ *   The frames come while it does, however long it lies still, so the loop
+ *   is already running when a gesture moves the camera.
  * - `pointerApproach`: a pointer moving over the map, pressed on it or
  *   turning the wheel, held for a short grace period after each of them.
  *   Not in Swift. A GPU left without work for a second or two lowers its
@@ -54,7 +57,8 @@ export type RenderLoopActivity =
   | "extrusionRise"
   | "animatedZoom"
   | "externalCameraDrive"
-  | "pointerApproach";
+  | "pointerApproach"
+  | "touchDown";
 
 /** Every activity, in the order the reason description lists them. */
 export const renderLoopActivities: readonly RenderLoopActivity[] = Object.freeze([
@@ -67,6 +71,7 @@ export const renderLoopActivities: readonly RenderLoopActivity[] = Object.freeze
   "animatedZoom",
   "externalCameraDrive",
   "pointerApproach",
+  "touchDown",
 ]);
 
 const activityDescriptions: Readonly<Record<RenderLoopActivity, string>> = {
@@ -79,6 +84,7 @@ const activityDescriptions: Readonly<Record<RenderLoopActivity, string>> = {
   animatedZoom: "animated zoom",
   externalCameraDrive: "external camera drive",
   pointerApproach: "pointer approach",
+  touchDown: "touch down",
 };
 
 /** Whether an activity runs at the interaction frame rate (all but the label fade). */
@@ -326,6 +332,8 @@ export interface CameraRenderRequests {
   noteExternalCameraDrive(): void;
   /** A pointer event on the map: keeps the loop drawing for the grace period, so the GPU is at its full clock when the gesture moves the map. */
   notePointerApproach(): void;
+  /** Whether a pointer lies pressed on the map: the loop draws while one does. */
+  setTouchDownRenderingActive(isActive: boolean): void;
 }
 
 /** The browser's frame callback, injectable for tests. */
@@ -485,6 +493,10 @@ export class RenderLoopDriver implements CameraRenderRequests {
 
   setInteractionRenderingActive(isActive: boolean): void {
     this.setRenderingActivity("interaction", isActive);
+  }
+
+  setTouchDownRenderingActive(isActive: boolean): void {
+    this.setRenderingActivity("touchDown", isActive);
   }
 
   noteExternalCameraDrive(): void {

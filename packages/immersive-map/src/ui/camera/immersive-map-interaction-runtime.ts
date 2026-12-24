@@ -26,6 +26,7 @@ export interface UserInteractionSink {
  */
 export class ImmersiveMapInteractionRuntime {
   private readonly activeSources = new Set<InteractionSource>();
+  private isTouchDown = false;
   private readonly sink: UserInteractionSink;
   private readonly render: CameraRenderRequests;
 
@@ -73,12 +74,21 @@ export class ImmersiveMapInteractionRuntime {
     this.render.notePointerApproach();
   }
 
+  /** Whether a pointer lies pressed on the map (`RenderLoopActivity`'s `touchDown`). */
+  setTouchDown(isDown: boolean): void {
+    if (isDown !== this.isTouchDown) {
+      this.isTouchDown = isDown;
+      this.render.setTouchDownRenderingActive(isDown);
+    }
+  }
+
   /**
    * Clears every active source when the map parks or loses its pointer
    * stream: an interrupted gesture never delivers its end, and a source stuck
    * active would keep the render loop hot and cancel the next camera flight.
    */
   resetForParking(): void {
+    this.setTouchDown(false);
     if (this.activeSources.size === 0) {
       return;
     }
