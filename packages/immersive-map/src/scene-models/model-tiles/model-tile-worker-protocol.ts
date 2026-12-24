@@ -3,7 +3,7 @@
 
 /**
  * The messages between the main thread and the model tile worker
- * (`model-tile-worker.ts`). A decoded tile crosses as its three blocks,
+ * (`model-tile-worker.ts`). A decoded tile crosses as its blocks,
  * transferred, and its metadata as a plain object.
  */
 
@@ -31,6 +31,11 @@ export interface ModelTileWorkerConfig {
   readonly textureMode: ModelTileTextureMode;
 }
 
+/** How a tile's blocks lie: version 6 of the format, or version 7 (`CompactTile` in the core), which has no texture and whose indices are 16 bits wide and count from their model's first vertex. */
+export function isCompactModelTile(meta: Pick<ModelTileMeta, "texture">): boolean {
+  return meta.texture === undefined;
+}
+
 /** One mip level of a decoded tile's texture: its size, how `writeTexture` reads it, and where its layer 0 starts (the layers of a level follow one another). */
 export interface ModelTileTextureLevel {
   readonly width: number;
@@ -39,6 +44,17 @@ export interface ModelTileTextureLevel {
   readonly rowsPerImage: number;
   readonly layerByteCount: number;
   readonly byteOffset: number;
+}
+
+/** A decoded tile's texture array and how `writeTexture` reads it. */
+export interface ModelTileTexture {
+  readonly format: ModelTileTextureMode;
+  readonly width: number;
+  readonly height: number;
+  readonly mipLevelCount: number;
+  readonly layerCount: number;
+  readonly blockEdge: number;
+  readonly levels: readonly ModelTileTextureLevel[];
 }
 
 /** A decoded tile's metadata, as the model Wasm module's `DecodedModelTile.meta` writes it. */
@@ -52,17 +68,12 @@ export interface ModelTileMeta {
   readonly boundsMaximum: readonly [number, number, number];
   /** The stored positions into tile space, column-major (`ModelTileContents.positionMatrix`). */
   readonly positionMatrix: readonly number[];
-  readonly texture: {
-    readonly format: ModelTileTextureMode;
-    readonly width: number;
-    readonly height: number;
-    readonly mipLevelCount: number;
-    readonly layerCount: number;
-    readonly blockEdge: number;
-    readonly levels: readonly ModelTileTextureLevel[];
-  };
+  /** `undefined` for a tile of version 7, whose vertices carry their colours. */
+  readonly texture?: ModelTileTexture;
   readonly models: readonly {
     readonly id: string;
+    /** What the model's indices count from, 0 without it. */
+    readonly firstVertex?: number;
     readonly firstIndex: number;
     readonly indexCount: number;
     readonly boundsMinimum: readonly [number, number, number];
@@ -79,8 +90,10 @@ export interface DecodedModelTile {
   /** The ETag it came with, what it is asked for again by (`HeldVersionedTile`), `undefined` when its source sent none. */
   readonly sourceETag: string | undefined;
   readonly vertices: Uint8Array<ArrayBuffer>;
-  readonly indices: Uint32Array<ArrayBuffer>;
-  readonly texture: Uint8Array<ArrayBuffer>;
+  /** Whole words: 32-bit indices, or the 16-bit ones of a tile of version 7. */
+  readonly indices: Uint8Array<ArrayBuffer>;
+  /** `undefined` for a tile of version 7. */
+  readonly texture: Uint8Array<ArrayBuffer> | undefined;
 }
 
 export type ToModelTileWorker =

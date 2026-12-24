@@ -67,7 +67,7 @@ import { type ModelTileCut, ModelTileCuts } from "./model-tile-hiding.ts";
 import type { ModelTileMesh, ModelTileUploader } from "./model-tile-mesh.ts";
 import { type ModelTileCoverage, modelTilePlacement, wantedModelTiles } from "./model-tile-placement.ts";
 import { planModelTiles } from "./model-tile-planner.ts";
-import { runTriangleCount, type SampleGrid, sampleGrid, visibleModelRuns } from "./model-tile-culling.ts";
+import { runStride, runTriangleCount, type SampleGrid, sampleGrid, visibleModelRuns } from "./model-tile-culling.ts";
 import type { ModelTileTriangleCuller, TriangleCullJob } from "./model-tile-triangle-culler.ts";
 
 /** What the model tiles read of the frame being drawn. */
@@ -117,7 +117,7 @@ interface DrawItem {
   readonly isRising: boolean;
   /** What is left of the tile when the app has hidden some of its models. */
   readonly cut: ModelTileCut | undefined;
-  /** The world pass's triangles: runs of first triangle and count, the models in view and large enough (`visibleModelRuns`). */
+  /** The world pass's triangles: runs (`runStride`) of the models in view and large enough (`visibleModelRuns`). */
   runs: readonly number[];
   /** Whether the world pass draws the tile's culled index buffer (`ModelTileTriangleCuller`), its `triangleCount` triangles, rather than the runs of the tile's own. */
   drawsCulled: boolean;
@@ -293,7 +293,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
   private addDrawItem(item: DrawItem, projectionView: Mat4, context: FrameContext, grid: SampleGrid, culledMeshes: Set<ModelTileMesh>): void {
     const { mesh } = item;
     if (mesh.models.length === 0) {
-      item.runs = [0, Math.floor(mesh.indexCount / 3)];
+      item.runs = [0, Math.floor(mesh.indexCount / 3), 0];
       item.triangleCount = item.runs[1]!;
     } else {
       mat4Multiply(this.composed, projectionView, item.model);
@@ -336,9 +336,9 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
   /**
    * The models in the world pass: opaque, depth tested and written, raising
    * the surface mask bit where they land, nearer in depth than they stand by
-   * the bias at the camera's zoom, lit by the frame's hour. A tile binds its buffers and its texture
-   * array once and draws its culled triangles in one indirect call, or its
-   * runs of models one call each.
+   * the bias at the camera's zoom, lit by the frame's hour. A tile binds its
+   * buffers and its texture array, if it has one, once and draws its culled
+   * triangles in one indirect call, or its runs of models one call each.
    */
   private drawModels(pass: GPURenderPassEncoder, context: FrameContext): void {
     if (this.drawItems.length === 0) return;
@@ -348,16 +348,18 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     pass.setBindGroup(1, context.drawParameters.bindGroup(this.pipelines.standingDrawLayout));
     pass.setBindGroup(3, this.pipelines.modelTileLightingGroup);
     pass.setStencilReference(TileSourceStencilPriority.surfaceMaskBit);
-    // Every standing tile under one pipeline, then the rising ones with what is below the ground dropped.
-    for (const rising of [false, true]) {
+    // The tiles of a pipeline together: the standing ones, then the rising ones with what is below the ground dropped.
+    for (const pipeline of [p.modelTile, p.compactModelTile, p.modelTileClipped, p.compactModelTileClipped]) {
       let selected = false;
       this.drawItems.forEach((item, i) => {
-        if (item.isRising !== rising) return;
+        const { isCompact, textureGroup } = item.mesh;
+        const own = item.isRising ? (isCompact ? p.compactModelTileClipped : p.modelTileClipped) : isCompact ? p.compactModelTile : p.modelTile;
+        if (own !== pipeline) return;
         if (!selected) {
-          pass.setPipeline(rising ? p.modelTileClipped : p.modelTile);
+          pass.setPipeline(pipeline);
           selected = true;
         }
-        pass.setBindGroup(2, item.mesh.textureGroup);
+        pass.setBindGroup(2, textureGroup ?? this.pipelines.emptyGroup);
         pass.setVertexBuffer(0, item.mesh.vertexBuffer);
         const culled = item.drawsCulled ? this.culler?.drawArguments(item.mesh) : undefined;
         if (culled !== undefined) {
@@ -365,8 +367,8 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
           pass.drawIndexedIndirect(culled, 0);
           return;
         }
-        pass.setIndexBuffer(item.mesh.indexBuffer, "uint32");
-        for (let run = 0; run < item.runs.length; run += 2) pass.drawIndexed(item.runs[run + 1]! * 3, 1, item.runs[run]! * 3, 0, records[i]!);
+        pass.setIndexBuffer(item.mesh.indexBuffer, item.mesh.indexFormat);
+        for (let run = 0; run < item.runs.length; run += runStride) pass.drawIndexed(item.runs[run + 1]! * 3, 1, item.runs[run]! * 3, item.runs[run + 2]!, records[i]!);
       });
     }
   }

@@ -48,7 +48,7 @@ export class HiddenModelTileModels implements HiddenModelTileModelsSource {
  */
 export interface ModelTileCut {
   readonly models: readonly ModelTileModel[];
-  /** Every triangle left, runs of first triangle and count. */
+  /** Every triangle left, as `modelRuns` writes them. */
   readonly runs: readonly number[];
 }
 

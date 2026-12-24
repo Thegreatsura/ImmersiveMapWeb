@@ -13,3 +13,4 @@ pmtiles.workspace = true
 wasm-bindgen.workspace = true
 js-sys.workspace = true
 map-worker.workspace = true
+model-tile.workspace = true

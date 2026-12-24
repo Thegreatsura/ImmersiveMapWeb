@@ -50,9 +50,11 @@ export function makeFakeDevice(): { device: GPUDevice; buffers: FakeBuffer[]; wr
 export interface RecordedDraw {
   readonly pipeline: string;
   readonly indexBuffer: FakeBuffer;
+  readonly indexFormat: GPUIndexFormat;
   readonly indexCount: number;
   readonly instanceCount: number;
   readonly firstIndex: number;
+  readonly baseVertex: number;
   readonly dynamicOffset: number | undefined;
   readonly stencilReference: number;
 }
@@ -61,6 +63,7 @@ export function makeFakePass(): { pass: GPURenderPassEncoder; draws: RecordedDra
   const draws: RecordedDraw[] = [];
   let pipeline = "";
   let indexBuffer: FakeBuffer | undefined;
+  let indexFormat: GPUIndexFormat = "uint32";
   let dynamicOffset: number | undefined;
   let stencilReference = 0;
   const pass = {
@@ -69,9 +72,12 @@ export function makeFakePass(): { pass: GPURenderPassEncoder; draws: RecordedDra
       if (offsets !== undefined) dynamicOffset = offsets[0];
     },
     setVertexBuffer: () => undefined,
-    setIndexBuffer: (buffer: FakeBuffer) => void (indexBuffer = buffer),
+    setIndexBuffer: (buffer: FakeBuffer, format: GPUIndexFormat) => {
+      indexBuffer = buffer;
+      indexFormat = format;
+    },
     setStencilReference: (reference: number) => void (stencilReference = reference),
-    drawIndexed: (indexCount: number, instanceCount = 1, firstIndex = 0) => void draws.push({ pipeline, indexBuffer: indexBuffer!, indexCount, instanceCount, firstIndex, dynamicOffset, stencilReference }),
+    drawIndexed: (indexCount: number, instanceCount = 1, firstIndex = 0, baseVertex = 0) => void draws.push({ pipeline, indexBuffer: indexBuffer!, indexFormat, indexCount, instanceCount, firstIndex, baseVertex, dynamicOffset, stencilReference }),
   };
   return { pass: pass as unknown as GPURenderPassEncoder, draws };
 }

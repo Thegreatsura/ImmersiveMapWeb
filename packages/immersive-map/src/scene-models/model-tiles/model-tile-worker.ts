@@ -9,8 +9,8 @@
  * source and is then kept on disk, and is decoded and checked in the
  * worker's own Wasm (crates/model-wasm, the port of `ModelTileFormat`).
  * What goes back is the tile as the GPU takes it: its vertex and index
- * blocks and its texture, the ASTC blocks as stored, or decoded to RGBA8 on
- * a GPU without ASTC, each transferred.
+ * blocks and, for a tile that has one, its texture, the ASTC blocks as
+ * stored, or decoded to RGBA8 on a GPU without ASTC, each transferred.
  *
  * Where a tile comes from and when its copy on disk still serves is the
  * versioned tiles' own rule (`VersionedTileSource`): tiles by address are
@@ -131,10 +131,10 @@ function decode(id: number, tile: Tile, bytes: Uint8Array, sourceETag: string | 
   try {
     const meta = JSON.parse(decoded.meta) as ModelTileMeta;
     const vertices = decoded.takeVertices() as Uint8Array<ArrayBuffer>;
-    const indices = decoded.takeIndices() as Uint32Array<ArrayBuffer>;
-    const texture = decoded.takeTexture() as Uint8Array<ArrayBuffer>;
+    const indices = decoded.takeIndices() as Uint8Array<ArrayBuffer>;
+    const texture = decoded.takeTexture() as Uint8Array<ArrayBuffer> | undefined;
     const decodeMilliseconds = performance.now() - start;
-    post({ type: "tile", id, tile: { meta, sourceETag, vertices, indices, texture }, decodeMilliseconds, isConfirmed }, [vertices.buffer, indices.buffer, texture.buffer]);
+    post({ type: "tile", id, tile: { meta, sourceETag, vertices, indices, texture }, decodeMilliseconds, isConfirmed }, texture === undefined ? [vertices.buffer, indices.buffer] : [vertices.buffer, indices.buffer, texture.buffer]);
     return true;
   } finally {
     decoded.free();

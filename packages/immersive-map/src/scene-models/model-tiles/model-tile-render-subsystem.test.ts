@@ -34,13 +34,17 @@ const table = [
   { id: "way/1", firstIndex: 15, indexCount: 12 },
 ];
 
-function makeMesh(at: Tile, models: readonly { id: string; firstIndex: number; indexCount: number }[] = table): ModelTileMesh {
+/** The same three in a tile of version 7, each counting its indices from its own first vertex. */
+const compactTable = table.map((model, i) => ({ ...model, firstVertex: i * 10 }));
+
+function makeMesh(at: Tile, models: readonly { id: string; firstIndex: number; indexCount: number; firstVertex?: number }[] = table): ModelTileMesh {
+  const isCompact = models === compactTable;
   const { device } = makeFakeDevice();
   const buffer = () => device.createBuffer({ size: 16, usage: 0 });
   const bounds = { boundsMinimum: [0, 0, 0] as const, boundsMaximum: [4096, 4096, 100] as const };
-  const meta = { zoom: at.z, x: at.x, y: at.y, indexCount: 27, positionMatrix, ...bounds, models: models.map((model) => ({ ...model, ...bounds })) };
+  const meta = { ...(isCompact ? {} : { texture: {} }), zoom: at.z, x: at.x, y: at.y, indexCount: 27, positionMatrix, ...bounds, models: models.map((model) => ({ ...model, ...bounds })) };
   const texture = { destroy: () => undefined } as unknown as GPUTexture;
-  return new ModelTileMesh(meta as unknown as ModelTileMeta, buffer(), buffer(), buffer(), texture, {} as GPUBindGroup, 0);
+  return new ModelTileMesh(meta as unknown as ModelTileMeta, buffer(), buffer(), buffer(), isCompact ? undefined : texture, isCompact ? undefined : ({} as GPUBindGroup), 0);
 }
 
 /** A map looking at `tile`, the one tile its source has. */
@@ -58,7 +62,7 @@ function makeScene(load: VersionedTileLoad<ModelTileMesh>, options: { culled?: b
   let jobs: readonly TriangleCullJob[] = [];
   const culler = { encode: (_encoder: unknown, next: readonly TriangleCullJob[]) => void (jobs = next), drawArguments: () => ({}), destroy: () => undefined } as unknown as ModelTileTriangleCuller;
   const named = (label: string) => ({ label });
-  const pipelines = { pipelines: { modelTile: named("tile"), modelTileClipped: named("rising") }, writeModelTileLighting: () => undefined } as unknown as ModelPipelines;
+  const pipelines = { pipelines: { modelTile: named("tile"), modelTileClipped: named("rising"), compactModelTile: named("compact tile"), compactModelTileClipped: named("compact rising") }, writeModelTileLighting: () => undefined } as unknown as ModelPipelines;
   const { modelLighting } = daySettings.scene;
   const visibleTiles = options.tiles ?? [{ tile, worldWrap: 0 }];
   const subsystem = new ModelTileRenderSubsystem(
@@ -93,6 +97,7 @@ function makeScene(load: VersionedTileLoad<ModelTileMesh>, options: { culled?: b
     state,
     hidden,
     subsystem,
+    context,
     counts,
     frames: () => frames,
     jobs: () => jobs,
@@ -149,10 +154,10 @@ describe("models hidden by their ids", () => {
 
   test("are left out of what the GPU culls", async () => {
     const scene = await standing({ culled: true });
-    expect(scene.jobs()[0]!.runs).toEqual([0, 9]);
+    expect(scene.jobs()[0]!.runs).toEqual([0, 9, 0]);
     scene.hidden.setModelIDs(["way/2"]);
     await scene.frame(4);
-    expect(scene.jobs()[0]!.runs).toEqual([0, 2, 5, 4]);
+    expect(scene.jobs()[0]!.runs).toEqual([0, 2, 0, 5, 4, 0]);
     expect(scene.jobs()[0]!.triangleCount).toBe(6);
   });
 
@@ -177,6 +182,31 @@ describe("models hidden by their ids", () => {
     scene.hidden.setModelIDs(["way/1"]);
     for (const at of [0, 1, 3]) await scene.frame(at);
     expect(scene.counts("sceneModels")).toEqual([["tile", 0, 27]]);
+  });
+});
+
+describe("a tile of version 7", () => {
+  const compact: VersionedTileLoad<ModelTileMesh> = (at) => Promise.resolve({ kind: "contents", contents: makeMesh(at, compactTable) });
+
+  test("draws a model a call by its own pipeline, 16-bit indices from the model's vertex", async () => {
+    const scene = makeScene(compact);
+    for (const at of [0, 1, 1.5]) await scene.frame(at);
+    expect(scene.counts("sceneModels").every(([pipeline]) => pipeline === "compact rising")).toBe(true);
+    await scene.frame(3);
+    const { pass, draws } = makeFakePass();
+    scene.subsystem.encode("sceneModels", pass, scene.context);
+    expect(draws.map((draw) => [draw.pipeline, draw.indexFormat, draw.firstIndex, draw.indexCount, draw.baseVertex])).toEqual([
+      ["compact tile", "uint16", 0, 6, 0],
+      ["compact tile", "uint16", 6, 9, 10],
+      ["compact tile", "uint16", 15, 12, 20],
+    ]);
+  });
+
+  test("hands the culling each model with its first vertex, a hidden one left out", async () => {
+    const scene = makeScene(compact, { culled: true });
+    scene.hidden.setModelIDs(["way/2"]);
+    for (const at of [0, 1, 3]) await scene.frame(at);
+    expect(scene.jobs()[0]!.runs).toEqual([0, 2, 0, 5, 4, 20]);
   });
 });
 

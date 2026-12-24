@@ -12,7 +12,7 @@ import { DRAW_RECORD_BYTES } from "../render/core/draw-parameters.ts";
 import { TileSourceStencilPriority } from "../tile/drawers/depth-rank.ts";
 import { SceneModelVertexLayout as AssetVertexLayout } from "./asset/scene-model-asset-data.ts";
 import { ModelTileLightingUniform } from "./model-tiles/lighting/model-tile-lighting-uniform.ts";
-import { MODEL_TILE_VERTEX_STRIDE, SCENE_MODEL_DRAW_BYTES, SceneModelVertexLayout } from "./pipelines/model-pipelines.ts";
+import { COMPACT_MODEL_TILE_VERTEX_STRIDE, MODEL_TILE_VERTEX_STRIDE, SCENE_MODEL_DRAW_BYTES, SceneModelVertexLayout } from "./pipelines/model-pipelines.ts";
 import modelTileSource from "./shaders/model-tile.wgsl?raw";
 import sceneModelSource from "./shaders/scene-model.wgsl?raw";
 
@@ -54,6 +54,7 @@ describe("the models' GPU contracts", () => {
 
   test("a model tile vertex is the format's 16 bytes", () => {
     expect(MODEL_TILE_VERTEX_STRIDE).toBe(16);
+    expect(COMPACT_MODEL_TILE_VERTEX_STRIDE, "version 7").toBe(12);
   });
 
   test("the ground hole bit sits outside every other stencil use", () => {

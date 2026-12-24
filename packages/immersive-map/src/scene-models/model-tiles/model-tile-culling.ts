@@ -26,6 +26,8 @@ import type { Mat4 } from "../../math/matrix.ts";
 export interface ModelTileCullModel {
   readonly firstIndex: number;
   readonly indexCount: number;
+  /** The vertex the model's indices count from: 0 in a tile whose indices count from its own first. */
+  readonly firstVertex: number;
   readonly boundsMinimum: readonly [number, number, number];
   readonly boundsMaximum: readonly [number, number, number];
 }
@@ -66,10 +68,14 @@ export function spanHoldsSample(low: number, high: number, grid: SampleGrid): bo
   return Math.floor((high - grid.phase) / grid.step) >= Math.ceil((low - grid.phase) / grid.step);
 }
 
+/** The numbers of a run: its first triangle, its triangle count, its first vertex. */
+export const runStride = 3;
+
 /**
- * The runs of triangles of the tile's models a frame draws: pairs of the
- * first triangle and the triangle count, neighbours merged, in the index
- * buffer's order. `storedToClip` takes a vertex's stored position (a place
+ * The runs of triangles of the tile's models a frame draws: threes
+ * (`runStride`) of the first triangle, the triangle count and the vertex the
+ * indices count from, neighbours that count from one vertex merged, in the
+ * index buffer's order. `storedToClip` takes a vertex's stored position (a place
  * in the tile's box, 0 to 1 on each axis) to clip space. `toStored` takes a
  * point of tile space to the stored positions: the inverse of the tile's
  * position matrix, a scale and an offset on each axis.
@@ -136,24 +142,24 @@ export function visibleModelRuns(
 }
 
 /** The runs of every triangle of the models, in view or not, as `visibleModelRuns` writes them: what a caster draws of a tile. */
-export function modelRuns(models: readonly Pick<ModelTileCullModel, "firstIndex" | "indexCount">[]): number[] {
+export function modelRuns(models: readonly Pick<ModelTileCullModel, "firstIndex" | "indexCount" | "firstVertex">[]): number[] {
   const runs: number[] = [];
   for (const model of models) if (model.indexCount >= 3) appendRun(runs, model);
   return runs;
 }
 
-/** Adds a model's triangles, to the last run when they follow it. */
-function appendRun(runs: number[], model: Pick<ModelTileCullModel, "firstIndex" | "indexCount">): void {
+/** Adds a model's triangles, to the last run when they follow it and count from the same vertex. */
+function appendRun(runs: number[], model: Pick<ModelTileCullModel, "firstIndex" | "indexCount" | "firstVertex">): void {
   const first = Math.floor(model.firstIndex / 3);
   const count = Math.floor(model.indexCount / 3);
-  const last = runs.length - 2;
-  if (last >= 0 && runs[last]! + runs[last + 1]! === first) runs[last + 1]! += count;
-  else runs.push(first, count);
+  const last = runs.length - runStride;
+  if (last >= 0 && runs[last]! + runs[last + 1]! === first && runs[last + 2] === model.firstVertex) runs[last + 1]! += count;
+  else runs.push(first, count, model.firstVertex);
 }
 
 /** The triangles the runs hold. */
 export function runTriangleCount(runs: readonly number[]): number {
   let count = 0;
-  for (let i = 1; i < runs.length; i += 2) count += runs[i]!;
+  for (let i = 1; i < runs.length; i += runStride) count += runs[i]!;
   return count;
 }
