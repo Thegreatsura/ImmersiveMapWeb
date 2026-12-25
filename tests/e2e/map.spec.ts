@@ -196,3 +196,14 @@ test("the map starts on a GPU that refuses at first, a ring turning until its fi
   await page.waitForFunction(() => (window as any).tileStats?.length >= 1, null, { timeout: 30_000 });
   await expect(ring).toBeHidden();
 });
+
+test("a browser without WebGPU shows a message in the map's place", async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "gpu", { get: () => undefined });
+  });
+  await page.goto(`/?archive=${ARCHIVE}&lon=37.6175&lat=55.752&zoom=14.2`);
+  const message = page.locator("[data-immersive-map-webgpu-failure]");
+  await expect(message).toBeVisible();
+  await expect(message).toContainText("This browser cannot show the map");
+  await expect(page.locator("#map canvas")).toHaveCount(0);
+});

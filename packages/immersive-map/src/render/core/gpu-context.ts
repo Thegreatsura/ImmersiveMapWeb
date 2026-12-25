@@ -47,6 +47,24 @@ const OPTIONAL_FEATURES: GPUFeatureName[] = [
   "subgroups",
 ];
 
+/**
+ * The browser gives the map no WebGPU, so the map cannot draw at all:
+ * `noWebGPU` when the page has no `navigator.gpu` (a browser without
+ * WebGPU, or a page that is not a secure context), `noDevice` when it has
+ * one that gives no adapter or no live device (WebGPU turned off, graphics
+ * it does not run on). `ImmersiveMap.create` rejects with it and shows the
+ * person a message in the map's place (`showWebGPUFailure`).
+ */
+export class WebGPUUnavailableError extends Error {
+  constructor(
+    readonly reason: "noWebGPU" | "noDevice",
+    message: string,
+  ) {
+    super(message);
+    this.name = "WebGPUUnavailableError";
+  }
+}
+
 /** The waits before each further attempt to get a device, in milliseconds: a GPU process is back within seconds. */
 export const DEVICE_ATTEMPT_WAITS: readonly number[] = [250, 500, 1_000, 2_000];
 
@@ -58,7 +76,7 @@ export const DEVICE_ATTEMPT_WAITS: readonly number[] = [250, 500, 1_000, 2_000];
  * lost. Each is tried again after a wait (`waits`), on a new adapter, since
  * an adapter serves one device; the last attempt takes any adapter rather
  * than the high-performance one. Past the waits the browser's own reason is
- * thrown.
+ * thrown, as a `WebGPUUnavailableError`.
  */
 export async function acquireGpuDevice(
   gpu: GPU,
@@ -92,11 +110,11 @@ export async function acquireGpuDevice(
     }
     console.warn(`ImmersiveMap could not get a WebGPU device (attempt ${attempt + 1} of ${waits.length + 1}): ${failure}`);
   }
-  throw new Error(failure);
+  throw new WebGPUUnavailableError("noDevice", failure);
 }
 
 export async function createGpuContext(): Promise<GpuContext> {
-  if (!navigator.gpu) throw new Error("ImmersiveMap needs WebGPU, which this browser does not provide.");
+  if (!navigator.gpu) throw new WebGPUUnavailableError("noWebGPU", "ImmersiveMap needs WebGPU, which this browser does not provide.");
   const { adapter, device } = await acquireGpuDevice(navigator.gpu);
   device.addEventListener("uncapturederror", (event) => console.error(`ImmersiveMap WebGPU: ${(event as GPUUncapturedErrorEvent).error.message}`));
   const has = (f: GPUFeatureName) => device.features.has(f);

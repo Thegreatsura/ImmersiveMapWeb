@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { describe, expect, it } from "vitest";
-import { acquireGpuDevice } from "./gpu-context.ts";
+import { WebGPUUnavailableError, acquireGpuDevice } from "./gpu-context.ts";
 
 const never = new Promise<never>(() => undefined);
 
@@ -45,5 +45,12 @@ describe("acquireGpuDevice", () => {
   it("throws the browser's reason once the attempts are spent", async () => {
     const browser = gpu([() => Promise.reject(new Error("first")), () => Promise.reject(new Error("second"))]);
     await expect(acquireGpuDevice(browser.gpu, [10], async () => undefined)).rejects.toThrow("second");
+  });
+
+  it("says the browser gives no device when it has no adapter", async () => {
+    const browser = gpu([() => Promise.resolve(null), () => Promise.resolve(null)]);
+    const failure = await acquireGpuDevice(browser.gpu, [10], async () => undefined).catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(WebGPUUnavailableError);
+    expect((failure as WebGPUUnavailableError).reason).toBe("noDevice");
   });
 });

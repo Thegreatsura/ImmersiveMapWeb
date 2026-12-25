@@ -5,6 +5,7 @@
 
 export { ImmersiveMap } from "./ui/immersive-map-host.ts";
 export type { ImmersiveMapDeviceLostEvent } from "./ui/device-recovery.ts";
+export { WebGPUUnavailableError } from "./render/core/gpu-context.ts";
 export type { ImmersiveMapLocalTile, ImmersiveMapModelTilesRefreshOutcome, ImmersiveMapOptions } from "./ui/immersive-map-host.ts";
 export type { TileLoadedEvent } from "./ui/immersive-map.ts";
 export type { ImmersiveMapDebugPanel } from "./ui/immersive-map-debug-panel.ts";

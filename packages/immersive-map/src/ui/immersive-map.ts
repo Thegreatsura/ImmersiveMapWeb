@@ -180,6 +180,13 @@ export interface ImmersiveMapOptions {
    * its own.
    */
   readonly loadingIndicator?: boolean;
+  /**
+   * The message in the container when the browser gives the map no WebGPU
+   * (`showWebGPUFailure`), shown when left out. `false` for an app that
+   * tells its people itself: `ImmersiveMap.create` rejects with a
+   * `WebGPUUnavailableError` either way.
+   */
+  readonly webGPUFailureMessage?: boolean;
 }
 
 /**

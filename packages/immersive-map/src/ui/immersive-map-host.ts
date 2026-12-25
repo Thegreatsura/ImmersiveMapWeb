@@ -51,6 +51,8 @@ import { stylesPrepareAlike } from "../tile/palette/tile-palette.ts";
 import { resolveSettingsRebuild } from "./immersive-map-settings-rebuild.ts";
 import { LoadingIndicator } from "./loading-indicator.ts";
 import { showStyleFileFailure } from "./style-file-failure.ts";
+import { WebGPUUnavailableError } from "../render/core/gpu-context.ts";
+import { showWebGPUFailure } from "./webgpu-failure.ts";
 import { DeviceRecovery, type ImmersiveMapDeviceLostEvent } from "./device-recovery.ts";
 import type { FrameEvent, MapView } from "./immersive-map-view.ts";
 
@@ -154,11 +156,13 @@ export class ImmersiveMap {
    * which it does before any tile has loaded. The sky and the globe's shape
    * are on the screen then, the camera, the pins and the layers take
    * commands, and the tiles and the names arrive as they load (`ready`).
-   * Rejects when the map cannot draw at all: no WebGPU, a file of the
-   * package that did not load, or a style file that cannot be read (a
-   * `StyleFileError`). A map has no settings but its style file's, so with
-   * a file that cannot be read the container shows the error in the map's
-   * place.
+   * Rejects when the map cannot draw at all: no WebGPU (a
+   * `WebGPUUnavailableError`), a file of the package that did not load, or
+   * a style file that cannot be read (a `StyleFileError`). A map has no
+   * settings but its style file's, so with a file that cannot be read the
+   * container shows the error in the map's place. Without WebGPU the
+   * container tells the person that their browser cannot show the map
+   * (`ImmersiveMapOptions.webGPUFailureMessage`).
    */
   static async create(options: ImmersiveMapOptions): Promise<ImmersiveMap> {
     let settings: ImmersiveMapSettings;
@@ -176,6 +180,7 @@ export class ImmersiveMap {
       await map.buildRenderer(settings, options.camera === undefined ? null : undefined, false);
     } catch (error) {
       map.destroy();
+      if (error instanceof WebGPUUnavailableError && options.webGPUFailureMessage !== false) showWebGPUFailure(options.container, error);
       throw error;
     }
     return map;
