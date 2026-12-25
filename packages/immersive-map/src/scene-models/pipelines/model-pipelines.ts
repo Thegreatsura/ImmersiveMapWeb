@@ -41,8 +41,8 @@ import { stageEntry } from "../../render/core/stage-constants.ts";
 /** The 16-byte vertex of a model tile (`ModelTileContents.vertexStride`). */
 export const MODEL_TILE_VERTEX_STRIDE = 16;
 
-/** The 12-byte vertex of a model tile of version 7 (`CompactTile` in the core). */
-export const COMPACT_MODEL_TILE_VERTEX_STRIDE = 12;
+/** The 20-byte vertex of a model tile of version 7 (`CompactTile` in the core). */
+export const COMPACT_MODEL_TILE_VERTEX_STRIDE = 20;
 
 /** The scene models' canonical interleaved vertex: position @0, normal @12, uv @24 (Swift `SceneModelAssetLoader`). */
 export const SceneModelVertexLayout = { stride: 32, normalOffset: 12, uvOffset: 24 } as const;
@@ -68,13 +68,20 @@ const modelTileVertexLayout: GPUVertexBufferLayout = {
   ],
 };
 
-/** The compact vertex: the position as the first three of four shorts, the normal in the fourth's place as two bytes, the colour and the light. */
+/**
+ * The compact vertex: the position as the first three of four shorts, the
+ * normal in the fourth's place as two bytes, the colour and the light, and
+ * the windows drawn on a wall: where on the wall the vertex stands as two
+ * shorts, then the window and its glass.
+ */
 const compactModelTileVertexLayout: GPUVertexBufferLayout = {
   arrayStride: COMPACT_MODEL_TILE_VERTEX_STRIDE,
   attributes: [
     { shaderLocation: 0, offset: 0, format: "unorm16x4" },
     { shaderLocation: 1, offset: 6, format: "snorm8x2" },
     { shaderLocation: 2, offset: 8, format: "unorm8x4" },
+    { shaderLocation: 3, offset: 12, format: "uint16x2" },
+    { shaderLocation: 4, offset: 16, format: "uint8x4" },
   ],
 };
 

@@ -54,7 +54,7 @@ describe("the models' GPU contracts", () => {
 
   test("a model tile vertex is the format's 16 bytes", () => {
     expect(MODEL_TILE_VERTEX_STRIDE).toBe(16);
-    expect(COMPACT_MODEL_TILE_VERTEX_STRIDE, "version 7").toBe(12);
+    expect(COMPACT_MODEL_TILE_VERTEX_STRIDE, "version 7").toBe(20);
   });
 
   test("the ground hole bit sits outside every other stencil use", () => {
