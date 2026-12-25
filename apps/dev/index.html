@@ -55,6 +55,10 @@
 
       <h2>The map</h2>
       <label class="check"><input id="night" type="checkbox" /> Night</label>
+      <label class="check"><input id="bloom" type="checkbox" /> Bloom</label>
+      <label>Bloom threshold <input id="bloomThreshold" type="number" min="0" max="1" step="0.05" value="0.6" /></label>
+      <label>Bloom intensity <input id="bloomIntensity" type="number" min="0" max="4" step="0.1" value="0.8" /></label>
+      <label>Bloom scatter <input id="bloomScatter" type="number" min="0" max="1" step="0.05" value="0.6" /></label>
       <label class="check"><input id="flat" type="checkbox" /> Flat at every zoom</label>
       <label class="check"><input id="models" type="checkbox" checked /> 3D building models (from zoom 13)</label>
       <div class="row"><button data-view="15.5,0">Above</button><button data-view="15.5,62">Tilted</button><button data-view="15.5,80">Horizon</button><button data-view="2.6,0">Globe</button></div>

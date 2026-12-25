@@ -95,5 +95,29 @@ export interface PostProcessingSettings {
    * pipeline state depends on it, so changing it recreates the renderer.
    */
   readonly multisampleCount: number;
+  /**
+   * A glow around the bright parts of the world: lit windows, lamps,
+   * illuminated spires. Off in the day's file and the night's. The pixels
+   * brighter than `bloomThreshold` are blurred at a quarter, an eighth and a
+   * sixteenth of the frame and added back over the world, under the labels,
+   * which stay sharp. It costs five passes over those small pictures and one
+   * over the whole frame, which FXAA shares when both are on.
+   */
+  readonly bloomEnabled: boolean;
+  /**
+   * How bright a pixel must be to glow, by its brightest channel, 0 to 1:
+   * nothing glows at the threshold, and a pixel of full brightness glows
+   * with its whole colour. Lower it and more of the map glows, the pale
+   * roads and roofs of a day included.
+   */
+  readonly bloomThreshold: number;
+  /** How much of the glow is added to the frame: 0 adds none, 1 the blurred brightness as it is. */
+  readonly bloomIntensity: number;
+  /**
+   * How far the glow spreads, 0 to 1: the share of each wider blur in the
+   * mix with the narrower one under it. 0 keeps a tight halo around each
+   * light, 1 only the widest haze.
+   */
+  readonly bloomScatter: number;
 }
 

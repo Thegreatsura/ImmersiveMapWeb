@@ -61,6 +61,7 @@ if (params.get("globe") === "0") settings = settings.globe({ isEnabled: false })
 // Stage 4 switches: the antialiasing and the scene's parts.
 if (params.get("msaa") === "1") settings = settings.msaa({ isEnabled: true });
 if (params.get("fxaa") === "1") settings = settings.fxaa({ isEnabled: true });
+if (params.get("bloom") === "1") settings = settings.bloom({ isEnabled: true });
 if (params.get("shadows") === "0") settings = settings.shadows({ isEnabled: false });
 if (params.get("trees") === "0") settings = settings.trees({ isEnabled: false });
 // Stage 5: `relief=1` raises the ground on the terrain, `terrain=` names a

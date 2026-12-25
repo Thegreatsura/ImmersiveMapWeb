@@ -38,7 +38,7 @@ import { SphereTilePipelines } from "../tile/pipelines/tile-sphere-pipeline.ts";
 import { ImmersiveMapSettings, type ImmersiveMapSettingsSource } from "../configuration/immersive-map-settings.ts";
 import { type GpuContext, createGpuContext } from "../render/core/gpu-context.ts";
 import { frameClearColor } from "../render/frame-clear-color.ts";
-import { type FrameSetup, FrameEngine } from "../render/frame-engine.ts";
+import { type FrameSetup, FrameEngine, overlayDepthFormat } from "../render/frame-engine.ts";
 import type { SceneFrameState } from "../render/scene-frame-state.ts";
 import type { ResolvedPresentationState } from "../presentation/resolved-presentation-state.ts";
 import { HorizonRenderSubsystem } from "../horizon/horizon-render-subsystem.ts";
@@ -792,7 +792,7 @@ export class ImmersiveMapRenderer {
       },
     });
     this.engine.register(this.tileGridRuntime.subsystem);
-    this.postProcessing = new PostProcessingSubsystem(device, gpu.colorFormat, () => this.engine.postProcessingInput);
+    this.postProcessing = new PostProcessingSubsystem(device, gpu.colorFormat, overlayDepthFormat, () => this.engine.postProcessingInput);
     this.engine.register(this.postProcessing);
     this.frameSetup = {
       availability: {
@@ -807,8 +807,8 @@ export class ImmersiveMapRenderer {
       },
       clearColor: { r: 0, g: 0, b: 0, a: 0 },
       sampleCount,
-      fxaa: planRenderFrameOutput(settings.postProcessing.fxaaEnabled, sampleCount).includesPostProcessingPass,
     };
+    this.applyPostProcessing(settings);
 
     // The render loop, the camera and the gestures (the Swift view's runtime graph).
     const offscreen = options.offscreen;
@@ -1055,12 +1055,23 @@ export class ImmersiveMapRenderer {
     });
   }
 
+  /** The frame's post-processing by the settings: FXAA, the glow with its passes, or neither. */
+  private applyPostProcessing(settings: ImmersiveMapSettings): void {
+    // A glow of no intensity adds nothing, so its passes are not run.
+    const glows = settings.postProcessing.bloomEnabled && settings.postProcessing.bloomIntensity > 0;
+    const plan = planRenderFrameOutput(settings.postProcessing.fxaaEnabled, glows, this.frameSetup.sampleCount);
+    this.frameSetup.fxaa = plan.appliesFXAA;
+    const bloom = this.postProcessing.apply(plan, settings.postProcessing);
+    if (bloom) this.frameSetup.bloom = bloom;
+    else delete this.frameSetup.bloom;
+  }
+
   /**
    * @internal Settings the plan applies in place (`resolveSettingsRebuild`
    * said `live`), the Swift `RenderFrameEngine.applySettings` with the
    * host's runtimes: the camera and its animations, the render loop, the
    * control zones and the camera panel, the frame's pass plan (the
-   * starfield behind a transparent space, FXAA), and the next frame reads
+   * starfield behind a transparent space, FXAA, the glow), and the next frame reads
    * everything else off the settings.
    */
   applyLiveSettings(settings: ImmersiveMapSettings): void {
@@ -1074,7 +1085,7 @@ export class ImmersiveMapRenderer {
     this.cameraControlPanel?.setEnabled(!settings.controls.isHidden);
     this.frameSetup.availability.starfieldEnabled = !settings.scene.space.isTransparent;
     this.engine.setTransparent(settings.scene.space.isTransparent);
-    this.frameSetup.fxaa = planRenderFrameOutput(settings.postProcessing.fxaaEnabled, this.frameSetup.sampleCount).includesPostProcessingPass;
+    this.applyPostProcessing(settings);
     this.relief?.applySettings(settings);
     this.labelPrepare?.adopt(settings.data.labels);
     this.adoptPinSettings(settings);
@@ -1432,6 +1443,7 @@ export class ImmersiveMapRenderer {
     this.glyphAtlas?.destroy();
     this.layerRuntime.destroy();
     this.tileGridRuntime.destroy();
+    this.postProcessing.destroy();
     this.models.destroy();
     this.sceneModelTapListeners.clear();
     this.engine.destroy();

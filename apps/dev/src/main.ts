@@ -46,6 +46,9 @@ function settingsOfThePanel(): ImmersiveMapSettings {
     .tileGridSelection({ limit: null, selectableBounds: input("bounds").checked ? gardenRing : null })
     .doubleTapZoom(input("doubleTapZoom").checked);
   if (input("flat").checked) settings = settings.globe({ isEnabled: false });
+  if (input("bloom").checked) {
+    settings = settings.bloom({ isEnabled: true, threshold: Number(input("bloomThreshold").value), intensity: Number(input("bloomIntensity").value), scatter: Number(input("bloomScatter").value) });
+  }
   // The models are the style file's.
   if (!input("models").checked) settings = settings.modelArchive(null);
   return settings;

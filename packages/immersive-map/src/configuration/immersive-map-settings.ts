@@ -1352,6 +1352,26 @@ export class ImmersiveMapSettings {
   }
 
   /**
+   * A glow around the bright parts of the world (lit windows, lamps), on or
+   * off, with the values given and the rest as configured: `threshold` is
+   * how bright a pixel must be to glow, `intensity` how much of the glow is
+   * added, `scatter` how far it spreads. The labels stay sharp over it. See
+   * `PostProcessingSettings.bloomEnabled` for what it costs.
+   */
+  bloom(options: { readonly isEnabled: boolean; readonly threshold?: number; readonly intensity?: number; readonly scatter?: number }): ImmersiveMapSettings {
+    const postProcessing = this.data.postProcessing;
+    return this.with({
+      postProcessing: {
+        ...postProcessing,
+        bloomEnabled: options.isEnabled,
+        bloomThreshold: options.threshold ?? postProcessing.bloomThreshold,
+        bloomIntensity: options.intensity ?? postProcessing.bloomIntensity,
+        bloomScatter: options.scatter ?? postProcessing.bloomScatter,
+      },
+    });
+  }
+
+  /**
    * MSAA 4x on the world pass, or back to one sample per pixel with
    * `isEnabled: false`. Four depth and colour samples per pixel clean geometry silhouettes (buildings, models most visibly) at a
    * real cost in memory bandwidth, while the map's own lines are antialiased

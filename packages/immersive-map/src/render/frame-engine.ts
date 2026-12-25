@@ -83,14 +83,31 @@ export interface FrameSetup {
    * buildings drew) and before they prepare the GPU.
    */
   planShadowPasses?: () => ShadowPassPlan;
-  /** FXAA over the world pass (`planRenderFrameOutput`): the world draws into the post-processing input. */
+  /**
+   * FXAA over the world pass (`planRenderFrameOutput`): the world draws into
+   * the post-processing input, and the overlay pass begins with the
+   * `postProcessing` layer, which carries it into the drawable.
+   */
   fxaa?: boolean;
+  /**
+   * The glow's own passes (`planRenderFrameOutput`, `BloomChain`): the world
+   * draws into the post-processing input, these read it into their small
+   * pictures, and the `postProcessing` layer adds the result over the world.
+   */
+  bloom?: BloomPasses;
   /**
    * Keep the world pass's depth for the overlay pass (`sceneDepth`): the road
    * names hidden behind the buildings (`LabelRoadSettings.hidesBehindBuildingsFromZoom`).
    * Off, the depth is dropped when the world pass ends, as always.
    */
   keepsSceneDepth?: boolean;
+}
+
+/** The passes of the glow, encoded between the world pass and the overlay pass. */
+export interface BloomPasses {
+  /** How many render passes `encode` begins, each with the `timestampWrites` of `timestamps(label)`. */
+  readonly passCount: number;
+  encode(encoder: GPUCommandEncoder, input: GPUTexture, timestamps: (label: string) => { timestampWrites?: GPURenderPassTimestampWrites }): void;
 }
 
 /** The shadow passes of a frame, before everything the world samples them in. */
@@ -112,6 +129,9 @@ export interface ShadowPassPlan {
   readonly groundShadowMask: GPUTextureView | undefined;
 }
 
+/** The depth of the overlay pass: what a pipeline that draws in it is built for. */
+export const overlayDepthFormat: GPUTextureFormat = "depth32float";
+
 const noShadowPasses: ShadowPassPlan = { casterPasses: [], groundShadowMask: undefined };
 
 /** The passes a profiled frame times at most. */
@@ -127,7 +147,7 @@ export class FrameEngine {
   private sceneDepthViewOfFrame: GPUTextureView | undefined;
   private sceneDepthResolve: { pipeline: GPURenderPipeline; layout: GPUBindGroupLayout; group: GPUBindGroup | undefined; source: GPUTexture | undefined } | undefined;
   private overlayDepthTexture: GPUTexture | undefined;
-  /** What the world pass draws into when FXAA follows it (the Swift post-processing input). */
+  /** What the world pass draws into when FXAA or the glow follows it (the Swift post-processing input). */
   private postProcessingTexture: GPUTexture | undefined;
   readonly drawParameters: DrawParameters;
   private frameNumber = 0;
@@ -189,7 +209,9 @@ export class FrameEngine {
     if (drawWidth <= 0 || drawHeight <= 0) return;
     const { device } = this.gpu;
     this.frameNumber++;
-    const fxaa = setup.fxaa === true;
+    const bloom = setup.bloom;
+    // The post-processing pass: FXAA, the glow, or the two in one pass.
+    const fxaa = setup.fxaa === true || bloom !== undefined;
     this.ensureAttachments(drawWidth, drawHeight, setup.sampleCount, fxaa);
     const keepsSceneDepth = setup.keepsSceneDepth === true;
     this.sceneDepthViewOfFrame = keepsSceneDepth ? this.ensureSceneDepth(drawWidth, drawHeight, setup.sampleCount) : undefined;
@@ -210,7 +232,7 @@ export class FrameEngine {
     // compute pass of `prepareGPU` or the first render pass) to the last
     // render pass's end.
     const resolvesSceneDepth = keepsSceneDepth && multisampled;
-    const renderPassCount = casterPasses.length + (shadowPlan.groundShadowMask ? 1 : 0) + 1 + (resolvesSceneDepth ? 1 : 0) + (fxaa ? 1 : 0) + (hasOverlay ? 1 : 0);
+    const renderPassCount = casterPasses.length + (shadowPlan.groundShadowMask ? 1 : 0) + 1 + (resolvesSceneDepth ? 1 : 0) + (bloom?.passCount ?? 0) + (fxaa || hasOverlay ? 1 : 0);
     let renderPassIndex = 0;
     let hasBegun = false;
     const profile = this.profilesPasses && this.timing !== undefined ? this.ensureProfiling() : undefined;
@@ -323,25 +345,21 @@ export class FrameEngine {
       pass.end();
     }
 
-    if (fxaa) {
-      // The finished world into the drawable, every pixel written.
-      const pass = encoder.beginRenderPass({
-        label: "post-processing",
-        colorAttachments: [{ view: drawable.createView(), clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear", storeOp: "store" }],
-        ...timestampWrites("postProcessing"),
-      });
-      this.encodeLayer("postProcessing", pass, context);
-      pass.end();
-    }
+    bloom?.encode(encoder, this.postProcessingTexture!, timestampWrites);
 
-    if (hasOverlay) {
+    if (fxaa || hasOverlay) {
       // The overlay keeps its own pass over its own cleared depth (the labels' halo ordering).
+      // With post-processing the pass begins by carrying the finished world
+      // into the drawable, every pixel written, in place of loading the
+      // drawable: it is stored once a frame and never read back, and the
+      // post-processing has no pass of its own.
       const overlayPass = encoder.beginRenderPass({
         label: "overlay",
-        colorAttachments: [{ view: drawable.createView(), loadOp: "load", storeOp: "store" }],
+        colorAttachments: [{ view: drawable.createView(), ...(fxaa ? { clearValue: { r: 0, g: 0, b: 0, a: 0 }, loadOp: "clear" as const } : { loadOp: "load" as const }), storeOp: "store" }],
         depthStencilAttachment: { view: this.overlayDepthTexture!.createView(), depthClearValue: 1, depthLoadOp: "clear", depthStoreOp: "discard" },
         ...timestampWrites("overlay"),
       });
+      if (fxaa) this.encodeLayer("postProcessing", overlayPass, context);
       for (const layer of overlay) this.encodeLayer(layer, overlayPass, context);
       overlayPass.end();
     }
@@ -495,7 +513,7 @@ export class FrameEngine {
     return this.sceneDepthTexture.createView();
   }
 
-  /** What FXAA reads this frame: the world pass's colour, `undefined` without FXAA. */
+  /** What FXAA and the glow read this frame: the world pass's colour, `undefined` without either. */
   get postProcessingInput(): GPUTexture | undefined {
     return this.postProcessingTexture;
   }
@@ -531,7 +549,7 @@ export class FrameEngine {
     }
     if (!fits(this.overlayDepthTexture, 1)) {
       this.overlayDepthTexture?.destroy();
-      this.overlayDepthTexture = device.createTexture({ label: "overlay depth", size: [width, height], format: "depth32float", usage: GPUTextureUsage.RENDER_ATTACHMENT });
+      this.overlayDepthTexture = device.createTexture({ label: "overlay depth", size: [width, height], format: overlayDepthFormat, usage: GPUTextureUsage.RENDER_ATTACHMENT });
     }
   }
 }
