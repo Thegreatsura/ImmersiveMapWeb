@@ -13,7 +13,8 @@
  * - `lines`: the ground's ribbons, the sphere-era roads and the bridge
  *   overlay, blended, tested only, with the line fields.
  * - `roadOpaque` / `roadBlended`: the road ribbons, the rank written under a
- *   strict test, unblended or blended.
+ *   strict test, unblended or blended. A blended road on the plane writes
+ *   the plane's depth at its pixel, told from the pixel alone.
  *
  * Every non-owning pass reads the surface mask bit too, so nothing lying on
  * the ground paints over a building or a model.
@@ -181,13 +182,18 @@ export class FlatTilePipelines {
       kTileGroundRelief: relief ? 1 : 0,
     };
     const blended = tileClass !== "opaqueFills" && tileClass !== "roadOpaque";
+    // A blended road on the plane writes the plane's depth at its pixel
+    // (tile.wgsl, `tileRoadBlendedFragment`), so two fragments of one rank
+    // carry one depth and a pixel takes one of them. On the relief the
+    // ground is no plane, and the road keeps its triangle's depth.
+    const roadOnPlane = tileClass === "roadBlended" && !relief;
     return {
       label: `tile ${tileClass}${relief ? " relief" : ""}`,
       layout: this.pipelineLayout,
       vertex: { module, ...stageEntry(code, "tileVertex", constants), buffers: [tileVertexLayout] },
       fragment: {
         module,
-        ...stageEntry(code, road ? "tileRoadFragment" : "tileFragment", constants),
+        ...stageEntry(code, roadOnPlane ? "tileRoadBlendedFragment" : road ? "tileRoadFragment" : "tileFragment", constants),
         targets: [{ format: colorFormat, ...(blended ? { blend: tileBlend } : {}) }],
       },
       primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: "back" },
