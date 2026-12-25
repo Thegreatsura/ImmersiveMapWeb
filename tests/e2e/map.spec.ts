@@ -121,7 +121,8 @@ test("replacing tile workers during startup lets the map become ready and draw t
 
 test("a tile worker whose script is not served leaves the map drawing without tiles, saying why, in place of hanging", async ({ page }) => {
   // A bundler that wrote the workers' paths where the server serves nothing, as Vite's build.lib does from the site's root.
-  await page.route(/tile-worker/, (route) => route.fulfill({ status: 404, body: "not found" }));
+  // The tile worker's script alone: the model tiles' worker and its protocol, which the page's own bundle imports, carry the same words.
+  await page.route(/\/worker\/tile-worker/, (route) => route.fulfill({ status: 404, body: "not found" }));
   const said = page.waitForEvent("console", { predicate: (message) => message.type() === "error" && /cannot load its tiles.*tile worker's script did not load.*base/.test(message.text()), timeout: 15_000 });
   await page.goto(`/?archive=${ARCHIVE}`);
   await said;
