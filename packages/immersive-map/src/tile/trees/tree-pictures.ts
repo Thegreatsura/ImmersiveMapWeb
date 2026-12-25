@@ -7,10 +7,11 @@
  * model's hundreds of triangles, and the shadow every tree of the kind lays
  * on the ground (trees.wgsl group 2). The pictures are the core's
  * (`map_frame::tree_pictures`, drawn in the frame's Wasm): the sprite's
- * views once, the shadow's silhouette again when the sun moves.
+ * views once, painted with the kind's brush, the shadow's silhouette again
+ * when the sun moves.
  */
 
-import { TreeModelPictures, treePictureSizes } from "../../wasm/frame_wasm/frame_wasm.js";
+import { type TreeBrush, TreeModelPictures, treePictureSizes } from "../../wasm/frame_wasm/frame_wasm.js";
 import type { TreeModelContents } from "./tree-model.ts";
 
 /** The kind's uniform (trees.wgsl `TreeKind`): the pictures' shape, their views, and the shadow's axis and extent. */
@@ -41,11 +42,12 @@ export class TreeKindPictures {
   private constructor(
     private readonly device: GPUDevice,
     private readonly model: TreeModelPictures,
+    brush: TreeBrush,
     layout: GPUBindGroupLayout,
     sampler: GPUSampler,
   ) {
     const [side, layers, shadowWidth, shadowHeight] = treePictureSizes() as unknown as [number, number, number, number];
-    const sprites = model.sprites();
+    const sprites = model.sprites(brush);
     const array = (label: string, format: GPUTextureFormat, channels: number, start: number): [GPUTexture, number] => {
       const spans = levelSpans(side, side, layers, channels);
       const texture = device.createTexture({ label, size: [side, side, layers], mipLevelCount: spans.length, format, usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST });
@@ -84,11 +86,11 @@ export class TreeKindPictures {
     });
   }
 
-  /** The pictures of a model file, `undefined` when its near level does not read. */
-  static make(device: GPUDevice, layout: GPUBindGroupLayout, sampler: GPUSampler, contents: TreeModelContents, bytes: Uint8Array): TreeKindPictures | undefined {
+  /** The pictures of a model file painted with `brush`, `undefined` when its near level does not read. */
+  static make(device: GPUDevice, layout: GPUBindGroupLayout, sampler: GPUSampler, contents: TreeModelContents, bytes: Uint8Array, brush: TreeBrush): TreeKindPictures | undefined {
     const near = contents.levels[0]!;
     const model = TreeModelPictures.read(bytes, near.vertexOffset, near.vertexCount, near.indexOffset, near.indexCount, contents.radiusMetres, contents.heightMetres);
-    return model === undefined ? undefined : new TreeKindPictures(device, model, layout, sampler);
+    return model === undefined ? undefined : new TreeKindPictures(device, model, brush, layout, sampler);
   }
 
   /** The shadow and the kind's uniform under `light`, written again only when it has changed. */

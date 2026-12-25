@@ -8,17 +8,17 @@
  * comment is the format's reference and is repeated here.
  *
  * The file is little-endian. A 24-byte header: the magic `IMTR`, the format
- * version (1), the count of levels of detail, the model's height and its
+ * version (2), the count of levels of detail, the model's height and its
  * radius about the trunk in metres (two floats), and a reserved word. Then
  * one 16-byte entry per level, the near level first: the byte offset and
  * count of its vertices, the byte offset and count of its indices, every
  * offset from the file's start and 256-byte aligned (a buffer offset every
  * GPU takes). The geometry follows. A vertex is 20 bytes: the position in
- * metres, z up, the trunk's foot at the origin (three floats), the unit
- * normal as three signed bytes and a padding byte, and four bytes of
- * shading: how far up its part the point lies (0 at the crown's underside or
- * the trunk's foot, 255 at the top), whether the point is on the trunk (255)
- * or in the crown (0), and two reserved. The model carries no colour: the
+ * metres, z up, the trunk's foot at the origin (three floats), four signed
+ * bytes of the normal and four unsigned ones of shading. What they mean is
+ * the vertex's kind: a plain or a painted surface, a cap of the crown, a
+ * palm's frond or a thin branch (the core's `map-assets/trees/README.md` has
+ * the table, and trees.wgsl reads it). The model carries no colour: the
  * frame colours it from the style (`ImmersiveMapTreePalette`). The indices
  * are 16-bit, three per triangle, wound counter-clockwise seen from outside.
  */
@@ -52,7 +52,7 @@ const magic = Object.freeze([0x49, 0x4d, 0x54, 0x52] as const);
 export const TreeModelContents = {
   /** `IMTR`. */
   magic,
-  formatVersion: 1,
+  formatVersion: 2,
   headerByteCount: 24,
   levelEntryByteCount: 16,
   vertexStride: 20,

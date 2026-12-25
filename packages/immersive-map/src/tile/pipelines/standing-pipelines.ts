@@ -26,7 +26,7 @@ import { EXTRUDED_VERTEX_STRIDE } from "../../buildings/building-tile-format.ts"
 import groundFog from "../../ground-fog/shaders/ground-fog.wgsl?raw";
 import shadowLibrary from "../../shadows/shaders/shadow.wgsl?raw";
 import { colorCurveValue } from "../../configuration/zoom-curve.ts";
-import type { ImmersiveMapTreePalette } from "../../style/theme.ts";
+import type { ImmersiveMapTreePalette, TreeKind } from "../../style/theme.ts";
 import { GroundShadowMask } from "../../shadows/ground-shadow-mask.ts";
 import { ShadowCascadeAtlas } from "../../shadows/shadow-cascade-atlas.ts";
 import standingFrame from "../shaders/standing-frame.wgsl?raw";
@@ -47,13 +47,14 @@ export const TREE_TILE_SLOT_BYTES = 256;
 /**
  * One draw of a tile's trees (trees.wgsl `TreeTile`), of one kind: the
  * tile's matrix, the height scale, which of the tile's trees are the kind's,
- * and the kind's colours.
+ * how far the camera looks straight down, and the kind's colours.
  */
 export const TreeTileUniformLayout = {
   byteLength: 128,
   matrix: 0,
   heightScale: 64,
   share: 68,
+  overhead: 72,
   crownColor: 80,
   crownShadeColor: 96,
   trunkColor: 112,
@@ -144,13 +145,17 @@ export class StandingPipelines {
   readonly treeKindLayout: GPUBindGroupLayout;
   /** What the pictures are read with: between their texels and their levels, held at the edges. */
   readonly treePictureSampler: GPUSampler;
+  /** A kind's brush (trees.wgsl group 2 of the models' pipelines, which read none of the pictures): the brush and its sampler. */
+  readonly treeBrushLayout: GPUBindGroupLayout;
+  /** What a brush is read with: between its texels and its levels, repeated. */
+  readonly treeBrushSampler: GPUSampler;
   /** The casters' group 0: they read nothing of the frame. */
   readonly emptyLayout: GPUBindGroupLayout;
   readonly emptyGroup: GPUBindGroup;
   /** A tile's lifts over the relief and the frame's lift uniform (the extruded pipelines' group 3, `kExtrudedRelief`). */
   readonly liftsLayout: GPUBindGroupLayout;
   private built:
-    | { building: GPURenderPipeline; buildingRelief: GPURenderPipeline; caster: GPURenderPipeline; casterRelief: GPURenderPipeline; tree: GPURenderPipeline; treeShadow: GPURenderPipeline; treeSprite: GPURenderPipeline }
+    | { building: GPURenderPipeline; buildingRelief: GPURenderPipeline; caster: GPURenderPipeline; casterRelief: GPURenderPipeline; tree: GPURenderPipeline; treeTwoSided: GPURenderPipeline; treeShadow: GPURenderPipeline; treeSprite: GPURenderPipeline }
     | undefined;
 
   constructor(
@@ -194,6 +199,14 @@ export class StandingPipelines {
       ],
     });
     this.treePictureSampler = device.createSampler({ label: "tree pictures", magFilter: "linear", minFilter: "linear", mipmapFilter: "linear" });
+    this.treeBrushLayout = device.createBindGroupLayout({
+      label: "tree brush",
+      entries: [
+        { binding: 0, visibility: fragment, texture: {} },
+        { binding: 1, visibility: fragment, sampler: {} },
+      ],
+    });
+    this.treeBrushSampler = device.createSampler({ label: "tree brush", addressModeU: "repeat", addressModeV: "repeat", magFilter: "linear", minFilter: "linear", mipmapFilter: "linear" });
     this.liftsLayout = device.createBindGroupLayout({
       label: "building lifts",
       entries: [
@@ -226,6 +239,11 @@ export class StandingPipelines {
     return this.pipelines().tree;
   }
 
+  /** The models of a kind seen from both sides (`isTwoSidedTreeKind`). */
+  get treeTwoSided(): GPURenderPipeline {
+    return this.pipelines().treeTwoSided;
+  }
+
   get treeShadow(): GPURenderPipeline {
     return this.pipelines().treeShadow;
   }
@@ -240,10 +258,10 @@ export class StandingPipelines {
     if (this.built) return;
     const d = this.descriptors();
     const { device } = this.context;
-    const [building, buildingRelief, caster, casterRelief, tree, treeShadow, treeSprite] = await Promise.all(
-      [d.building, d.buildingRelief, d.caster, d.casterRelief, d.tree, d.treeShadow, d.treeSprite].map((x) => device.createRenderPipelineAsync(x)),
+    const [building, buildingRelief, caster, casterRelief, tree, treeTwoSided, treeShadow, treeSprite] = await Promise.all(
+      [d.building, d.buildingRelief, d.caster, d.casterRelief, d.tree, d.treeTwoSided, d.treeShadow, d.treeSprite].map((x) => device.createRenderPipelineAsync(x)),
     );
-    this.built ??= { building: building!, buildingRelief: buildingRelief!, caster: caster!, casterRelief: casterRelief!, tree: tree!, treeShadow: treeShadow!, treeSprite: treeSprite! };
+    this.built ??= { building: building!, buildingRelief: buildingRelief!, caster: caster!, casterRelief: casterRelief!, tree: tree!, treeTwoSided: treeTwoSided!, treeShadow: treeShadow!, treeSprite: treeSprite! };
   }
 
   private pipelines(): NonNullable<StandingPipelines["built"]> {
@@ -256,6 +274,7 @@ export class StandingPipelines {
         caster: device.createRenderPipeline(d.caster),
         casterRelief: device.createRenderPipeline(d.casterRelief),
         tree: device.createRenderPipeline(d.tree),
+        treeTwoSided: device.createRenderPipeline(d.treeTwoSided),
         treeShadow: device.createRenderPipeline(d.treeShadow),
         treeSprite: device.createRenderPipeline(d.treeSprite),
       };
@@ -263,7 +282,7 @@ export class StandingPipelines {
     return this.built;
   }
 
-  private descriptors(): Record<"building" | "buildingRelief" | "caster" | "casterRelief" | "tree" | "treeShadow" | "treeSprite", GPURenderPipelineDescriptor> {
+  private descriptors(): Record<"building" | "buildingRelief" | "caster" | "casterRelief" | "tree" | "treeTwoSided" | "treeShadow" | "treeSprite", GPURenderPipelineDescriptor> {
     const { device, colorFormat, depthStencilFormat, sampleCount } = this.context;
     const prefix = [shadowLibrary, groundFog, standingFrame].join("\n");
     const extrudedCode = prefix + "\n" + extruded;
@@ -271,7 +290,7 @@ export class StandingPipelines {
     const treeModule = device.createShaderModule({ label: "trees", code: prefix + "\n" + trees });
     const worldLayout = device.createPipelineLayout({ bindGroupLayouts: [this.standingFrameLayout, this.drawLayout, this.extrudedStylesLayout, this.liftsLayout] });
     const casterLayout = device.createPipelineLayout({ bindGroupLayouts: [this.emptyLayout, this.drawLayout, this.emptyLayout, this.liftsLayout] });
-    const treeLayout = device.createPipelineLayout({ bindGroupLayouts: [this.standingFrameLayout, this.treeTileLayout] });
+    const treeLayout = device.createPipelineLayout({ bindGroupLayouts: [this.standingFrameLayout, this.treeTileLayout, this.treeBrushLayout] });
     const treeQuadLayout = device.createPipelineLayout({ bindGroupLayouts: [this.standingFrameLayout, this.treeTileLayout, this.treeKindLayout] });
     const multisample = { count: sampleCount };
     // The walls and the lids are wound clockwise (the exterior ring is
@@ -294,21 +313,24 @@ export class StandingPipelines {
       primitive: { topology: "triangle-list", cullMode: "none" },
       depthStencil: { format: ShadowCascadeAtlas.depthFormat, depthWriteEnabled: true, depthCompare: "less-equal" },
     });
+    // The model's triangles are wound counter-clockwise seen from outside.
+    // A flat model (a palm's fronds) is seen from both sides.
+    const tree = (twoSided: boolean): GPURenderPipelineDescriptor => ({
+      label: twoSided ? "trees two-sided" : "trees",
+      layout: treeLayout,
+      vertex: { module: treeModule, entryPoint: "treeVertex", buffers: [treeModelVertexLayout, treeInstanceLayout] },
+      fragment: { module: treeModule, entryPoint: "treeFragment", targets: [{ format: colorFormat }] },
+      primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: twoSided ? "none" : "back" },
+      depthStencil: surfaceMaskDepthStencil(depthStencilFormat),
+      multisample,
+    });
     return {
       building: building(false),
       buildingRelief: building(true),
       caster: caster(false),
       casterRelief: caster(true),
-      // The model's triangles are wound counter-clockwise seen from outside.
-      tree: {
-        label: "trees",
-        layout: treeLayout,
-        vertex: { module: treeModule, entryPoint: "treeVertex", buffers: [treeModelVertexLayout, treeInstanceLayout] },
-        fragment: { module: treeModule, entryPoint: "treeFragment", targets: [{ format: colorFormat }] },
-        primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: "back" },
-        depthStencil: surfaceMaskDepthStencil(depthStencilFormat),
-        multisample,
-      },
+      tree: tree(false),
+      treeTwoSided: tree(true),
       // A quad a tree, four vertices from the tile's instances alone.
       treeShadow: {
         label: "tree shadows",
@@ -328,6 +350,23 @@ export class StandingPipelines {
       },
     };
   }
+}
+
+/** Whether a kind's model is seen from both sides: a palm's frond changes winding between its outline from the side and the one from above. */
+export function isTwoSidedTreeKind(kind: TreeKind): boolean {
+  return kind === "palm";
+}
+
+/**
+ * How far the camera looks straight down, 0 to 1, by the view's matrix
+ * (column-major): the clip's w falls by the cosine of the pitch a unit of
+ * height, and the correction has faded out by the time the vertical through
+ * the camera reaches the view's edge (the Swift `TreeDrawer`).
+ */
+export function treeOverhead(projectionView: ArrayLike<number>, verticalFovRadians: number): number {
+  const edge = Math.cos(verticalFovRadians / 2);
+  const share = Math.min(1, Math.max(0, (-projectionView[11]! - edge) / (1 - edge)));
+  return share * share * (3 - 2 * share);
 }
 
 /** Writes the trees' frame uniform: the light normalized. */
@@ -350,6 +389,8 @@ export interface TreeTileDraw {
   /** The kind's colours, read at `zoom`. */
   readonly palette: ImmersiveMapTreePalette;
   readonly zoom: number;
+  /** How far the camera looks straight down (`treeOverhead`). */
+  readonly overhead: number;
 }
 
 /** Writes one draw's uniform at `byteOffset` of a buffer seen as floats and as integers. */
@@ -367,6 +408,7 @@ export function writeTreeTileUniform(floats: Float32Array, integers: Uint32Array
   floats[matrix + 15] = 1;
   floats[at(L.heightScale)] = draw.riseScale / draw.heightMetres;
   integers[at(L.share)] = draw.share;
+  floats[at(L.overhead)] = draw.overhead;
   floats.set([...colorCurveValue(draw.palette.crownColor, draw.zoom), 1], at(L.crownColor));
   floats.set([...colorCurveValue(draw.palette.crownShadeColor, draw.zoom), 1], at(L.crownShadeColor));
   floats.set([...colorCurveValue(draw.palette.trunkColor, draw.zoom), 1], at(L.trunkColor));

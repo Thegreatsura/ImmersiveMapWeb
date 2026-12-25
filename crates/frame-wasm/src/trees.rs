@@ -47,6 +47,44 @@ pub fn tree_picture_sizes() -> Vec<u32> {
     vec![SIDE, LAYER_COUNT, SHADOW_WIDTH, SHADOW_HEIGHT]
 }
 
+/// A kind's brush (`map_frame::tree_brush::TreeBrush`): the strokes its
+/// crown is painted with, one channel with its mip levels, read from the
+/// package's KTX file. The TypeScript side uploads its texels
+/// (packages/immersive-map/src/tile/trees/tree-model-store.ts) and hands it
+/// to the pictures.
+#[wasm_bindgen]
+pub struct TreeBrush {
+    inner: map_frame::tree_brush::TreeBrush,
+}
+
+#[wasm_bindgen]
+impl TreeBrush {
+    /// Reads a KTX 1 file of one channel, none for anything else.
+    pub fn read(bytes: &[u8]) -> Option<TreeBrush> {
+        map_frame::tree_brush::TreeBrush::read(bytes).map(|inner| TreeBrush { inner })
+    }
+
+    /// A brush of one texel that paints nothing, for a kind whose own is missing.
+    pub fn plain() -> TreeBrush {
+        TreeBrush { inner: map_frame::tree_brush::TreeBrush::plain() }
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn width(&self) -> u32 {
+        self.inner.width()
+    }
+
+    #[wasm_bindgen(getter)]
+    pub fn height(&self) -> u32 {
+        self.inner.height()
+    }
+
+    /// Every level one after another, the widest first, a byte a texel.
+    pub fn texels(&self) -> Vec<u8> {
+        self.inner.texels()
+    }
+}
+
 /// A tree model as its pictures are drawn from it
 /// (`map_frame::tree_pictures::TreeModelPictures`). The TypeScript side is
 /// packages/immersive-map/src/tile/trees/tree-pictures.ts.
@@ -64,9 +102,9 @@ impl TreeModelPictures {
     }
 
     /// The sprite's two textures, each with its mip levels: the normals
-    /// (RGBA), then the shading (RG).
-    pub fn sprites(&self) -> Vec<u8> {
-        let pictures = self.inner.sprite_pictures();
+    /// (RGBA), then the shading (RG), the crown painted with `brush`.
+    pub fn sprites(&self, brush: &TreeBrush) -> Vec<u8> {
+        let pictures = self.inner.sprite_pictures(Some(&brush.inner));
         let mut bytes = pictures.normals;
         bytes.extend_from_slice(&pictures.shading);
         bytes

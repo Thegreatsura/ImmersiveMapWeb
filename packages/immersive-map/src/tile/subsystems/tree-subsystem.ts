@@ -45,7 +45,7 @@ import { ExtrusionRise } from "../../utils/extrusion-rise.ts";
 import { TileSourceStencilPriority } from "../drawers/depth-rank.ts";
 import { treeInstanceRanges } from "../drawers/tree-instance-ranges.ts";
 import { visibleTileKey, type VisibleTile } from "../placement/place-tile.ts";
-import { type StandingPipelines, TREE_INSTANCE_STRIDE, TREE_TILE_SLOT_BYTES, TreeFrameUniformLayout, TreeTileUniformLayout, writeTreeFrameUniform, writeTreeTileUniform } from "../pipelines/standing-pipelines.ts";
+import { type StandingPipelines, TREE_INSTANCE_STRIDE, TREE_TILE_SLOT_BYTES, TreeFrameUniformLayout, TreeTileUniformLayout, isTwoSidedTreeKind, treeOverhead, writeTreeFrameUniform, writeTreeTileUniform } from "../pipelines/standing-pipelines.ts";
 import type { GpuTile } from "../store/tile-gpu.ts";
 import { treeInstances } from "../store/tree-instances.ts";
 import { TreeBuildingClearance } from "../trees/tree-building-clearance.ts";
@@ -82,7 +82,11 @@ export class TreeSubsystem implements RenderSubsystem {
   private readonly detail: TreeDetailSplit;
   /** The pictures of the models that have landed, `undefined` for a model they could not be drawn from. */
   private readonly pictures = new Map<TreeModelMesh, TreeKindPictures | undefined>();
+  /** The brushes of the models that have landed, as the models' pipelines read them. */
+  private readonly brushGroups = new Map<TreeModelMesh, GPUBindGroup>();
   private items: TreeItem[] = [];
+  /** How far the camera looks straight down this frame (`treeOverhead`). */
+  private overhead = 0;
   private level = 0;
   /** The camera's zoom of the frame being prepared, which the palettes are read at. */
   private zoom = 0;
@@ -138,6 +142,7 @@ export class TreeSubsystem implements RenderSubsystem {
     this.level = zoom >= settings.nearDetailZoom ? 0 : 1;
     this.items = [];
     const { flatRenderState, projectionView, cameraEye } = this.state();
+    this.overhead = treeOverhead(projectionView, RenderCamera.verticalFovRadians);
     const ratio = treeDetailRatio(settings.spriteScreenHeight, verticalScale);
     const ceiling = standingCeiling(flatRenderState.renderMapSize);
     const { meshes, zones } = this.modelStore;
@@ -200,6 +205,7 @@ export class TreeSubsystem implements RenderSubsystem {
         heightMetres: item.mesh.contents.heightMetres,
         palette: this.palette(item.kind),
         zoom: this.zoom,
+        overhead: this.overhead,
       });
     });
     this.device.queue.writeBuffer(this.tileBuffer, 0, floats, 0, this.items.length * slotFloats);
@@ -220,17 +226,18 @@ export class TreeSubsystem implements RenderSubsystem {
       this.encodeQuads(pass, this.pipelines.treeShadow, (runs) => [...runs.models, ...runs.sprites], false);
       return;
     }
-    let isSet = false;
+    let twoSided: boolean | undefined;
     let bound: TreeModelMesh | undefined;
     let indexCount = 0;
-    this.items.forEach(({ placeIn, mesh, runs }, slot) => {
+    this.items.forEach(({ placeIn, kind, mesh, runs }, slot) => {
       if (runs.models.length === 0) return;
-      if (!isSet) {
-        isSet = true;
-        pass.setPipeline(this.pipelines.tree);
+      if (twoSided !== isTwoSidedTreeKind(kind)) {
+        twoSided = isTwoSidedTreeKind(kind);
+        pass.setPipeline(twoSided ? this.pipelines.treeTwoSided : this.pipelines.tree);
       }
       if (mesh !== bound) {
         bound = mesh;
+        pass.setBindGroup(2, this.brushGroupOf(mesh));
         const { levels } = mesh.contents;
         const level = levels[Math.min(this.level, levels.length - 1)]!;
         indexCount = level.indexCount;
@@ -264,10 +271,27 @@ export class TreeSubsystem implements RenderSubsystem {
     });
   }
 
+  /** A model's brush as the models' pipelines read it. */
+  private brushGroupOf(mesh: TreeModelMesh): GPUBindGroup {
+    let group = this.brushGroups.get(mesh);
+    if (group === undefined) {
+      group = this.device.createBindGroup({
+        label: "tree brush",
+        layout: this.pipelines.treeBrushLayout,
+        entries: [
+          { binding: 0, resource: mesh.brushTexture.createView() },
+          { binding: 1, resource: this.pipelines.treeBrushSampler },
+        ],
+      });
+      this.brushGroups.set(mesh, group);
+    }
+    return group;
+  }
+
   /** The pictures of a model, drawn when its first tile is. */
   private picturesOf(mesh: TreeModelMesh): TreeKindPictures | undefined {
     if (!this.pictures.has(mesh)) {
-      this.pictures.set(mesh, TreeKindPictures.make(this.device, this.pipelines.treeKindLayout, this.pipelines.treePictureSampler, mesh.contents, mesh.bytes));
+      this.pictures.set(mesh, TreeKindPictures.make(this.device, this.pipelines.treeKindLayout, this.pipelines.treePictureSampler, mesh.contents, mesh.bytes, mesh.brush));
     }
     return this.pictures.get(mesh);
   }
@@ -277,6 +301,7 @@ export class TreeSubsystem implements RenderSubsystem {
     this.detail.destroy();
     for (const pictures of this.pictures.values()) pictures?.destroy();
     this.pictures.clear();
+    this.brushGroups.clear();
     this.tileBuffer.destroy();
   }
 

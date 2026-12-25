@@ -16,6 +16,11 @@ dist
 /packages/immersive-map/assets/tree_conifer.immtree
 /packages/immersive-map/assets/tree_umbrella_pine.immtree
 /packages/immersive-map/assets/tree_acacia.immtree
+/packages/immersive-map/assets/tree_broadleaf_brush.ktx
+/packages/immersive-map/assets/tree_palm_brush.ktx
+/packages/immersive-map/assets/tree_conifer_brush.ktx
+/packages/immersive-map/assets/tree_umbrella_pine_brush.ktx
+/packages/immersive-map/assets/tree_acacia_brush.ktx
 /packages/immersive-map/assets/tree_zones.imtz
 /packages/immersive-map/src/style-file/schema.ts
 /packages/immersive-map/src/style-file/schema-docs.ts

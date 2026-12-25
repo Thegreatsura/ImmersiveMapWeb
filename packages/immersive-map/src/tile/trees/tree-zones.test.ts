@@ -27,6 +27,7 @@ import { arenaSlots, type GpuTile } from "../store/tile-gpu.ts";
 import { TreeModelContents } from "./tree-model.ts";
 import type { TreeModelMesh, TreeModelStore } from "./tree-model-store.ts";
 import { treeStands, TreeZones } from "./tree-zones.ts";
+import { TreeBrush } from "../../wasm/frame_wasm/frame_wasm.js";
 
 const bytesOf = (dataURL: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(dataURL.slice(dataURL.indexOf(",") + 1)), (c) => c.charCodeAt(0));
 const models: Record<TreeKind, Uint8Array<ArrayBuffer>> = {
@@ -83,7 +84,7 @@ function treeTile(device: GPUDevice, count: number): GpuTile {
 function drawTrees(tile: Tile, options: { landed?: readonly TreeKind[]; zoom?: number; isEnabled?: boolean; spriteScreenHeight?: number } = {}) {
   const { landed = treeKinds, zoom = 17, isEnabled = true, spriteScreenHeight = 0 } = options;
   const { device, writes } = makeFakeDevice();
-  const meshes = new Map<TreeKind, TreeModelMesh>(landed.map((kind) => [kind, { contents: TreeModelContents.read(models[kind].slice().buffer), buffer: device.createBuffer({ label: kind, size: 4, usage: 0 }), bytes: models[kind] }]));
+  const meshes = new Map<TreeKind, TreeModelMesh>(landed.map((kind) => [kind, { contents: TreeModelContents.read(models[kind].slice().buffer), buffer: device.createBuffer({ label: kind, size: 4, usage: 0 }), bytes: models[kind], brush: TreeBrush.plain(), brushTexture: device.createTexture({ label: kind, size: [1, 1], format: "r8unorm", usage: 0 }) }]));
   const pipelines = new StandingPipelines({ device, colorFormat: "bgra8unorm", depthStencilFormat: "depth24plus-stencil8", sampleCount: 4 }, device.createBindGroupLayout({ entries: [] }));
   const placement = { placeIn: { tile, worldWrap: 0 }, resident: { tile, gpu: treeTile(device, 40) }, quarters: quartersAll } as unknown as PlaceTile<FlatResidentTile>;
   const [x, y, size] = ImmersiveMapProjection.flatTileOriginAndSize(tile.x, tile.y, tile.z, 0, [0, 0], 1);

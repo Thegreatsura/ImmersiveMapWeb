@@ -21,7 +21,7 @@ function makeModel(change: (view: DataView) => void = () => {}): ArrayBuffer {
   const bytes = new ArrayBuffer(768);
   const view = new DataView(bytes);
   [0x49, 0x4d, 0x54, 0x52].forEach((b, i) => view.setUint8(i, b));
-  view.setUint32(4, 1, true);
+  view.setUint32(4, 2, true);
   view.setUint32(8, 1, true);
   view.setFloat32(12, 9, true);
   view.setFloat32(16, 3, true);
@@ -59,7 +59,7 @@ describe("TreeModelContents", () => {
   test("every malformed file is refused", () => {
     expect(() => TreeModelContents.read(new ArrayBuffer(8))).toThrow(TreeModelError);
     expect(() => TreeModelContents.read(makeModel((v) => v.setUint8(0, 0)))).toThrow(/magic/);
-    expect(() => TreeModelContents.read(makeModel((v) => v.setUint32(4, 2, true)))).toThrow(/version 2/);
+    expect(() => TreeModelContents.read(makeModel((v) => v.setUint32(4, 1, true)))).toThrow(/version 1/);
     expect(() => TreeModelContents.read(makeModel((v) => v.setUint32(8, 0, true)))).toThrow(/levels/);
     expect(() => TreeModelContents.read(makeModel((v) => v.setFloat32(12, 0, true)))).toThrow(/size/);
     expect(() => TreeModelContents.read(makeModel((v) => v.setUint32(24, 300, true)))).toThrow(/outside/);
