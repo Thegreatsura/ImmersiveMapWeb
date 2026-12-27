@@ -65,6 +65,20 @@ export interface ShadowCasterFrame {
 
 const noShadowPasses: ShadowPassPlan = { casterPasses: [], groundShadowMask: undefined };
 
+/**
+ * A number of a set of caster keys, the same in whatever order the set
+ * holds them: each key's FNV-1a hash, added up. No string is built of them.
+ */
+function casterSetHash(keys: ReadonlySet<string>): number {
+  let sum = 0;
+  for (const key of keys) {
+    let hash = 0x811c9dc5;
+    for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 0x01000193);
+    sum = (sum + (hash >>> 0)) % 0x1_0000_0000_0000;
+  }
+  return sum;
+}
+
 export class ShadowFrameRuntime {
   readonly resources: ShadowGpuResources;
   private readonly reuse = new ShadowMapReuseController();
@@ -176,7 +190,7 @@ export class ShadowFrameRuntime {
     let groundShadeProjectionView: Mat4 | undefined;
     let groundShadeFilter: ShadowPassPlan["groundShadeFilter"];
     if (shade !== undefined) {
-      const drawn = `${shade.key}|${frame.buildingRiseSignature}|${modelTileCasters}|${[...casterKeys].sort().join(",")}`;
+      const drawn = `${shade.key}|${frame.buildingRiseSignature}|${modelTileCasters}|${casterKeys.size}|${casterSetHash(casterKeys)}`;
       const filter = this.resources.ensureGroundShade(state.mapResolution);
       const redraw = drawn !== this.shadeDrawn;
       filter.plan(redraw, shade.levels[2]);
@@ -206,6 +220,7 @@ export class ShadowFrameRuntime {
     return GroundShade.window({
       strength: shadows.groundShadeStrength,
       reachMeters: shadows.groundShadeReachMeters,
+      weights: [shadows.groundShadeContact, shadows.groundShadeClose, shadows.groundShadeWide],
       cameraEye: input.cameraEye,
       flatRenderPan: input.flatRenderPan,
       renderMapSize: input.renderMapSize,

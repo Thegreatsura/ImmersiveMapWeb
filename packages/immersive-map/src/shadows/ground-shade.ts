@@ -39,13 +39,15 @@ export const GroundShade = {
   window(input: {
     readonly strength: number;
     readonly reachMeters: number;
+    /** The weights of the band at the wall, the close one and the wide one. */
+    readonly weights: Vec3;
     readonly cameraEye: Vec3;
     readonly flatRenderPan: Vec2;
     readonly renderMapSize: number;
     readonly unitsPerMeter: number;
     readonly resolution: number;
   }): GroundShadeWindow | undefined {
-    const { strength, reachMeters, cameraEye, flatRenderPan, renderMapSize, unitsPerMeter, resolution } = input;
+    const { strength, reachMeters, weights, cameraEye, flatRenderPan, renderMapSize, unitsPerMeter, resolution } = input;
     const eyeDistance = Math.hypot(cameraEye[0], cameraEye[1], cameraEye[2]);
     const halfMapSize = renderMapSize * 0.5;
     if (!(strength > 0) || !(reachMeters > 0) || !(eyeDistance > 0) || !(halfMapSize > 0) || !(unitsPerMeter > 0) || !(resolution > 0)) return undefined;
@@ -72,6 +74,7 @@ export const GroundShade = {
       half,
       strength: Math.min(strength, 1),
       levels: [level(contact), level(near), level(wide)],
+      weights: [Math.max(weights[0], 0) || 0, Math.max(weights[1], 0) || 0, Math.max(weights[2], 0) || 0],
       inverseFadeRadius: 1 / (eyeDistance * GroundShade.halfInEyeDistances * 0.93),
       unitsPerMeter,
     };
@@ -108,6 +111,8 @@ export interface GroundShadeWindow {
   readonly strength: number;
   /** Fractional mip levels for the contact, near and wide shade. */
   readonly levels: Vec3;
+  /** How much each of the three weighs. */
+  readonly weights: Vec3;
   /** Fade about the view centre, independent of the snap and the rounded window size. */
   readonly inverseFadeRadius: number;
   readonly unitsPerMeter: number;

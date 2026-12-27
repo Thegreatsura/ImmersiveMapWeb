@@ -40,23 +40,25 @@ export const GroundShadowMask = {
  *   softness: f32,                  // 76
  *   shadeWindow: vec4f,             // 80
  *   shadeFilter: vec4f,            // 96
- * }                                 // 112
+ *   shadeWeights: vec4f,            // 112
+ * }                                 // 128
  * ```
  */
 export const GroundShadowMaskUniformLayout = {
-  byteLength: 112,
+  byteLength: 128,
   inverseProjectionView: 0,
   viewportSize: 64,
   unitsPerMeter: 72,
   softness: 76,
   shadeWindow: 80,
   shadeFilter: 96,
+  shadeWeights: 112,
 } as const;
 
 const inverseScratch: Mat4 = new Float64Array(16);
 
 /**
- * Writes the mask pass's uniform into `target` (28 floats) from float 0: the
+ * Writes the mask pass's uniform into `target` (32 floats) from float 0: the
  * inverse of the CPU projection-view, inverted in double precision, the
  * mask's size in pixels, and the ground shade's window, `undefined` for a
  * frame without the shade. False when the matrix has no inverse: the frame
@@ -77,7 +79,7 @@ export function writeGroundShadowMaskUniform(
   target[17] = viewportHeight;
   target[18] = unitsPerMeter;
   target[19] = softness;
-  target.fill(0, 20, 28);
+  target.fill(0, 20, 32);
   if (shade !== undefined) {
     target[20] = shade.center[0];
     target[21] = shade.center[1];
@@ -87,6 +89,9 @@ export function writeGroundShadowMaskUniform(
     target[25] = shade.levels[1];
     target[26] = shade.levels[2];
     target[27] = shade.inverseFadeRadius;
+    target[28] = shade.weights[0];
+    target[29] = shade.weights[1];
+    target[30] = shade.weights[2];
   }
   return true;
 }

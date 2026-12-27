@@ -214,11 +214,22 @@ export interface ShadowSettings {
    */
   readonly groundShadeStrength: number;
   /**
-   * How far from a wall the ground shade reaches, in metres. A tower shades
-   * to the whole of it, a house to a part. Far from the ground the reach is
-   * no less than a few pixels. 30 in the day's file.
+   * How wide the ground shade spreads from a wall, in metres: the width its
+   * wide band is blurred to, and a share of it the two bands nearer the
+   * wall. From far above each band is no narrower than a few pixels. 30 in
+   * the day's file.
    */
   readonly groundShadeReachMeters: number;
+  /**
+   * How much the ground shade's narrow band at the wall itself weighs, 0
+   * for none of it. A larger weight darkens the band and saturates sooner
+   * between walls. 0.9 in the day's file.
+   */
+  readonly groundShadeContact: number;
+  /** The same for the close band, a few metres wide. 1.3 in the day's file. */
+  readonly groundShadeClose: number;
+  /** The same for the wide band, which fills a street. 1.4 in the day's file. */
+  readonly groundShadeWide: number;
 }
 
 export const shadowCurveFields = Object.freeze({ strength: curve, nearCoverageMeters: curve, farCoverageMeters: curve, softness: curve });
