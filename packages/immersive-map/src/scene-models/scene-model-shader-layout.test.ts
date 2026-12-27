@@ -35,8 +35,10 @@ describe("the models' GPU contracts", () => {
     expect(64 + 4 * 4).toBe(DRAW_RECORD_BYTES);
   });
 
-  test("the model tiles' lighting is the walls' vector and one a code", () => {
-    expect(structFields(modelTileSource, "ModelTileLighting")).toEqual(["wall: vec4f", "lights: array<vec4f, 24>"]);
+  test("the model tiles' lighting begins with the wall and one vector per code", () => {
+    const fields = structFields(modelTileSource, "ModelTileLighting");
+    expect(fields).toHaveLength(5);
+    expect(fields.slice(0, 2)).toEqual(["wall: vec4f", "lights: array<vec4f, 24>"]);
     expect(16 * 25).toBe(ModelTileLightingUniform.byteLength);
     expect(modelTileSource).toContain("@group(3) @binding(0) var<uniform> modelTileLighting: ModelTileLighting;");
   });

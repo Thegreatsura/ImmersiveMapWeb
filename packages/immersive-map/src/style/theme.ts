@@ -521,9 +521,8 @@ export interface OverviewRoadStyles {
  */
 export interface TreeFillStyle {
   /**
-   * The distance between neighbouring trees in metres, the lattice's cell:
-   * 9 for a wood whose crowns touch, 20 and more for the scattered trees of
-   * a park.
+   * The distance between neighbouring trees in metres, the lattice's cell.
+   * The day uses 9 in woods and 9.5 in parks.
    */
   readonly spacingMetres: number;
   /** The height of the shortest tree in metres: every tree takes its own height between the two. */
@@ -534,7 +533,8 @@ export interface TreeFillStyle {
    * How far from a road's edge a tree keeps, in metres, beyond the road's
    * own width as the style draws it: the verge no trunk stands on, whatever
    * the fill says. Every road of the ground counts, a park's paths among
-   * them, not the tunnels and the bridges. 3 in the day's file.
+   * them, not the tunnels and the bridges. The day uses 3 in woods
+   * and 1.25 in parks.
    */
   readonly roadClearanceMetres: number;
 }
@@ -679,6 +679,13 @@ export interface FeatureStyles {
    * so a change re-parses them.
    */
   readonly buildingEdgeDetailByTileZoom: Readonly<Record<number, number>>;
+  /**
+   * Whether the tiles give each plain extruded building one of eight tones
+   * by its own identity, which `CityLightingSettings.buildingVariation`
+   * draws. Off, the tiles are as they are without it. Baked into the
+   * prepared tiles, so a change re-parses them.
+   */
+  readonly buildingTones: boolean;
 }
 
 // MARK: Route signs

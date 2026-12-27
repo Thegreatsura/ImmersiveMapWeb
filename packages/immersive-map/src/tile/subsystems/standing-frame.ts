@@ -5,21 +5,25 @@
  * What the buildings and the trees read of a frame: the ground they stand
  * on and the tiles in view, the flat map's state and the clock their rise
  * runs by, and their frame group (tile/shaders/standing-frame.wgsl): the
- * camera, the buildings' fog, the shadows and the trees' frame. The group is
+ * camera, the buildings' fog and look, the shadows and the trees' frame. The group is
  * built again when a shadow texture is made again
  * (`ShadowGpuResources.generation`).
  */
 
 import type { GroundReliefFrame } from "../relief/frame/ground-relief-frame.ts";
+import type { BuildingHeightColor } from "../../configuration/scene-settings.ts";
+import type { Vector3 } from "../../configuration/color.ts";
 import type { ViewMode } from "../../camera/view-mode.ts";
 import type { Mat4 } from "../../math/matrix.ts";
+import { smoothstep } from "../../math/scalar.ts";
 import type { Vec2, Vec3 } from "../../math/vec.ts";
 import type { FlatRenderState } from "../../presentation/resolved-presentation-state.ts";
 import type { ShadowFrameRuntime } from "../../shadows/shadow-frame-runtime.ts";
+import type { TreeStyles } from "../../style/theme.ts";
 import type { FlatResidentTile } from "../drawers/flat-map-surface-drawer.ts";
 import type { PlaceTile, VisibleTile } from "../placement/place-tile.ts";
 import { tilesShareGround } from "../tile.ts";
-import { TreeFrameUniformLayout, type StandingPipelines } from "../pipelines/standing-pipelines.ts";
+import { BUILDING_HEIGHT_COLOR_COUNT, BUILDING_LOOK_UNIFORM_BYTES, TreeFrameUniformLayout, type StandingPipelines } from "../pipelines/standing-pipelines.ts";
 
 export interface StandingFrameState {
   /** The frame's targets, what the building tiles are asked for by (`VisibleContentState.visibleTiles`). */
@@ -32,10 +36,14 @@ export interface StandingFrameState {
   readonly groundPlacements: readonly PlaceTile<FlatResidentTile>[];
   /** The tree coverage's placements (`TilePlacementState.treePlaceTilesContext`). */
   readonly treePlacements: readonly PlaceTile<FlatResidentTile>[];
+  /** Heights for culling and park spacing for the transition to mapped trees. */
+  readonly treeStyles?: TreeStyles;
   readonly renderSurfaceMode: ViewMode;
   readonly flatRenderState: FlatRenderState;
   /** The eye in the flat render world: the buildings far from it come from coarser tiles. */
   readonly cameraEye: Vec3;
+  /** The city's daylight on the buildings this frame, `undefined` with none: every strength zero, or the relief. */
+  readonly buildingLighting?: BuildingLighting | undefined;
   /** The frame's clock in seconds, the rise's time. */
   readonly timeSeconds: number;
   /** The CPU camera matrix: the quarters out of its view draw nothing (`visibleQuarters`). */
@@ -52,11 +60,25 @@ export function standingCeiling(renderMapSize: number): number {
   return (renderMapSize * 2000) / 40_075_016.686;
 }
 
+/** The city's daylight on the buildings at the frame's zoom (`CityLightingSettings`). */
+export interface BuildingLighting {
+  readonly variation: number;
+  readonly variationTint: Vector3;
+  readonly roofLight: number;
+  readonly wallTint: number;
+  readonly wallTintAxis: Vector3;
+}
+
 export class StandingFrame {
   /** The fog the buildings and the trees draw with (`GroundFogUniform.resolveFrame` for buildings). */
   readonly buildingFogBuffer: GPUBuffer;
   /** The trees' frame (`TreeFrameUniformLayout`). */
   readonly treeFrameBuffer: GPUBuffer;
+  /** The buildings' look (tile-extruded-look.wgsl `BuildingLook`): three vectors of the lighting, then the height colours. */
+  private readonly lookBuffer: GPUBuffer;
+  private readonly lookStaging = new Float32Array(12);
+  private heightColors: readonly BuildingHeightColor[] | undefined;
+  private heightColorScale = 0;
   private group: { generation: number; group: GPUBindGroup } | undefined;
 
   constructor(
@@ -71,6 +93,42 @@ export class StandingFrame {
   ) {
     this.buildingFogBuffer = device.createBuffer({ label: "building fog", size: fogByteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.treeFrameBuffer = device.createBuffer({ label: "tree frame", size: TreeFrameUniformLayout.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.lookBuffer = device.createBuffer({ label: "building look", size: BUILDING_LOOK_UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+  }
+
+  /**
+   * The look of a frame that has one: its lighting, and its height colours
+   * when they are other than the last written. Answers the places in the
+   * height colours a metre spans, zero without colours.
+   */
+  writeBuildingLook(colors: readonly BuildingHeightColor[], lighting: BuildingLighting | undefined): number {
+    const look = this.lookStaging;
+    look.fill(0);
+    if (lighting !== undefined) {
+      look.set([lighting.variation, lighting.roofLight, lighting.wallTint], 0);
+      look.set(lighting.variationTint, 4);
+      look.set(lighting.wallTintAxis, 8);
+    }
+    this.device.queue.writeBuffer(this.lookBuffer, 0, look);
+    if (colors.length === 0) return 0;
+    if (colors === this.heightColors) return this.heightColorScale;
+    const stops = [...colors].sort((a, b) => a.heightMeters - b.heightMeters);
+    const last = BUILDING_HEIGHT_COLOR_COUNT - 1;
+    const height = Math.max(1, stops[stops.length - 1]!.heightMeters);
+    const ramp = new Float32Array(BUILDING_HEIGHT_COLOR_COUNT * 4);
+    let upper = 0;
+    for (let i = 0; i <= last; i++) {
+      const meters = height * (i / last);
+      while (upper < stops.length && stops[upper]!.heightMeters <= meters) upper++;
+      const a = stops[Math.max(0, upper - 1)]!;
+      const b = stops[Math.min(stops.length - 1, upper)]!;
+      const t = a === b ? 0 : smoothstep(a.heightMeters, b.heightMeters, meters);
+      for (let c = 0; c < 4; c++) ramp[i * 4 + c] = a.color[c]! + (b.color[c]! - a.color[c]!) * t;
+    }
+    this.device.queue.writeBuffer(this.lookBuffer, look.byteLength, ramp);
+    this.heightColors = colors;
+    this.heightColorScale = last / height;
+    return this.heightColorScale;
   }
 
   /** The frame group, built again on a new shadow texture. */
@@ -90,6 +148,7 @@ export class StandingFrame {
             { binding: 3, resource: resources.shadowMapView },
             { binding: 4, resource: resources.comparisonSampler },
             { binding: 5, resource: { buffer: this.treeFrameBuffer } },
+            { binding: 6, resource: { buffer: this.lookBuffer } },
             { binding: 7, resource: { buffer: this.paletteBuffer } },
           ],
         }),
@@ -101,6 +160,7 @@ export class StandingFrame {
   destroy(): void {
     this.buildingFogBuffer.destroy();
     this.treeFrameBuffer.destroy();
+    this.lookBuffer.destroy();
   }
 }
 

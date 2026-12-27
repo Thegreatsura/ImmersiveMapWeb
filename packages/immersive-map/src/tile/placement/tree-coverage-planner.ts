@@ -10,9 +10,8 @@ import { PlaceTilesContext } from "./place-tiles-context.ts";
 /** What the tree coverage needs of a resident tile past its identity. */
 export interface TreeSourceTile extends ResidentTile {
   /**
-   * Whether the tile keeps its trees by quarters (`TileQuarters`), as a tile
-   * coarser than the tileset's deepest zoom does: the Swift engine's
-   * non-empty `treeQuarterStarts`.
+   * Whether the tile keeps its trees by quarters (`TileQuarters`).
+   * The deepest tiles also keep quarters to cull trees outside the view.
    */
   readonly keepsTreesByQuarters: boolean;
 }

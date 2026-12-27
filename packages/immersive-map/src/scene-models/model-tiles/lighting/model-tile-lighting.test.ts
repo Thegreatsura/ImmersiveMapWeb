@@ -41,7 +41,10 @@ describe("the models' lighting", () => {
     const flat = { pan: [0, 0] as const, renderMapSize: ImmersiveMapProjection.earthCircumferenceMeters };
     ModelTileFrameLighting.write(data, scene, 0.25, 16, flat);
     expect([...data.slice(0, offset)]).toEqual(uniform(0.25).flat());
-    expectClose([...data.slice(offset)], [0, -0.6, 0.8, 0.75, 0.4, 0.66, 1, 1, 0.97, 0.97, 0.98, 0]);
+    expectClose([...data.slice(offset)], [0, -0.6, 0.8, 0.75, 0.4, 0.66, 1, 1, 0.97, 0.97, 0.98, day.glassReflection]);
+    // This slot follows the active style, even after a frame with different reflection.
+    ModelTileFrameLighting.write(data, { ...scene, modelLighting: { ...day, glassReflection: 0.375 } }, 0.25, 16, flat);
+    expect(data[offset + 11]).toBe(0.375);
     // The app can set darkness without changing the sky or the style.
     ModelTileFrameLighting.write(data, scene, 1, 16, flat);
     expect(data[offset + 3]).toBe(0);

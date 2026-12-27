@@ -14,6 +14,14 @@
       #panel h2 { margin: 16px 0 6px; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: #8b93a1; }
       #panel label { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
       #panel label.check { justify-content: flex-start; }
+      #cityEffects { display: grid; grid-template-columns: 1fr 1fr; margin: 6px 0; padding: 0; border: 0; }
+      #panel #cityEffects label { margin: 2px 0; gap: 4px; }
+      #cityEffects:disabled { color: #8b93a1; }
+      #heightColors { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+      #panel #heightColors label { flex-direction: column; gap: 2px; margin: 0; font-size: 10px; }
+      #heightColors input { width: 100%; min-width: 0; height: 26px; padding: 0; background: none; border: 0; cursor: pointer; }
+      #heightColors input:disabled { opacity: 0.55; cursor: default; }
+      #heightColors input::-webkit-color-swatch { border: 0; border-radius: 4px; }
       #panel select, #panel input[type="number"] { width: 130px; padding: 3px 6px; border: 1px solid #343843; border-radius: 6px; background: #22252d; color: inherit; font: inherit; }
       #panel input[type="number"].short { width: 56px; }
       #panel button { padding: 5px 10px; border: 1px solid #343843; border-radius: 6px; background: #22252d; color: inherit; font: inherit; cursor: pointer; }
@@ -21,13 +29,62 @@
       #stats, #tiles, #events { margin: 0; padding: 8px; border-radius: 6px; background: #0e1014; font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-all; }
       #tiles, #events { max-height: 150px; overflow-y: auto; }
       .row { display: flex; gap: 6px; flex-wrap: wrap; }
+      #flightTimings { white-space: pre-wrap; font-size: 11px; color: #b4d9f7; }
+      #panelToggle { display: none; }
+      @media (max-width: 720px) {
+        #map { right: 0; }
+        #panelToggle { display: block; position: fixed; top: 10px; right: 10px; z-index: 2; border: 1px solid #464e5b; border-radius: 8px; background: #16181d; color: #fff; font: inherit; padding: 10px 14px; }
+        #panelToggle[aria-expanded="false"] + #panel { display: none; }
+        #panel { max-width: 100%; padding-top: 20px; z-index: 1; }
+        #panel button, #panel label.check { min-height: 34px; }
+      }
     </style>
   </head>
   <body>
     <div id="map"></div>
+    <button id="panelToggle" aria-controls="panel" aria-expanded="false">Controls</button>
     <div id="panel">
-      <h1>Tile grid</h1>
+      <h1>Map preview</h1>
       <pre id="stats">starting…</pre>
+
+      <h2>City daylight</h2>
+      <div class="row">
+        <button id="view-city">Manhattan 13</button><button id="view-battery">Battery Park 15.97</button>
+        <button id="view-moscow">Moscow 14</button>
+      </div>
+      <div class="row">
+        <span>Battery Park</span>
+        <button data-tree-zoom="14.65">14.65</button><button data-tree-zoom="14.99">14.99</button>
+        <button data-tree-zoom="15">15</button><button data-tree-zoom="15.3">15.3</button>
+      </div>
+      <fieldset id="cityEffects" aria-label="Daylight effects">
+        <label class="check"><input id="variation" type="checkbox" /> Building tones</label>
+        <label class="check"><input id="roofs" type="checkbox" /> Roof light</label>
+        <label class="check"><input id="walls" type="checkbox" /> Wall tint</label>
+        <label class="check"><input id="air" type="checkbox" /> City haze</label>
+        <label class="check"><input id="water" type="checkbox" /> Water tint</label>
+      </fieldset>
+      <div class="row">
+        <button id="allEffects">Enable all</button>
+        <label class="check"><input id="hideCity" type="checkbox" /> Compare without</label>
+      </div>
+      <button id="cityFlight">Compare flight</button>
+      <pre id="flightTimings" role="status" hidden></pre>
+
+      <h2>Buildings</h2>
+      <div class="row">
+        <label class="check"><input id="byHeight" type="checkbox" /> Color by height (day)</label>
+        <button id="midtown">Midtown 13</button>
+      </div>
+      <label>Strength <span id="tintValue"></span> <input id="tint" type="range" min="0" max="1" step="0.05" value="1" /></label>
+      <div id="heightColors">
+        <label><input type="color" data-meters="7.5" value="#f2efe9" />0-15 m</label>
+        <label><input type="color" data-meters="22.5" value="#eae7e2" />15-30</label>
+        <label><input type="color" data-meters="45" value="#dfe0e0" />30-60</label>
+        <label><input type="color" data-meters="80" value="#d1d6dc" />60-100</label>
+        <label><input type="color" data-meters="150" value="#becad8" />100-200</label>
+        <label><input type="color" data-meters="200" value="#aabdcf" />200+</label>
+      </div>
 
       <h2>Ground shade</h2>
       <div class="row"><button id="shade-city">City 13</button><button id="shade-towers">Towers 14</button><button id="shade-close">Close 18</button></div>

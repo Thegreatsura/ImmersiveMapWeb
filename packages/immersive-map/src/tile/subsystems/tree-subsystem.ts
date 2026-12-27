@@ -38,6 +38,7 @@ import type { BuildingRoofCoverage } from "../../buildings/building-coverage.ts"
 import type { SceneLightSettings, TreeSettings } from "../../configuration/scene-settings.ts";
 import { RenderCamera } from "../../camera/render-camera.ts";
 import { ImmersiveMapProjection } from "../../geo/immersive-map-projection.ts";
+import { clamp } from "../../math/scalar.ts";
 import type { RenderLayer } from "../../render/core/render-layer.ts";
 import type { FrameContext, RenderSubsystem } from "../../render/frame-engine.ts";
 import type { ImmersiveMapTreePalette, TreeKind } from "../../style/theme.ts";
@@ -45,6 +46,7 @@ import { ExtrusionRise } from "../../utils/extrusion-rise.ts";
 import { TileSourceStencilPriority } from "../drawers/depth-rank.ts";
 import { treeInstanceRanges } from "../drawers/tree-instance-ranges.ts";
 import { visibleTileKey, type VisibleTile } from "../placement/place-tile.ts";
+import { TreeCoveragePlanner } from "../placement/tree-coverage-planner.ts";
 import { type StandingPipelines, TREE_INSTANCE_STRIDE, TREE_TILE_SLOT_BYTES, TreeFrameUniformLayout, TreeTileUniformLayout, isTwoSidedTreeKind, treeOverhead, writeTreeFrameUniform, writeTreeTileUniform } from "../pipelines/standing-pipelines.ts";
 import type { GpuTile } from "../store/tile-gpu.ts";
 import { treeInstances } from "../store/tree-instances.ts";
@@ -73,6 +75,17 @@ interface TreeItem {
 
 /** The projection's vertical scale: the cotangent of half the vertical field of view. */
 const verticalScale = 1 / Math.tan(RenderCamera.verticalFovRadians / 2);
+
+/** Thin each quarter first, then submit touching intervals in one draw.
+ * A shadow can also cover adjacent model and sprite intervals together. */
+function drawTreeRanges(pass: GPURenderPassEncoder, ranges: readonly [number, number][], indexCount?: number): void {
+  for (let i = 0; i < ranges.length; i++) {
+    let [start, end] = ranges[i]!;
+    while (ranges[i + 1]?.[0] === end) end = ranges[++i]![1];
+    if (indexCount === undefined) pass.draw(4, end - start, 0, start);
+    else pass.drawIndexed(indexCount, end - start, 0, 0, start);
+  }
+}
 
 export class TreeSubsystem implements RenderSubsystem {
   readonly name = "Trees";
@@ -129,7 +142,7 @@ export class TreeSubsystem implements RenderSubsystem {
     const zoom = context.planningZoom;
     this.zoom = zoom;
     const settings = this.treeSettings();
-    const isRaised = settings.isEnabled && renderSurfaceMode === "flat" && zoom >= settings.minimumZoom;
+    const isRaised = settings.isEnabled && renderSurfaceMode === "flat" && zoom >= Math.max(settings.minimumZoom, TreeCoveragePlanner.coarsestZoom);
     const drawn = isRaised ? treePlacements.filter((p) => treeInstances(p.resident.gpu) !== undefined) : [];
     this.rise.advance(
       drawn.map((p) => p.placeIn),
@@ -137,14 +150,18 @@ export class TreeSubsystem implements RenderSubsystem {
       this.riseSeconds(),
       squaresOverlap,
     );
-    // All of a tile's trees from the full-density zoom, halving with every zoom below it.
+    // Only the style's density setting can thin a stand.
     const share = Math.min(1, 2 ** (zoom - settings.fullDensityZoom));
     this.level = zoom >= settings.nearDetailZoom ? 0 : 1;
     this.items = [];
-    const { flatRenderState, projectionView, cameraEye } = this.state();
+    const { flatRenderState, projectionView, cameraEye, treeStyles } = this.state();
     this.overhead = treeOverhead(projectionView, RenderCamera.verticalFovRadians);
     const ratio = treeDetailRatio(settings.spriteScreenHeight, verticalScale);
-    const ceiling = standingCeiling(flatRenderState.renderMapSize);
+    // Allow twice the tallest tree for the stretched crown. The shadow
+    // slides by the same ratio as TreeShadowShape in the core.
+    const metres = treeStyles && Math.max(treeStyles.wood?.maximumHeightMetres ?? 0, treeStyles.park?.maximumHeightMetres ?? 0, treeStyles.mapped?.maximumHeightMetres ?? 0);
+    const sun = this.frame.shadows.resolvedFrameState?.projectionDirection;
+    const reach = sun ? Math.hypot(sun[0], sun[1]) / Math.max(0.2, sun[2]) : 0;
     const { meshes, zones } = this.modelStore;
     this.clearance.beginFrame();
     this.detail.beginFrame();
@@ -152,16 +169,19 @@ export class TreeSubsystem implements RenderSubsystem {
       const riseScale = this.rise.heightScale(placement.placeIn, timeSeconds);
       if (riseScale <= 0) continue;
       const { tile, gpu } = placement.resident;
+      // Cull before reading roof coverage or splitting the tile by detail.
+      const instances = treeInstances(gpu)!;
+      const [ox, oy, size] = ImmersiveMapProjection.flatTileOriginAndSize(tile.x, tile.y, tile.z, placement.placeIn.worldWrap, flatRenderState.pan, flatRenderState.renderMapSize);
+      const latitude = ImmersiveMapProjection.latitudeFromNormalizedWorldY((tile.y + 0.5) / 2 ** tile.z);
+      const ceiling = metres ? 2 * metres * ImmersiveMapProjection.worldUnitsPerMeter(latitude, flatRenderState.renderMapSize) : standingCeiling(flatRenderState.renderMapSize);
+      const quarters = visibleQuarters(projectionView, ox, oy, size, ceiling, placement.quarters, instances.quarterStarts.length === 5, metres ? ceiling * (1 + reach) : 0);
+      if (quarters === 0) continue;
       // The kinds whose models have landed. A kind without its model is not drawn, and the others are.
       const stands = treeStands(zones, tile).filter((stand) => meshes.has(stand.kind));
       if (stands.length === 0) continue;
-      const standing = this.clearance.trees(gpu, { tile, buffer: gpu.buffer, trees: treeInstances(gpu)!, treeBytes: gpu.treeBytes }, this.roofs);
+      const standing = this.clearance.trees(gpu, { tile, buffer: gpu.buffer, trees: instances, treeBytes: gpu.treeBytes }, this.roofs);
       if (standing === undefined) continue;
       const { trees } = standing;
-      // Only the quarters in the camera's view (`visibleQuarters`, not in Swift).
-      const [ox, oy, size] = ImmersiveMapProjection.flatTileOriginAndSize(tile.x, tile.y, tile.z, placement.placeIn.worldWrap, flatRenderState.pan, flatRenderState.renderMapSize);
-      const quarters = visibleQuarters(projectionView, ox, oy, size, ceiling, placement.quarters, trees.quarterStarts.length === 5);
-      if (quarters === 0) continue;
       const ranges = treeInstanceRanges(trees.count, trees.quarterStarts, quarters, share);
       if (ranges.length === 0) continue;
       // The eye in the tile's own space, where its trees are.
@@ -194,6 +214,12 @@ export class TreeSubsystem implements RenderSubsystem {
     }
     const floats = this.tileStaging;
     const integers = new Uint32Array(floats.buffer);
+    // The first finer tiles add the mapped trees and have a limit of their
+    // own each: the trees their parent had not grow over the style's zooms
+    // (`TreeSettings.infillGrowthZooms`).
+    const infillZoom = TreeCoveragePlanner.coarsestZoom + 1;
+    const growth = this.treeSettings().infillGrowthZooms;
+    const infillReduction = growth > 0 ? clamp(1 - (this.zoom - infillZoom) / growth, 0, 1) : 0;
     this.items.forEach((item, slot) => {
       const { tile, worldWrap } = item.placeIn;
       const [ox, oy, size] = ImmersiveMapProjection.flatTileOriginAndSize(tile.x, tile.y, tile.z, worldWrap, flatRenderState.pan, flatRenderState.renderMapSize);
@@ -201,6 +227,7 @@ export class TreeSubsystem implements RenderSubsystem {
         origin: [ox, oy],
         size,
         riseScale: item.riseScale,
+        infillReduction: tile.z === infillZoom ? infillReduction : 0,
         share: item.share,
         heightMetres: item.mesh.contents.heightMetres,
         palette: this.palette(item.kind),
@@ -215,6 +242,11 @@ export class TreeSubsystem implements RenderSubsystem {
     for (const pictures of new Set(this.items.map((item) => item.pictures))) pictures?.prepare(direction);
     writeTreeFrameUniform(this.frameStaging, light);
     this.device.queue.writeBuffer(this.frame.treeFrameBuffer, 0, this.frameStaging);
+  }
+
+  /** Whether a tree stands this frame: each lays its shadow in the ground shadow mask, with no building in view too. */
+  get castsShadows(): boolean {
+    return this.items.length > 0;
   }
 
   encode(layer: RenderLayer, pass: GPURenderPassEncoder): void {
@@ -247,7 +279,7 @@ export class TreeSubsystem implements RenderSubsystem {
       pass.setBindGroup(1, this.tileGroup, [slot * TREE_TILE_SLOT_BYTES]);
       pass.setVertexBuffer(1, runs.buffer, runs.byteOffset, runs.count * TREE_INSTANCE_STRIDE);
       pass.setStencilReference(TileSourceStencilPriority.reference(placeIn.tile.z) | TileSourceStencilPriority.surfaceMaskBit);
-      for (const [start, end] of runs.models) pass.drawIndexed(indexCount, end - start, 0, 0, start);
+      drawTreeRanges(pass, runs.models, indexCount);
     });
     this.encodeQuads(pass, this.pipelines.treeSprite, (runs) => runs.sprites, true);
   }
@@ -267,7 +299,7 @@ export class TreeSubsystem implements RenderSubsystem {
       pass.setBindGroup(1, this.tileGroup, [slot * TREE_TILE_SLOT_BYTES]);
       pass.setVertexBuffer(0, runs.buffer, runs.byteOffset, runs.count * TREE_INSTANCE_STRIDE);
       if (hasStencil) pass.setStencilReference(TileSourceStencilPriority.reference(placeIn.tile.z) | TileSourceStencilPriority.surfaceMaskBit);
-      for (const [start, end] of drawn) pass.draw(4, end - start, 0, start);
+      drawTreeRanges(pass, drawn);
     });
   }
 

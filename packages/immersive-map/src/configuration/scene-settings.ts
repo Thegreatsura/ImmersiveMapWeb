@@ -1,7 +1,7 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
-import type { Vector3 } from "./color.ts";
+import type { Rgba, Vector3 } from "./color.ts";
 import type { ModelLightingSettings } from "./model-lighting-settings.ts";
 import { zoomCurve, zoomCurveValue } from "./zoom-curve.ts";
 import type { ImmersiveMapZoomCurve, RgbaCurve, RgbCurve, ZoomCurveInput } from "./zoom-curve.ts";
@@ -34,6 +34,43 @@ export interface StarfieldSettings {
   readonly far: number;
   readonly radiusScale: number;
 }
+
+/**
+ * The daylight of a city on the flat map without relief: the plain extruded
+ * buildings differ a little in tone, their roofs are lighter, their walls
+ * warmer toward the sun and cooler away from it, and the water takes the
+ * sky's colour toward the horizon. Every strength is a value or a curve of
+ * the camera zoom, zero in the day's file and the night's: at zero nothing
+ * of it is drawn or computed. The models and the flat footprints keep their
+ * own colours.
+ */
+export interface CityLightingSettings {
+  /**
+   * How far a building's brightness may differ from its style's fill, as a
+   * share of it, 0 to 0.1. Each building keeps one of eight tones by its own
+   * identity. The tiles carry the tones only when the theme says so
+   * (`FeatureStyles.buildingTones`).
+   */
+  readonly buildingVariation: ImmersiveMapZoomCurve;
+  /** The colour the tones run along: a lighter building is shifted by it, a darker one against it. */
+  readonly buildingVariationTint: Vector3;
+  /** How much lighter a face turned to the sky is, as a share of its colour, 0 to 0.1. */
+  readonly roofLight: ImmersiveMapZoomCurve;
+  /** How far a wall is tinted by its side, 0 to 0.1: toward the sun by `wallTintAxis`, away from it against it. */
+  readonly wallTint: ImmersiveMapZoomCurve;
+  /** The colour shift of a wall facing the sun at a tint of one: red up and blue down for a warm sunny side. */
+  readonly wallTintAxis: Vector3;
+  /**
+   * The share of the sky's colour the water takes where the eye looks along
+   * it, 0 to 1. The sky is the ground fog's, so there is none with the fog off.
+   */
+  readonly waterSkyMix: ImmersiveMapZoomCurve;
+  /** How fast the sky leaves the water as the eye looks down at it: a power, 0.1 to 16. */
+  readonly waterSkyFalloff: number;
+}
+
+/** The fields of the city lighting that are zoom curves. */
+export type CityLightingCurveField = "buildingVariation" | "roofLight" | "wallTint" | "waterSkyMix";
 
 /**
  * The static sun of the flat presentation: the materials are lit from its
@@ -319,7 +356,15 @@ export interface FogSettings {
   readonly horizonColor: RgbCurve;
 }
 
-/** When the extruded buildings and the models of the model tiles stand up out of the flat map. */
+/** One stop of the extruded buildings' colour by roof height. */
+export interface BuildingHeightColor {
+  /** Metres above the ground at full height, independent of the rise and the terrain. */
+  readonly heightMeters: number;
+  /** RGB and the share to mix into the building fill, each in 0...1. */
+  readonly color: Rgba;
+}
+
+/** When the extruded buildings and the models rise, and how the buildings are coloured. */
 export interface ExtrusionSettings {
   /**
    * The camera zoom the extruded buildings draw from. Below it the map is
@@ -347,6 +392,12 @@ export interface ExtrusionSettings {
    * live.
    */
   readonly buildingsDistanceZoomDrop: number;
+  /**
+   * Smoothly blend between colours by height, holding the end colours
+   * beyond the stops. An empty list keeps the theme's building fill.
+   * Flat footprints and detailed models keep their own colours.
+   */
+  readonly buildingHeightColors: readonly BuildingHeightColor[];
 }
 
 /**
@@ -370,12 +421,8 @@ export interface TreeSettings {
    */
   readonly minimumZoom: number;
   /**
-   * The camera zoom from which every tree of a tile draws. Below it the
-   * trees thin out, halving with every zoom away from it, so a wood at the
-   * first zoom is a scattering that fills in as the camera comes closer, and
-   * the trees a far zoom shows are among the ones a near zoom shows. 14 in the
-   * day's file, the trees' own zoom, so every tree draws from the first: raise
-   * it on a map whose woods cost too much at the far zooms.
+   * The camera zoom at which distance stops thinning a tile's trees.
+   * Below it the share halves with every zoom out. 14 in the day's file.
    */
   readonly fullDensityZoom: number;
   /**
@@ -389,6 +436,13 @@ export interface TreeSettings {
    * 0 draws every tree as its model. 0 to 1.
    */
   readonly spriteScreenHeight: number;
+  /**
+   * Over how many zooms the trees a tile of zoom 15 has and its parent had
+   * not grow to their size, from the camera zoom 15 on: the mapped trees and
+   * the ones past the parent's share of its limit. 0 stands them at once.
+   * 0.3 in the day's file.
+   */
+  readonly infillGrowthZooms: number;
   /**
    * The most trees a tile keeps, the first by priority, so a dense wood
    * never costs more than this many per tile. Part of the prepared tiles'
@@ -526,6 +580,13 @@ export type GroundFogCurveField =
   | "startSoftnessMeters"
   | "maximumOpacity";
 
+export const cityLightingCurveFields = Object.freeze({
+  buildingVariation: curve,
+  roofLight: curve,
+  wallTint: curve,
+  waterSkyMix: curve,
+});
+
 export const groundFogCurveFields = Object.freeze({
   densityPerKilometer: curve,
   heightMeters: curve,
@@ -584,6 +645,8 @@ export interface SceneSettings {
   readonly space: SpaceSettings;
   readonly starfield: StarfieldSettings;
   readonly light: SceneLightSettings;
+  /** The daylight on the plain buildings and the water of the flat map. */
+  readonly cityLighting: CityLightingSettings;
   readonly shadows: ShadowSettings;
   readonly atmosphere: AtmosphereSettings;
   readonly globeLight: GlobeLightSettings;

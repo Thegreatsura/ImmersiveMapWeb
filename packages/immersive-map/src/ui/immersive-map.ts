@@ -45,6 +45,7 @@ import { HorizonRenderSubsystem } from "../horizon/horizon-render-subsystem.ts";
 import { StarfieldRenderSubsystem } from "../starfield/starfield-render-subsystem.ts";
 import { type ImmersiveMapBaseColors, themeBaseColors } from "../style/theme.ts";
 import { OVERVIEW_FADE_BYTES, writeOverviewFade } from "../tile/drawers/flat-map-surface-drawer.ts";
+import { cityLightingFrame, writeWaterSky } from "../tile/drawers/city-lighting.ts";
 import { defaultMaxConcurrentDiskLoads, TileLoader } from "../tile/loading/tile-loader.ts";
 import { labelAtlasGlyphs, type LabelAtlasGlyphs, preparedTileCacheNamespace, tileParserConfig } from "../tile/loading/tile-parser-config.ts";
 import { resolvedOverviewSource } from "../tile/overview/overview-source.ts";
@@ -1605,12 +1606,25 @@ export class ImmersiveMapRenderer {
       globe,
       relief: reliefFrame,
     };
+    const projectionView = cameraFrame.cameraMatrices.projectionView;
+    const pixelsPerPoint = this.offscreen?.pixelsPerPoint ?? devicePixelRatio;
+    // The point-locked road widths are stated at the ground under the centre
+    // of the screen: on the relief the terrain there, else the plane.
+    const reliefCentreDepth = relief?.centreGroundDepth(projectionView, center, visibleContent.tileZoomLevel, renderMapSize);
+    writeOverviewFade(this.overviewFadeStaging, pixelsPerPoint, cameraFrame.planningZoom, width, height, projectionView, reliefCentreDepth);
+    // The city's daylight is the plane's: none over a relief or on the globe.
+    const onPlane = presentation.renderSurfaceMode === "flat" && reliefFrame?.isActive !== true;
+    const cityLighting = cityLightingFrame(settings.scene.cityLighting, cameraFrame.planningZoom, onPlane);
+    writeWaterSky(this.overviewFadeStaging, settings.scene.cityLighting, cityLighting);
+    this.tileState.water = cityLighting.waterSkyMix > 0;
     this.standingState = {
+      buildingLighting: cityLighting.buildings,
       visibleTiles: visibleContent.visibleTiles,
       tileZoomLevel: visibleContent.tileZoomLevel,
       centerWorldMercator: center,
       groundPlacements: placement.placeTilesContext.tilePlacements,
       treePlacements: placement.treePlaceTilesContext.tilePlacements,
+      treeStyles: settings.data.mapStyle.theme.layers.trees,
       renderSurfaceMode: presentation.renderSurfaceMode,
       flatRenderState: presentation.flatRenderState,
       cameraEye: cameraFrame.cameraEye,
@@ -1619,13 +1633,7 @@ export class ImmersiveMapRenderer {
       relief: reliefFrame,
     };
 
-    const projectionView = cameraFrame.cameraMatrices.projectionView;
-    const pixelsPerPoint = this.offscreen?.pixelsPerPoint ?? devicePixelRatio;
     writeGpuCameraUniform(this.cameraStaging, 0, projectionView, cameraFrame.cameraEye);
-    // The point-locked road widths are stated at the ground under the centre
-    // of the screen: on the relief the terrain there, else the plane.
-    const reliefCentreDepth = relief?.centreGroundDepth(projectionView, center, visibleContent.tileZoomLevel, renderMapSize);
-    writeOverviewFade(this.overviewFadeStaging, pixelsPerPoint, cameraFrame.planningZoom, width, height, projectionView, reliefCentreDepth);
     const { queue } = this.gpu.device;
     queue.writeBuffer(this.cameraBuffer, 0, this.cameraStaging);
     queue.writeBuffer(this.overviewFadeBuffer, 0, this.overviewFadeStaging);
@@ -1699,6 +1707,7 @@ export class ImmersiveMapRenderer {
         buildingPlacements: this.buildings.casters,
         buildingRiseSignature: this.buildings.shadowRiseSignature,
         hasMovingModelCasters: this.models.state.hasMovingShadowCasters,
+        hasTreeCasters: this.trees.castsShadows,
         // The casters of the models and of the roads, each a counter of its own: the two told apart in one number.
         modelTileCasterSignature: this.models.modelTiles.shadowCasterSignature + this.roads.subsystem.shadowCasterSignature * 1_000_000,
         terrain: reliefFrame?.shadowSignature,

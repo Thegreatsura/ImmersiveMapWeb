@@ -23,10 +23,11 @@ import type { Mat4 } from "../../math/matrix.ts";
  * The quarters of `mask` in view. The tile is the square from (`originX`,
  * `originY`) of side `size` in the flat world, y up (north at the top),
  * standing up to `ceiling` world units. `byQuarters` false tests the tile
- * whole: it draws all of its quarters or none.
+ * whole: it draws all of its quarters or none. A margin in the ground
+ * plane includes crowns and shadows hanging over a quarter's edges.
  */
-export function visibleQuarters(projectionView: Mat4, originX: number, originY: number, size: number, ceiling: number, mask: number, byQuarters: boolean): number {
-  if (!byQuarters) return boxInView(projectionView, originX, originY, size, ceiling) ? mask : 0;
+export function visibleQuarters(projectionView: Mat4, originX: number, originY: number, size: number, ceiling: number, mask: number, byQuarters: boolean, margin = 0): number {
+  if (!byQuarters) return boxInView(projectionView, originX - margin, originY - margin, size + 2 * margin, ceiling) ? mask : 0;
   const half = size / 2;
   let visible = 0;
   for (let q = 0; q < quarterCount; q++) {
@@ -34,7 +35,7 @@ export function visibleQuarters(projectionView: Mat4, originX: number, originY: 
     // Quarter 0 is the north-west, 1 the north-east, 2 the south-west, 3 the south-east.
     const x = originX + (q & 1) * half;
     const y = originY + ((q >> 1) === 0 ? half : 0);
-    if (boxInView(projectionView, x, y, half, ceiling)) visible |= 1 << q;
+    if (boxInView(projectionView, x - margin, y - margin, half + 2 * margin, ceiling)) visible |= 1 << q;
   }
   return visible & quartersAll;
 }

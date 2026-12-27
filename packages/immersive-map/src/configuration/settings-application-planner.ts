@@ -138,6 +138,7 @@ export function planSettingsApplication(
   const sceneLiveChanged =
     differ(previous.scene.space, next.scene.space) ||
     differ(previous.scene.light, next.scene.light) ||
+    differ(previous.scene.cityLighting, next.scene.cityLighting) ||
     differ(previous.scene.shadows, next.scene.shadows) ||
     differ(previous.scene.atmosphere, next.scene.atmosphere) ||
     differ(previous.scene.fog, next.scene.fog) ||

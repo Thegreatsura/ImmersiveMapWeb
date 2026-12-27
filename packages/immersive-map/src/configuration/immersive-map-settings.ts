@@ -29,9 +29,11 @@ import { clampedModelDarkness } from "./model-lighting-settings.ts";
 import type { ModelLightingSettings } from "./model-lighting-settings.ts";
 import type { PinSettings } from "./pin-settings.ts";
 import type { PresentationSettings } from "./presentation-settings.ts";
-import { atmosphereCurveFields, globeLightCurveFields, groundFogCurveFields, shadowCurveFields } from "./scene-settings.ts";
+import { atmosphereCurveFields, cityLightingCurveFields, globeLightCurveFields, groundFogCurveFields, shadowCurveFields } from "./scene-settings.ts";
 import type {
   AtmosphereSettings,
+  CityLightingCurveField,
+  CityLightingSettings,
   FogSettings,
   GlobeLightSettings,
   GroundFogCurveField,
@@ -125,6 +127,7 @@ export type GroundReliefOptions = Options<
 export type GroundFogOptions = Options<GroundFogSettings, GroundFogCurveField>;
 
 /** The options of the shadows' modifier (`ImmersiveMapSettings.shadows`). */
+export type CityLightingOptions = Options<CityLightingSettings, CityLightingCurveField>;
 export type ShadowOptions = Options<ShadowSettings, keyof typeof shadowCurveFields>;
 
 /** The options of `atmosphereSettings(...)`. */
@@ -1174,16 +1177,19 @@ export class ImmersiveMapSettings {
    * the ground when the camera reaches its zoom, held to zero and up
    * (`ExtrusionSettings`). At zero a layer stands up at once.
    * `buildingsDistanceZoomDrop` is how many zooms coarser the buildings are
-   * for each doubling of their distance from the camera, held to 0...8. An
+   * for each doubling of their distance from the camera, held to 0...8.
+   * `buildingHeightColors` colours the extruded buildings by the height of
+   * their roofs in metres, and an empty list keeps the theme's fill. An
    * omitted value is left as configured. Applies live.
    */
-  buildingExtrusion(options: { readonly buildingsMinimumZoom?: number | undefined; readonly riseSeconds?: number | undefined; readonly buildingsDistanceZoomDrop?: number | undefined }): ImmersiveMapSettings {
+  buildingExtrusion(options: Options<SceneSettings["extrusion"]>): ImmersiveMapSettings {
     const extrusion = this.data.scene.extrusion;
     return this.withScene({
       extrusion: {
         buildingsMinimumZoom: options.buildingsMinimumZoom ?? extrusion.buildingsMinimumZoom,
         riseSeconds: options.riseSeconds === undefined ? extrusion.riseSeconds : Math.max(options.riseSeconds, 0),
         buildingsDistanceZoomDrop: clampedDistanceZoomDrop(options.buildingsDistanceZoomDrop ?? extrusion.buildingsDistanceZoomDrop),
+        buildingHeightColors: options.buildingHeightColors ?? extrusion.buildingHeightColors,
       },
     });
   }
@@ -1210,6 +1216,22 @@ export class ImmersiveMapSettings {
         spriteScreenHeight: (value: number) => Math.min(Math.max(value, 0), 1),
       }),
     });
+  }
+
+  /**
+   * The daylight of a city on the flat map (`CityLightingSettings`), the
+   * values given, the rest as configured: the plain buildings' tones, their
+   * lighter roofs, their walls tinted by their side, and the sky on the
+   * water. Every strength is one value or a curve over the camera zoom,
+   * and zero draws nothing of it. The tones need the theme's
+   * `buildingTones`. Applies live.
+   *
+   * ```ts
+   * settings.cityLighting({ roofLight: 0.02, waterSkyMix: { 12: 0, 13: 0.35 } });
+   * ```
+   */
+  cityLighting(options: CityLightingOptions): ImmersiveMapSettings {
+    return this.withScene({ cityLighting: mergeOptions(this.data.scene.cityLighting, options, cityLightingCurveFields) });
   }
 
   /**

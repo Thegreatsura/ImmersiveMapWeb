@@ -21,7 +21,7 @@ import { TreeCoveragePlanner } from "../placement/tree-coverage-planner.ts";
 export interface TileParseOptionsConfig {
   readonly labelsEnabled: boolean;
   readonly addTestBorders: boolean;
-  /** The deepest zoom there are tiles at, coarser than which a tile keeps its trees by quarters. */
+  /** The deepest source zoom. Trees keep quarters through this zoom for culling. */
   readonly deepestSourceZoom: number | null;
   readonly groundFlatteningFromTileZoom: number | null;
   readonly groundFlatteningGrid: number;

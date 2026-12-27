@@ -31,6 +31,7 @@ import { GroundShadowMask } from "../../shadows/ground-shadow-mask.ts";
 import { ShadowCascadeAtlas } from "../../shadows/shadow-cascade-atlas.ts";
 import standingFrame from "../shaders/standing-frame.wgsl?raw";
 import extruded from "../shaders/tile-extruded.wgsl?raw";
+import extrudedLook from "../shaders/tile-extruded-look.wgsl?raw";
 import trees from "../shaders/trees.wgsl?raw";
 import { TileSourceStencilPriority } from "../drawers/depth-rank.ts";
 import { TreeModelContents } from "../trees/tree-model.ts";
@@ -55,6 +56,7 @@ export const TreeTileUniformLayout = {
   heightScale: 64,
   share: 68,
   overhead: 72,
+  infillReduction: 76,
   crownColor: 80,
   crownShadeColor: 96,
   trunkColor: 112,
@@ -92,6 +94,10 @@ const extrudedCasterVertexLayout: GPUVertexBufferLayout = {
 
 /** The buildings' lift uniform (tile-extruded.wgsl `BuildingLift`): the world units a metre rises by, the datum, the strength. */
 export const BUILDING_LIFT_UNIFORM_BYTES = 16;
+/** The height colours of the buildings' look (tile-extruded-look.wgsl `kHeightColorCount`), one vec4f a place. */
+export const BUILDING_HEIGHT_COLOR_COUNT = 256;
+/** The buildings' look (tile-extruded-look.wgsl `BuildingLook`): the strengths and the two tints, then the height colours. */
+export const BUILDING_LOOK_UNIFORM_BYTES = 48 + BUILDING_HEIGHT_COLOR_COUNT * 16;
 
 /** The model file's 20-byte vertex (`TreeModelContents`): the position, the normal and the shading. */
 const treeModelVertexLayout: GPUVertexBufferLayout = {
@@ -154,6 +160,8 @@ export class StandingPipelines {
   readonly emptyGroup: GPUBindGroup;
   /** A tile's lifts over the relief and the frame's lift uniform (the extruded pipelines' group 3, `kExtrudedRelief`). */
   readonly liftsLayout: GPUBindGroupLayout;
+  private lookModule: GPUShaderModule | undefined;
+  private readonly lookPipelines: [GPURenderPipeline | undefined, GPURenderPipeline | undefined] = [undefined, undefined];
   private built:
     | { building: GPURenderPipeline; buildingRelief: GPURenderPipeline; caster: GPURenderPipeline; casterRelief: GPURenderPipeline; casterBack: GPURenderPipeline; casterBackRelief: GPURenderPipeline; tree: GPURenderPipeline; treeTwoSided: GPURenderPipeline; treeShadow: GPURenderPipeline; treeSprite: GPURenderPipeline }
     | undefined;
@@ -175,6 +183,8 @@ export class StandingPipelines {
         { binding: 3, visibility: fragment, texture: { sampleType: "depth", viewDimension: "2d-array" } },
         { binding: 4, visibility: fragment, sampler: { type: "comparison" } },
         { binding: 5, visibility: both, buffer: {} },
+        // The buildings' look, read by its own entries alone (tile-extruded-look.wgsl).
+        { binding: 6, visibility: fragment, buffer: { minBindingSize: BUILDING_LOOK_UNIFORM_BYTES } },
         // The frame's palette (tile/palette/tile-palette.ts): the buildings' colours among it.
         { binding: 7, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage", minBindingSize: TILE_PALETTE_COLOR_BYTES } },
       ],
@@ -293,6 +303,43 @@ export class StandingPipelines {
     return this.built;
   }
 
+  /** The buildings' pipeline: the plain entries, or the look's (tile-extruded-look.wgsl). */
+  private buildingDescriptor(module: GPUShaderModule, code: string, layout: GPUPipelineLayout, relief: boolean, look: boolean): GPURenderPipelineDescriptor {
+    const { colorFormat, depthStencilFormat, sampleCount } = this.context;
+    // The walls and the lids are wound clockwise (the exterior ring is
+    // forced clockwise by the parser), so their front face is clockwise.
+    return {
+      label: `tile extruded${look ? " look" : ""}${relief ? " relief" : ""}`,
+      layout,
+      vertex: { module, ...stageEntry(code, look ? "tileExtrudedLookVertex" : "tileExtrudedVertex", { kExtrudedRelief: relief ? 1 : 0 }), buffers: [extrudedVertexLayout] },
+      fragment: { module, entryPoint: look ? "tileExtrudedLookFragment" : "tileExtrudedFragment", targets: [{ format: colorFormat }] },
+      primitive: { topology: "triangle-list", frontFace: "cw", cullMode: "back" },
+      depthStencil: surfaceMaskDepthStencil(depthStencilFormat),
+      multisample: { count: sampleCount },
+    };
+  }
+
+  /**
+   * The buildings' pipeline for a tile: on the relief or the plane, plain or
+   * with the frame's look (the colours by height, the city's daylight). The
+   * look's two are built when a frame first asks for one, as a map without a
+   * look never does.
+   */
+  buildingPipeline(relief: boolean, look: boolean): GPURenderPipeline {
+    if (!look) return relief ? this.pipelines().buildingRelief : this.pipelines().building;
+    const index = relief ? 1 : 0;
+    let pipeline = this.lookPipelines[index];
+    if (!pipeline) {
+      const { device } = this.context;
+      const code = [shadowLibrary, groundFog, standingFrame, extruded, extrudedLook].join("\n");
+      this.lookModule ??= device.createShaderModule({ label: "tile extruded look", code });
+      const layout = device.createPipelineLayout({ bindGroupLayouts: [this.standingFrameLayout, this.drawLayout, this.extrudedStylesLayout, this.liftsLayout] });
+      pipeline = device.createRenderPipeline(this.buildingDescriptor(this.lookModule, code, layout, relief, true));
+      this.lookPipelines[index] = pipeline;
+    }
+    return pipeline;
+  }
+
   private descriptors(): Record<"building" | "buildingRelief" | "caster" | "casterRelief" | "casterBack" | "casterBackRelief" | "tree" | "treeTwoSided" | "treeShadow" | "treeSprite", GPURenderPipelineDescriptor> {
     const { device, colorFormat, depthStencilFormat, sampleCount } = this.context;
     const prefix = [shadowLibrary, groundFog, standingFrame].join("\n");
@@ -304,17 +351,7 @@ export class StandingPipelines {
     const treeLayout = device.createPipelineLayout({ bindGroupLayouts: [this.standingFrameLayout, this.treeTileLayout, this.treeBrushLayout] });
     const treeQuadLayout = device.createPipelineLayout({ bindGroupLayouts: [this.standingFrameLayout, this.treeTileLayout, this.treeKindLayout] });
     const multisample = { count: sampleCount };
-    // The walls and the lids are wound clockwise (the exterior ring is
-    // forced clockwise by the parser), so their front face is clockwise.
-    const building = (relief: boolean): GPURenderPipelineDescriptor => ({
-      label: `tile extruded${relief ? " relief" : ""}`,
-      layout: worldLayout,
-      vertex: { module: extrudedModule, ...stageEntry(extrudedCode, "tileExtrudedVertex", { kExtrudedRelief: relief ? 1 : 0 }), buffers: [extrudedVertexLayout] },
-      fragment: { module: extrudedModule, entryPoint: "tileExtrudedFragment", targets: [{ format: colorFormat }] },
-      primitive: { topology: "triangle-list", frontFace: "cw", cullMode: "back" },
-      depthStencil: surfaceMaskDepthStencil(depthStencilFormat),
-      multisample,
-    });
+    const building = (relief: boolean): GPURenderPipelineDescriptor => this.buildingDescriptor(extrudedModule, extrudedCode, worldLayout, relief, false);
     // Both faces, depth only: drawing both partly covers the wall quads
     // missing on tile boundaries. No depth bias: the receivers carry it.
     // A building a model stands in for casts by the faces turned away from
@@ -402,6 +439,8 @@ export interface TreeTileDraw {
   readonly size: number;
   /** How far the tile has risen, 0 to 1. */
   readonly riseScale: number;
+  /** Reduction in the size of new crowns when the source zoom increases. */
+  readonly infillReduction: number;
   /** Which of the tile's trees the draw takes (`TreeStand.share`). */
   readonly share: number;
   /** The height of the kind's model. */
@@ -429,6 +468,7 @@ export function writeTreeTileUniform(floats: Float32Array, integers: Uint32Array
   floats[at(L.heightScale)] = draw.riseScale / draw.heightMetres;
   integers[at(L.share)] = draw.share;
   floats[at(L.overhead)] = draw.overhead;
+  floats[at(L.infillReduction)] = draw.infillReduction;
   floats.set([...colorCurveValue(draw.palette.crownColor, draw.zoom), 1], at(L.crownColor));
   floats.set([...colorCurveValue(draw.palette.crownShadeColor, draw.zoom), 1], at(L.crownShadeColor));
   floats.set([...colorCurveValue(draw.palette.trunkColor, draw.zoom), 1], at(L.trunkColor));

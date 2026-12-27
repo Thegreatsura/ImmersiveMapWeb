@@ -53,6 +53,8 @@ export interface ShadowCasterFrame {
   readonly modelTileCasterSignature?: number | undefined;
   /** The app's scene models cast this frame: they may move, so the map renders again every frame while one casts. */
   readonly hasMovingModelCasters?: boolean | undefined;
+  /** Trees stand this frame (`TreeSubsystem.castsShadows`): their shadows are the ground mask's, so the mask is drawn for them alone too. */
+  readonly hasTreeCasters?: boolean | undefined;
   /** An active relief can receive sunlight without casting a terrain shadow. */
   readonly reliefActive?: boolean;
   /** The CPU camera matrix the mask unprojects its pixels by. */
@@ -141,7 +143,7 @@ export class ShadowFrameRuntime {
     // The models' own shadows stand as the buildings' do: neither moves.
     const hasBuildingCasters = frame.buildingPlacements.length > 0 || modelTileCasters !== 0;
     const hasMovingModelCasters = frame.hasMovingModelCasters === true;
-    this.gated = ShadowPassGateResolver.resolve(this.resolved, { hasBuildingCasters, hasModelCasters: hasMovingModelCasters, hasTerrainCasters: frame.terrain !== undefined });
+    this.gated = ShadowPassGateResolver.resolve(this.resolved, { hasBuildingCasters, hasModelCasters: hasMovingModelCasters, hasTerrainCasters: frame.terrain !== undefined, hasTreeCasters: frame.hasTreeCasters === true });
     const state = this.gated;
     if (!state) {
       this.writeDisabled();

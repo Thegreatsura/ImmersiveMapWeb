@@ -34,6 +34,7 @@ import groundFog from "../../ground-fog/shaders/ground-fog.wgsl?raw";
 import groundShadowReceiver from "../../shadows/shaders/ground-shadow-receiver.wgsl?raw";
 import shadowLibrary from "../../shadows/shaders/shadow.wgsl?raw";
 import shading from "../shaders/tile-shading.wgsl?raw";
+import waterSource from "../shaders/tile-water.wgsl?raw";
 import tile from "../shaders/tile.wgsl?raw";
 import relief_ from "../relief/shaders/ground-relief.wgsl?raw";
 import { TileSourceStencilPriority } from "../drawers/depth-rank.ts";
@@ -149,11 +150,11 @@ export class FlatTilePipelines {
    * the roads' variant that draws no road in the cells its draw names
    * (`hiddenRoadCells`), built when a frame first draws road tiles.
    */
-  pipeline(tileClass: FlatTileClass, relief = false, hidesRoads = false): GPURenderPipeline {
-    const key = `${tileClass}${relief ? " relief" : ""}${hidesRoads ? " hidden" : ""}`;
+  pipeline(tileClass: FlatTileClass, relief = false, hidesRoads = false, water = false): GPURenderPipeline {
+    const key = `${tileClass}${relief ? " relief" : ""}${hidesRoads ? " hidden" : ""}${water ? " water" : ""}`;
     let pipeline = this.pipelines.get(key);
     if (!pipeline) {
-      pipeline = this.context.device.createRenderPipeline(this.descriptor(tileClass, relief, hidesRoads));
+      pipeline = this.context.device.createRenderPipeline(this.descriptor(tileClass, relief, hidesRoads, water));
       this.pipelines.set(key, pipeline);
     }
     return pipeline;
@@ -167,15 +168,15 @@ export class FlatTilePipelines {
       classes.flatMap((c) =>
         variants.map(async (r) => {
           const key = `${c}${r ? " relief" : ""}`;
-          if (!this.pipelines.has(key)) this.pipelines.set(key, await this.context.device.createRenderPipelineAsync(this.descriptor(c, r, false)));
+          if (!this.pipelines.has(key)) this.pipelines.set(key, await this.context.device.createRenderPipelineAsync(this.descriptor(c, r, false, false)));
         }),
       ),
     );
   }
 
-  private descriptor(tileClass: FlatTileClass, relief: boolean, hidesRoads: boolean): GPURenderPipelineDescriptor {
+  private descriptor(tileClass: FlatTileClass, relief: boolean, hidesRoads: boolean, water: boolean): GPURenderPipelineDescriptor {
     const { device, colorFormat, depthStencilFormat, sampleCount } = this.context;
-    const code = [shading, groundFog, shadowLibrary, groundShadowReceiver, relief_, tile].join("\n");
+    const code = [shading, groundFog, shadowLibrary, groundShadowReceiver, waterSource, relief_, tile].join("\n");
     this.module ??= device.createShaderModule({ label: "tile", code });
     const module = this.module;
     const road = tileClass === "roadOpaque" || tileClass === "roadBlended";
@@ -185,6 +186,7 @@ export class FlatTilePipelines {
       kTileRoadBlended: tileClass === "roadBlended" ? 1 : 0,
       kTileRoadsHidden: road && hidesRoads ? 1 : 0,
       kTileGroundRelief: relief ? 1 : 0,
+      kTileWater: water ? 1 : 0,
     };
     const blended = tileClass !== "opaqueFills" && tileClass !== "roadOpaque";
     // A blended road on the plane writes the plane's depth at its pixel
@@ -193,7 +195,7 @@ export class FlatTilePipelines {
     // ground is no plane, and the road keeps its triangle's depth.
     const roadOnPlane = tileClass === "roadBlended" && !relief;
     return {
-      label: `tile ${tileClass}${relief ? " relief" : ""}${hidesRoads ? " hidden" : ""}`,
+      label: `tile ${tileClass}${relief ? " relief" : ""}${hidesRoads ? " hidden" : ""}${water ? " water" : ""}`,
       layout: this.pipelineLayout,
       vertex: { module, ...stageEntry(code, "tileVertex", constants), buffers: [tileVertexLayout] },
       fragment: {

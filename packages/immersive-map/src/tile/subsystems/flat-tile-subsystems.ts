@@ -32,6 +32,8 @@ import type { GroundRelief } from "../relief/lifts/ground-relief.ts";
 
 /** What the tile subsystems read of a frame: its placements and the surface they lie on. */
 export interface TileFrameState {
+  /** Whether the water of the plane takes the sky this frame (`CityLightingSettings.waterSkyMix`). */
+  water?: boolean;
   placements: readonly PlaceTile<FlatResidentTile>[];
   renderSurfaceMode: ViewMode;
   flatRenderState: FlatRenderState;
@@ -269,7 +271,7 @@ export class FlatMapSurfaceSubsystem implements RenderSubsystem {
   }
 
   encode(layer: RenderLayer, pass: GPURenderPassEncoder, context: FrameContext): void {
-    const { placements, flatRenderState, renderSurfaceMode, relief } = this.state();
+    const { placements, flatRenderState, renderSurfaceMode, relief, water } = this.state();
     if (placements.length === 0 || renderSurfaceMode !== "flat") return;
     const reliefFrame = relief?.isActive === true ? relief : undefined;
     let cached = this.frameSources;
@@ -283,6 +285,7 @@ export class FlatMapSurfaceSubsystem implements RenderSubsystem {
     this.drawer.draw(
       pass,
       {
+        water: water === true,
         frameBindGroup: context.frameBindGroup,
         drawParameters: context.drawParameters,
         cameraZoom: context.planningZoom,

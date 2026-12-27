@@ -131,7 +131,9 @@ export class RasterTileSubsystem implements RenderSubsystem {
   update(context: FrameContext): void {
     this.pendingBakes = [];
     const sources = rasterSources(this.state().placements);
-    const signatures = sources.map((s) => rasterBakeSignature(s.resident.gpu.ground.runs, context.planningZoom, context.paletteRevision));
+    // A texture of a frame whose water takes the sky holds the water in its alpha: another texture.
+    const water = this.state().water === true ? 0x9e3779b9 : 0;
+    const signatures = sources.map((s) => (rasterBakeSignature(s.resident.gpu.ground.runs, context.planningZoom, context.paletteRevision) ^ water) >>> 0);
     const assignments = this.textures.assign(sources.map((source, i) => ({ key: source.key, resident: source.resident, size: source.size, signature: signatures[i]! })));
     this.sources = sources.map((source, i) => ({ source, texture: assignments[i]!.texture, signature: signatures[i]!, needsBake: assignments[i]!.needsBake }));
     // Out of the raster rings, the atlas goes with the textures.
@@ -159,6 +161,7 @@ export class RasterTileSubsystem implements RenderSubsystem {
       pages.reduce((h, p) => Math.max(h, p.height), 0),
     );
     const base = this.mapBaseColor();
+    const water = this.state().water === true;
     for (const page of pages) {
       const pass = encoder.beginRenderPass({
         label: `raster tiles ${page.windows.length}`,
@@ -166,7 +169,8 @@ export class RasterTileSubsystem implements RenderSubsystem {
           {
             view: atlas.samplesView,
             resolveTarget: atlas.resolvedView,
-            clearValue: { r: base[0], g: base[1], b: base[2], a: 1 },
+            // The alpha is the water's (`RasterTilePipeline.bakeWater`): none where no fill lies.
+            clearValue: { r: base[0], g: base[1], b: base[2], a: water ? 0 : 1 },
             loadOp: "clear",
             // The samples live for the pass alone (the Swift memoryless atlas).
             storeOp: "discard",
@@ -180,7 +184,14 @@ export class RasterTileSubsystem implements RenderSubsystem {
         // window, so nothing of a tile reaches its neighbour's.
         pass.setViewport(window.x, window.y, window.size, window.size, 0, 1);
         pass.setScissorRect(window.x, window.y, window.size, window.size);
-        this.encodeFills(pass, drawn[window.index]!.source.resident, context.planningZoom);
+        const resident = drawn[window.index]!.source.resident;
+        this.encodeFills(pass, resident, context.planningZoom);
+        if (water) {
+          // The same fills again into the alpha alone, each saying whether it is water.
+          pass.setPipeline(this.pipeline.bakeWater);
+          this.encodeFills(pass, resident, context.planningZoom);
+          pass.setPipeline(this.pipeline.bake);
+        }
       }
       pass.end();
       for (const window of page.windows) {
@@ -210,7 +221,7 @@ export class RasterTileSubsystem implements RenderSubsystem {
   }
 
   private encodeFlat(pass: GPURenderPassEncoder, context: FrameContext): void {
-    const { flatRenderState, relief } = this.state();
+    const { flatRenderState, relief, water } = this.state();
     const reliefFrame = relief?.isActive === true ? relief : undefined;
     let selectedRelief: boolean | undefined;
     pass.setBindGroup(0, context.frameBindGroup);
@@ -239,7 +250,7 @@ export class RasterTileSubsystem implements RenderSubsystem {
         const isRaised = raised !== undefined;
         if (isRaised !== selectedRelief) {
           selectedRelief = isRaised;
-          pass.setPipeline(isRaised ? this.pipeline.flatRelief : this.pipeline.flat);
+          pass.setPipeline(isRaised ? this.pipeline.flatRelief : water === true ? this.pipeline.flatWater : this.pipeline.flat);
         }
         if (raised !== undefined) this.reliefGpu.bind(pass, 3, raised, shading, tile, reliefFrame!, flatRenderState.renderMapSize);
         const [ox, oy, size] = ImmersiveMapProjection.flatTileOriginAndSize(tile.x, tile.y, tile.z, placement.worldWrap, flatRenderState.pan, flatRenderState.renderMapSize);

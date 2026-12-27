@@ -140,6 +140,8 @@ describe("ShadowPassGateResolver", () => {
 
   test("the mountains alone gate on", () => {
     expect(ShadowPassGateResolver.resolve(state, { hasBuildingCasters: false, hasModelCasters: false, hasTerrainCasters: true })).toBe(state);
+    // The trees lay their shadows in the ground's mask, with no building in view too.
+    expect(ShadowPassGateResolver.resolve(state, { hasBuildingCasters: false, hasModelCasters: false, hasTreeCasters: true })).toBe(state);
     expect(groundReliefSettings().castsShadows, "on in the day's file").toBe(true);
   });
 });

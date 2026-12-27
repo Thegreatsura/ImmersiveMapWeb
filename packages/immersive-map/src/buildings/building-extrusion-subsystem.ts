@@ -400,23 +400,30 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
 
   /** The buildings into the world pass, one draw a run of quarters, back faces culled. */
   private drawBuildings(pass: GPURenderPassEncoder, context: FrameContext): void {
-    const { flatRenderState } = this.state();
+    const { flatRenderState, buildingLighting } = this.state();
     pass.setBindGroup(0, this.frame.bindGroup());
     // The basemap's ExtrusionStyle packs 8 tile units per metre at z16.
     // Its 2^(z-16) cancels the tile's 2^-z placement at every zoom.
     const metersToWorldZ = (8 * flatRenderState.renderMapSize) / (4096 * 2 ** 16);
+    // The look of its own a frame asks for: the colours by height or the
+    // city's daylight. Without either the plain pipelines draw, as ever.
+    const colors = this.extrusion().buildingHeightColors;
+    const hasLook = colors.length > 0 || buildingLighting !== undefined;
+    const colorScale = hasLook ? this.frame.writeBuildingLook(colors, buildingLighting) : 0;
     const instances = this.drawn.map((drawn) => {
       const record = this.writeRecord(context, drawn, drawn.heightScale, undefined);
       // The gradient darkens toward the ground, and a building lying on it is
       // no wall's foot: with no scale any height is past the gradient's end.
       context.drawParameters.f32[record.index + 16] = drawn.isFlat ? 0 : metersToWorldZ;
+      // The colour is of the finished roof's height, while the tile rises too.
+      if (colorScale > 0 && !drawn.isFlat && drawn.heightScale > 0) context.drawParameters.f32[record.index + 18] = colorScale / drawn.heightScale;
       return record.instance;
     });
     const draws = context.drawParameters.bindGroup(this.pipelines.drawLayout);
     pass.setBindGroup(1, draws);
     const { projectionView } = this.state();
     const ceiling = standingCeiling(flatRenderState.renderMapSize);
-    let selectedRelief: boolean | undefined;
+    let selected: GPURenderPipeline | undefined;
     this.drawn.forEach((drawn, i) => {
       const { tile, placeIn, lifts } = drawn;
       const indices = this.hidden.indices(tile);
@@ -427,10 +434,12 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
       // On the relief the buildings stand on the terrain, so their ceiling is the frame's highest ground too.
       const quarters = lifts === undefined ? visibleQuarters(projectionView, ox, oy, size, ceiling, drawn.quarters, geometry.quarterIndexStarts.length === 5) : drawn.quarters;
       if (quarters === 0) return;
-      // The relief variant with the tile's lifts for a tile whose terrain is in, the plain one for the rest.
-      if ((lifts !== undefined) !== selectedRelief) {
-        selectedRelief = lifts !== undefined;
-        pass.setPipeline(selectedRelief ? this.pipelines.buildingRelief : this.pipelines.building);
+      // The relief variant with the tile's lifts for a tile whose terrain is
+      // in, the plain one for the rest. A building lying flat keeps its own colour.
+      const pipeline = this.pipelines.buildingPipeline(lifts !== undefined, hasLook && !drawn.isFlat);
+      if (pipeline !== selected) {
+        selected = pipeline;
+        pass.setPipeline(pipeline);
       }
       pass.setBindGroup(3, lifts ?? this.emptyLifts);
       pass.setBindGroup(2, this.styles(tile));
