@@ -3,7 +3,9 @@
 
 /**
  * Where the map's own flat roads are left out: inside the square of every
- * road tile the frame draws as a mesh, which holds every road of its square.
+ * road tile the frame draws as a mesh that holds every road of its square
+ * (`everyRoadZoom`). A coarser road tile holds the bridges alone and leaves
+ * no flat road out.
  * The flat roads are drawn by the map's tiles, whose zooms are not the road
  * tiles', so a map tile is told which of its sixteen cells, four by four, to
  * draw no road in (tile.wgsl, `kTileRoadsHidden`).
@@ -20,20 +22,21 @@
 
 import type { VisibleTile } from "../tile/placement/place-tile.ts";
 import { type Tile, tileCovers } from "../tile/tile.ts";
+import { everyRoadZoom } from "./road-tile-zooms.ts";
 
 /** Every cell: the tile draws no road. */
 export const allRoadCells = 0xffff;
 
 /**
  * The cells of the map tile `source`, drawn in the copy `worldWrap` of the
- * world, that the road tiles `drawn` cover: the cell `x` from the west and
+ * world, that the road tiles of `drawn` with every road cover: the cell `x` from the west and
  * `y` from the north is the bit `y * 4 + x`.
  */
 export function hiddenRoadCells(source: Tile, worldWrap: number, drawn: readonly VisibleTile[]): number {
   let cells = 0;
   for (const road of drawn) {
-    if (road.worldWrap !== worldWrap) continue;
     const tile = road.tile;
+    if (road.worldWrap !== worldWrap || tile.z < everyRoadZoom) continue;
     if (tile.z <= source.z) {
       if ((tile.z === source.z && tile.x === source.x && tile.y === source.y) || tileCovers(tile, source)) return allRoadCells;
       continue;

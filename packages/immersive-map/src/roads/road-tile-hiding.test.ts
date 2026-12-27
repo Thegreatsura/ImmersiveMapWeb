@@ -20,6 +20,12 @@ describe("hiddenRoadCells", () => {
     expect(hiddenRoadCells({ z: 15, x: 201, y: 401 }, 0, [road(14, 100, 200)])).toBe(allRoadCells);
   });
 
+  it("hides nothing under a road tile coarser than the ones with every road: it holds the bridges alone", () => {
+    expect(hiddenRoadCells(source, 0, [road(13, 50, 100)])).toBe(0);
+    expect(hiddenRoadCells({ z: 13, x: 50, y: 100 }, 0, [road(13, 50, 100)])).toBe(0);
+    expect(hiddenRoadCells({ z: 12, x: 25, y: 50 }, 0, [road(13, 50, 100)])).toBe(0);
+  });
+
   it("hides the two by two cells of a road tile one zoom finer", () => {
     // The south-east quarter: the cells 2 and 3 of the rows 2 and 3.
     expect(hiddenRoadCells(source, 0, [road(15, 201, 401)])).toBe((0b1100 << 8) | (0b1100 << 12));

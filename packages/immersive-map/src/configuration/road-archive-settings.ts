@@ -57,12 +57,14 @@ export const roadPaintCodes: readonly (keyof RoadPaintColors)[] = Object.freeze(
  * the markings painted on the decks. They come from tiles of their own
  * (road tiles), asked for apart from the map's.
  *
- * There are road tiles at zooms 14 to 16, lighter in the coarser ones, and
- * they follow the map's rings as the models do. A road tile holds every
- * road of its square, so while one is drawn the map draws no flat road of
- * its own inside that square, and draws them again in the frame the tile is
- * gone. Where there is no road tile, and with no source named, the map's
- * own flat roads draw as ever. The roads draw on the flat map only.
+ * There are road tiles at zooms 13 to 16, lighter in the coarser ones, and
+ * they follow the map's rings as the models do. A road tile of zooms 14 to
+ * 16 holds every road of its square, so while one is drawn the map draws no
+ * flat road of its own inside that square, and draws them again in the
+ * frame the tile is gone. A road tile of zoom 13 holds the bridges of its
+ * square alone, so the map's own flat roads draw under it. Where there is
+ * no road tile, and with no source named, the map's own flat roads draw as
+ * ever. The roads draw on the flat map only.
  */
 export interface RoadArchiveSettings {
   /**
@@ -73,7 +75,7 @@ export interface RoadArchiveSettings {
   readonly archiveURL: string | null;
   /**
    * The tiles by address: a URL over HTTP(S) with `{z}`, `{x}` and `{y}` in
-   * it, in the XYZ scheme, asked for at zooms 14 to 16. Null, for none. Read
+   * it, in the XYZ scheme, asked for at zooms 13 to 16. Null, for none. Read
    * unless `archiveURL` names an archive. HTTP 204 is a tile with no roads.
    */
   readonly tileURLTemplate: string | null;
@@ -92,12 +94,12 @@ export interface RoadArchiveSettings {
    * map's own flat roads draw, the source staying named. Applies live.
    */
   readonly isEnabled: boolean;
-  /** The camera zoom the roads draw from. There are no road tiles under zoom 14. Applies live. */
+  /** The camera zoom the roads draw from. There are no road tiles under zoom 13. Applies live. */
   readonly minimumZoom: number;
   /**
    * How many zooms coarser the roads' tiles are for each doubling of their
    * distance from the camera's eye, as the models'
-   * (`ModelArchiveSettings.distanceZoomDrop`). The coarsest is zoom 14.
+   * (`ModelArchiveSettings.distanceZoomDrop`). The coarsest is zoom 13.
    * Applies live.
    */
   readonly distanceZoomDrop: number;
