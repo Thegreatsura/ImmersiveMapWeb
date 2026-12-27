@@ -355,7 +355,8 @@ export class StandingPipelines {
         label: "tree shadows",
         layout: treeQuadLayout,
         vertex: { module: treeModule, entryPoint: "treeShadowVertex", buffers: [treeInstanceLayout] },
-        fragment: { module: treeModule, entryPoint: "treeShadowFragment", targets: [{ format: GroundShadowMask.format, blend: darkerBlend }] },
+        fragment: { module: treeModule, entryPoint: "treeShadowFragment", // The mask's red alone: its green is the ground shade's (`GroundShade`).
+        targets: [{ format: GroundShadowMask.format, blend: darkerBlend, writeMask: GPUColorWrite.RED }] },
         primitive: { topology: "triangle-strip", cullMode: "none" },
       },
       treeSprite: {

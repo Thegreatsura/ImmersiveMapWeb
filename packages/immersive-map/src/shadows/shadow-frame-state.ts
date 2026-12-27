@@ -4,7 +4,7 @@
 import type { Mat4 } from "../math/matrix.ts";
 import type { Vec3 } from "../math/vec.ts";
 import type { ShadowCasterPassPlan } from "./shadow-map-reuse-controller.ts";
-import type { ShadowCascadeSlot } from "./shadow-cascade-atlas.ts";
+import type { ShadowCascadeSlot, ShadowCasterWindow } from "./shadow-cascade-atlas.ts";
 import type { ShadowUniform } from "./shadow-uniform.ts";
 
 /**
@@ -34,6 +34,12 @@ export interface ShadowFrameState {
    * an entry draws every caster.
    */
   readonly casterPasses?: ReadonlyMap<ShadowCascadeSlot, ShadowCasterPassPlan>;
+  /**
+   * World to clip of the camera straight above the ground shade's window,
+   * on a frame that draws its heights again (`GroundShade`), `undefined` on
+   * any other.
+   */
+  readonly groundShadeProjectionView?: Mat4 | undefined;
 }
 
 export const ShadowFrameState = {
@@ -42,12 +48,13 @@ export const ShadowFrameState = {
     return state.farLightProjectionView === undefined ? ["near"] : ["near", "far"];
   },
   /** The light camera a window's casters draw with, `undefined` for a window the frame has not got. */
-  lightProjectionView(state: ShadowFrameState, slot: ShadowCascadeSlot): Mat4 | undefined {
+  lightProjectionView(state: ShadowFrameState, slot: ShadowCasterWindow): Mat4 | undefined {
+    if (slot === "above") return state.groundShadeProjectionView;
     return slot === "near" ? state.lightProjectionView : state.farLightProjectionView;
   },
   /** How a window's caster pass runs this frame, `undefined` for a pass that clears its slice and draws every caster. */
-  casterPass(state: ShadowFrameState, slot: ShadowCascadeSlot): ShadowCasterPassPlan | undefined {
-    return state.casterPasses?.get(slot);
+  casterPass(state: ShadowFrameState, slot: ShadowCasterWindow): ShadowCasterPassPlan | undefined {
+    return slot === "above" ? undefined : state.casterPasses?.get(slot);
   },
   /** The light camera to cull casters by: the far window's, which holds the near one. */
   casterCullingProjectionView(state: ShadowFrameState): Mat4 {

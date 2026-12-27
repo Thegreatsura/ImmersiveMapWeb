@@ -95,8 +95,9 @@ describe("ShadowUniformLayout against shadow.wgsl", () => {
 describe("the ground shadow mask's shaders", () => {
   test("GroundShadowMaskUniform member for member", () => {
     const mask = naturalLayout(members(maskSource, "GroundShadowMaskUniform"));
-    expect(mask.size).toBe(GroundShadowMaskUniformLayout.byteLength);
-    expect(mask.offsets).toEqual({ inverseProjectionView: 0, viewportSize: 64, unitsPerMeter: GroundShadowMaskUniformLayout.unitsPerMeter, softness: GroundShadowMaskUniformLayout.softness });
+    const { byteLength, ...offsets } = GroundShadowMaskUniformLayout;
+    expect(mask.size).toBe(byteLength);
+    expect(mask.offsets).toEqual(offsets);
   });
 
   test("the ground reads the mask at its resolution scale", () => {

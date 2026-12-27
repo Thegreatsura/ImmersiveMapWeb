@@ -29,6 +29,12 @@
       <h1>Tile grid</h1>
       <pre id="stats">starting…</pre>
 
+      <h2>Ground shade</h2>
+      <div class="row"><button id="shade-city">City 13</button><button id="shade-towers">Towers 14</button><button id="shade-close">Close 18</button></div>
+      <label>Strength <span id="groundShadeValue"></span> <input id="groundShade" type="range" min="0" max="1" step="0.05" value="0" /></label>
+      <label>Reach <span id="groundShadeReachValue"></span> <input id="groundShadeReach" type="range" min="5" max="150" step="5" value="30" /></label>
+      <label class="check"><input id="hideShade" type="checkbox" /> Hide ground shade for comparison</label>
+
       <h2>The grid</h2>
       <label class="check"><input id="shown" type="checkbox" checked /> Show the grid</label>
       <p>Zoom 15 tiles only, one selected at a time: a tap on another tile moves the selection to it, on the selected one takes it away.</p>

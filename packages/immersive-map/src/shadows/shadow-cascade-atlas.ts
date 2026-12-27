@@ -21,6 +21,13 @@
 /** The two windows of the shadow map, each a slice of the texture array. */
 export type ShadowCascadeSlot = "near" | "far";
 
+/**
+ * What a caster pass draws into: a window of the shadow map, or the ground
+ * shade's heights ("above"), the same casters seen from straight above
+ * (`GroundShade`).
+ */
+export type ShadowCasterWindow = ShadowCascadeSlot | "above";
+
 /** Every window, the near one first: the order the passes run in. */
 export const shadowCascadeSlots: readonly ShadowCascadeSlot[] = Object.freeze(["near", "far"] as const);
 
@@ -42,9 +49,10 @@ export const ShadowCascadeAtlas = {
     return slot === "near" ? "shadowCasters" : "farShadowCasters";
   },
   /** The window a caster layer draws into, `undefined` for any other layer. */
-  slotOfCasterLayer(layer: string): ShadowCascadeSlot | undefined {
+  slotOfCasterLayer(layer: string): ShadowCasterWindow | undefined {
     if (layer === "shadowCasters") return "near";
     if (layer === "farShadowCasters") return "far";
+    if (layer === "groundShadeCasters") return "above";
     return undefined;
   },
 } as const;

@@ -1,12 +1,9 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
-// The dev page: the one feature being worked on now, the tile grid, on a
-// map with a panel of its settings. The grid shows the zoom 15 tiles alone
-// and holds one selected tile: a tap on another moves the selection to it.
-// The 3D building models are on. Nothing else of the engine is shown
-// here: the playground (apps/playground) holds every sample, the smoke
-// tests' pages.
+// The dev page: a tile grid and the map's lighting controls. Open
+// /?groundShade for the city view, /?groundShade=close for the street.
+// The grid shows the zoom 15 tiles alone and holds one selected tile.
 //   npm run dev        (the address Vite prints)
 
 import { type FrameEvent, ImmersiveMap, ImmersiveMapGeoBounds, ImmersiveMapSettings, ImmersiveMapTileGridController, ImmersiveMapTileID, dayStyleFile, nightStyleFile } from "@artembobkin/immersive-map";
@@ -19,11 +16,24 @@ const degrees = Math.PI / 180;
 /** The one zoom whose tiles the grid shows and a tap selects. */
 const gridZoom = 15;
 
+const shadePreview = new URLSearchParams(location.search).get("groundShade");
+const shadeViews = {
+  city: { center: [-74.012, 40.7065], zoom: 13, pitch: 52 * degrees, bearing: -24 * degrees },
+  towers: { center: [-74.012, 40.7065], zoom: 14.08, pitch: 52 * degrees, bearing: -24 * degrees },
+  close: { center: [-74.01402, 40.70492], zoom: 18.3, pitch: 19 * degrees, bearing: -32 * degrees },
+} as const;
+if (shadePreview !== null) {
+  input("shown").checked = false;
+  input("groundShade").value = "0.6";
+}
+
 const grid = new ImmersiveMapTileGridController();
 const map = await ImmersiveMap.create({
   container: element("map"),
   settings: dayStyleFile,
-  camera: { center: [37.6175, 55.752], zoom: 15.5, pitch: 55 * degrees },
+  camera: shadePreview === null
+    ? { center: [37.6175, 55.752], zoom: 15.5, pitch: 55 * degrees }
+    : shadeViews[shadePreview === "close" || shadePreview === "towers" ? shadePreview : "city"],
   tileGrid: grid,
 });
 
@@ -55,6 +65,11 @@ function settingsOfThePanel(): ImmersiveMapSettings {
   element("sunElevationValue").textContent = `${elevation}°`;
   const flat = Math.cos(elevation * degrees);
   settings = settings.sceneLight({ direction: [Math.sin(azimuth * degrees) * flat, Math.cos(azimuth * degrees) * flat, Math.sin(elevation * degrees)] });
+  // The ground's shade next to what stands on it: 0 turns it off.
+  const [groundShade, groundShadeReach] = [Number(input("groundShade").value), Number(input("groundShadeReach").value)];
+  element("groundShadeValue").textContent = groundShade.toFixed(2);
+  element("groundShadeReachValue").textContent = `${groundShadeReach} m`;
+  settings = settings.shadows({ groundShadeStrength: input("hideShade").checked ? 0 : groundShade, groundShadeReachMeters: groundShadeReach });
   // The models are the style file's.
   if (!input("models").checked) settings = settings.modelArchive(null);
   return settings;
@@ -71,6 +86,16 @@ for (const control of document.querySelectorAll("#panel input, #panel select")) 
 // A slider applies as it is dragged.
 for (const control of document.querySelectorAll('#panel input[type="range"]')) control.addEventListener("input", apply);
 apply();
+
+for (const [name, view] of Object.entries(shadeViews)) {
+  element(`shade-${name}`).addEventListener("click", () => {
+    input("shown").checked = false;
+    input("hideShade").checked = false;
+    if (Number(input("groundShade").value) === 0) input("groundShade").value = "0.6";
+    apply();
+    map.view = view;
+  });
+}
 
 // The selection and what the taps came to.
 const events: string[] = [];

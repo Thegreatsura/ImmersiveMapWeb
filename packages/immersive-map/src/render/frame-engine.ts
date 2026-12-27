@@ -127,6 +127,11 @@ export interface ShadowPassPlan {
     /** Encoded before the casters: the scissor and the clear of the part of a kept slice the pass draws again. */
     readonly encodeFirst?: (pass: GPURenderPassEncoder) => void;
   }[];
+  /** Filter a newly drawn overhead map before the mask samples it. */
+  readonly groundShadeFilter?: {
+    readonly passCount: number;
+    encode(encoder: GPUCommandEncoder, timestamps: (label: string) => { timestampWrites?: GPURenderPassTimestampWrites }): void;
+  } | undefined;
   /** The ground shadow mask's view when the shadow gate is open: its pass follows the casters. */
   readonly groundShadowMask: GPUTextureView | undefined;
 }
@@ -234,7 +239,7 @@ export class FrameEngine {
     // compute pass of `prepareGPU` or the first render pass) to the last
     // render pass's end.
     const resolvesSceneDepth = keepsSceneDepth && multisampled;
-    const renderPassCount = casterPasses.length + (shadowPlan.groundShadowMask ? 1 : 0) + 1 + (resolvesSceneDepth ? 1 : 0) + (bloom?.passCount ?? 0) + (fxaa || hasOverlay ? 1 : 0);
+    const renderPassCount = casterPasses.length + (shadowPlan.groundShadeFilter?.passCount ?? 0) + (shadowPlan.groundShadowMask ? 1 : 0) + 1 + (resolvesSceneDepth ? 1 : 0) + (bloom?.passCount ?? 0) + (fxaa || hasOverlay ? 1 : 0);
     let renderPassIndex = 0;
     let hasBegun = false;
     const profile = this.profilesPasses && this.timing !== undefined ? this.ensureProfiling() : undefined;
@@ -286,6 +291,7 @@ export class FrameEngine {
       this.encodeLayer(caster.layer, pass, context);
       pass.end();
     }
+    shadowPlan.groundShadeFilter?.encode(encoder, timestampWrites);
     if (shadowPlan.groundShadowMask) {
       const pass = encoder.beginRenderPass({
         label: "ground shadow mask",

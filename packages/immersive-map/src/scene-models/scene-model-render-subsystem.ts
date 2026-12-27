@@ -33,7 +33,7 @@ import type { ResolvedPresentationState } from "../presentation/resolved-present
 import type { RenderLayer } from "../render/core/render-layer.ts";
 import type { SceneModelFrameState } from "../render/core/scene-model-frame-state.ts";
 import type { FrameContext, RenderSubsystem } from "../render/frame-engine.ts";
-import { ShadowCascadeAtlas, type ShadowCascadeSlot } from "../shadows/shadow-cascade-atlas.ts";
+import { ShadowCascadeAtlas, type ShadowCasterWindow } from "../shadows/shadow-cascade-atlas.ts";
 import { ShadowFrameState } from "../shadows/shadow-frame-state.ts";
 import { TileSourceStencilPriority } from "../tile/drawers/depth-rank.ts";
 import type { StandingFrame } from "../tile/subsystems/standing-frame.ts";
@@ -269,7 +269,7 @@ export class SceneModelRenderSubsystem implements RenderSubsystem {
   }
 
   /** Depth-only replay of the meshes from the light's camera, both faces, one draw a mesh's submesh. */
-  private drawCasters(pass: GPURenderPassEncoder, slot: ShadowCascadeSlot): void {
+  private drawCasters(pass: GPURenderPassEncoder, slot: ShadowCasterWindow): void {
     const shadows = this.frame.shadows.frameState;
     const lightProjectionView = shadows === undefined ? undefined : ShadowFrameState.lightProjectionView(shadows, slot);
     if (lightProjectionView === undefined || this.casterItems.length === 0) return;

@@ -204,6 +204,21 @@ export interface ShadowSettings {
    * file.
    */
   readonly groundSoftness: number;
+  /**
+   * How much the flat ground darkens next to what stands on it, `0...1`,
+   * whatever the sun does: the foot of a wall, a street between two towers,
+   * a yard. The buildings and the models around the camera are drawn once
+   * from straight above, and the ground reads how high they stand around
+   * each place. It is drawn where the shadows are, on the plane alone. At 0
+   * there is none and nothing is drawn for it. 0 in the day's file.
+   */
+  readonly groundShadeStrength: number;
+  /**
+   * How far from a wall the ground shade reaches, in metres. A tower shades
+   * to the whole of it, a house to a part. Far from the ground the reach is
+   * no less than a few pixels. 30 in the day's file.
+   */
+  readonly groundShadeReachMeters: number;
 }
 
 export const shadowCurveFields = Object.freeze({ strength: curve, nearCoverageMeters: curve, farCoverageMeters: curve, softness: curve });

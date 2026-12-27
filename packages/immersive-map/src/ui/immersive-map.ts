@@ -1702,6 +1702,7 @@ export class ImmersiveMapRenderer {
         // The casters of the models and of the roads, each a counter of its own: the two told apart in one number.
         modelTileCasterSignature: this.models.modelTiles.shadowCasterSignature + this.roads.subsystem.shadowCasterSignature * 1_000_000,
         terrain: reliefFrame?.shadowSignature,
+        reliefActive: reliefFrame?.isActive ?? false,
         projectionView,
         drawWidth: width,
         drawHeight: height,
