@@ -35,11 +35,23 @@ export interface RoadTileMeta {
   readonly standInIds: readonly string[];
 }
 
-/** A tile ready for the GPU: its metadata and its blocks. */
+/**
+ * A tile ready for the GPU: its pieces, each drawn as a tile of its own in
+ * the one square. A tile sent bare is one piece (the core's
+ * `road_tile::pieces`).
+ */
 export interface DecodedRoadTile {
-  readonly meta: RoadTileMeta;
+  readonly tile: { readonly z: number; readonly x: number; readonly y: number };
   /** The ETag it came with, what it is asked for again by, `undefined` when its source sent none. */
   readonly sourceETag: string | undefined;
+  /** The square's cells of the deepest zoom the pieces cover: the flat map draws no road of its own in them (`coveredRoadSquares`). */
+  readonly cells: number;
+  readonly pieces: readonly DecodedRoadPiece[];
+}
+
+/** A piece of a tile: its metadata and its blocks. */
+export interface DecodedRoadPiece {
+  readonly meta: RoadTileMeta;
   /** 20 bytes a vertex (`ROAD_TILE_VERTEX_STRIDE`). */
   readonly vertices: Uint8Array<ArrayBuffer>;
   /** 32-bit indices, a triangle list. */

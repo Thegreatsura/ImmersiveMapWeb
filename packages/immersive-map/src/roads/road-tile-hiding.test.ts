@@ -3,9 +3,32 @@
 
 import { describe, expect, it } from "vitest";
 import type { VisibleTile } from "../tile/placement/place-tile.ts";
-import { allRoadCells, hiddenRoadCells } from "./road-tile-hiding.ts";
+import { allRoadCells, coveredRoadSquares, hiddenRoadCells } from "./road-tile-hiding.ts";
 
 const road = (z: number, x: number, y: number, worldWrap = 0): VisibleTile => ({ tile: { z, x, y }, worldWrap });
+
+describe("coveredRoadSquares", () => {
+  it("is the tile itself where every cell is covered, and nothing under a tile of the bridges alone", () => {
+    expect(coveredRoadSquares({ z: 14, x: 100, y: 200 }, 0xffff)).toEqual([{ z: 14, x: 100, y: 200 }]);
+    expect(coveredRoadSquares({ z: 15, x: 200, y: 400 }, 0b1111)).toEqual([{ z: 15, x: 200, y: 400 }]);
+    expect(coveredRoadSquares({ z: 16, x: 400, y: 800 }, 1)).toEqual([{ z: 16, x: 400, y: 800 }]);
+    expect(coveredRoadSquares({ z: 13, x: 50, y: 100 }, 0xffff)).toEqual([]);
+    expect(coveredRoadSquares({ z: 14, x: 100, y: 200 }, 0)).toEqual([]);
+  });
+
+  it("is the covered cells of a tile in pieces, squares of the deepest zoom", () => {
+    // The cell 1 from the west in the row 0, and the cell 2 in the row 3.
+    expect(coveredRoadSquares({ z: 14, x: 100, y: 200 }, 0b0010 | (0b0100 << 12))).toEqual([
+      { z: 16, x: 401, y: 800 },
+      { z: 16, x: 402, y: 803 },
+    ]);
+    expect(coveredRoadSquares({ z: 15, x: 200, y: 400 }, 0b0100)).toEqual([{ z: 16, x: 400, y: 801 }]);
+    // The flat roads go in those cells alone: a cell of a zoom 16 square in a zoom 14 map tile.
+    const squares = coveredRoadSquares({ z: 14, x: 100, y: 200 }, 0b0010).map((tile) => ({ tile, worldWrap: 0 }));
+    expect(hiddenRoadCells({ z: 14, x: 100, y: 200 }, 0, squares)).toBe(0b0010);
+    expect(hiddenRoadCells({ z: 15, x: 200, y: 400 }, 0, squares)).toBe(0b1100 | (0b1100 << 4));
+  });
+});
 
 describe("hiddenRoadCells", () => {
   const source = { z: 14, x: 100, y: 200 };

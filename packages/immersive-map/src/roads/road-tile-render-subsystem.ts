@@ -54,7 +54,8 @@ import { type VisibleTile, visibleTileKey } from "../tile/placement/place-tile.t
 import type { StandingFrame } from "../tile/subsystems/standing-frame.ts";
 import { type Tile, tileKey } from "../tile/tile.ts";
 import { type RoadPipelines, RoadStyleUniform, writeRoadStyle } from "./road-pipelines.ts";
-import { type RoadTileMesh, roadTileGrid } from "./road-tile-mesh.ts";
+import { coveredRoadSquares } from "./road-tile-hiding.ts";
+import { type RoadTileMesh, type RoadTilePiece, roadTileGrid } from "./road-tile-mesh.ts";
 import { roadTileZooms } from "./road-tile-zooms.ts";
 
 /** What the road tiles read of the frame being drawn. */
@@ -77,9 +78,11 @@ export interface RoadTileDrawSettings {
   readonly darkness: number;
 }
 
+/** A piece of a drawn tile: a draw of the world pass, and one of the casters if it casts. */
 interface DrawItem {
   readonly mesh: RoadTileMesh;
-  /** The tile's grid steps and centimetres into the flat world. */
+  readonly piece: RoadTilePiece;
+  /** The piece's grid steps and centimetres into the flat world. */
   readonly model: Mat4;
   readonly inView: boolean;
 }
@@ -146,9 +149,10 @@ export class RoadTileRenderSubsystem implements RenderSubsystem {
   ) {}
 
   /**
-   * The road tiles this frame draws as meshes, each in its copy of the
-   * world: the map's own flat roads are left out inside their squares.
-   * Valid after `update`.
+   * The squares the road tiles this frame draws as meshes hold every road
+   * of, each in its copy of the world: a drawn tile, or the cells its
+   * pieces cover (`coveredRoadSquares`). The map's own flat roads are left
+   * out inside them. Valid after `update`.
    */
   get drawnTiles(): readonly VisibleTile[] {
     return this.drawn;
@@ -197,15 +201,17 @@ export class RoadTileRenderSubsystem implements RenderSubsystem {
       const key = visibleTileKey(placeIn);
       if (mesh === undefined || mesh.isDestroyed || drawnKeys.has(key)) continue;
       drawnKeys.add(key);
-      drawn.push(placeIn);
-      const { matrix, origin, size, unitsPerMetre } = roadTileMatrix(mesh.tile, placeIn.worldWrap, input.flatRenderState, mesh.baseHeight);
-      // The tile's square and the sixth of it the grid runs past every edge, from its lowest height to its highest.
-      const low = Math.min(mesh.baseHeight, 0) * unitsPerMetre;
-      const high = Math.max(mesh.topHeight, 0) * unitsPerMetre;
-      const reach = size / 6;
-      const inView = this.frustum.isBoxVisibleXYZ(origin[0] - reach, origin[1] - reach, low, origin[0] + size + reach, origin[1] + size + reach, high);
-      this.drawItems.push({ mesh, model: matrix, inView });
-      if (mesh.shadow !== undefined) casterKey += `${this.meshIdentity(mesh)}|${placeIn.worldWrap};`;
+      for (const tile of coveredRoadSquares(mesh.tile, mesh.cells)) drawn.push({ tile, worldWrap: placeIn.worldWrap });
+      for (const piece of mesh.pieces) {
+        const { matrix, origin, size, unitsPerMetre } = roadTileMatrix(mesh.tile, placeIn.worldWrap, input.flatRenderState, piece.baseHeight);
+        // The tile's square and the sixth of it the grid runs past every edge, from its lowest height to its highest.
+        const low = Math.min(piece.baseHeight, 0) * unitsPerMetre;
+        const high = Math.max(piece.topHeight, 0) * unitsPerMetre;
+        const reach = size / 6;
+        const inView = this.frustum.isBoxVisibleXYZ(origin[0] - reach, origin[1] - reach, low, origin[0] + size + reach, origin[1] + size + reach, high);
+        this.drawItems.push({ mesh, piece, model: matrix, inView });
+      }
+      if (mesh.casts) casterKey += `${this.meshIdentity(mesh)}|${placeIn.worldWrap};`;
     }
     this.drawn = drawn;
     this.nameStandIns();
@@ -244,10 +250,10 @@ export class RoadTileRenderSubsystem implements RenderSubsystem {
     this.drawItems.forEach((item, i) => {
       const record = this.records[i];
       if (!item.inView || record === undefined || record < 0 || item.mesh.isDestroyed) return;
-      pass.setBindGroup(2, item.mesh.paintGroup);
-      pass.setVertexBuffer(0, item.mesh.vertexBuffer);
-      pass.setIndexBuffer(item.mesh.indexBuffer, "uint32");
-      pass.drawIndexed(item.mesh.indexCount, 1, 0, 0, record);
+      pass.setBindGroup(2, item.piece.paintGroup);
+      pass.setVertexBuffer(0, item.piece.vertexBuffer);
+      pass.setIndexBuffer(item.piece.indexBuffer, "uint32");
+      pass.drawIndexed(item.piece.indexCount, 1, 0, 0, record);
     });
   }
 
@@ -262,7 +268,7 @@ export class RoadTileRenderSubsystem implements RenderSubsystem {
     if (plan?.added !== undefined && plan.region === undefined) return;
     let selected = false;
     for (const item of this.drawItems) {
-      const shadow = item.mesh.shadow;
+      const shadow = item.piece.shadow;
       if (shadow === undefined || item.mesh.isDestroyed) continue;
       if (!selected) {
         selected = true;

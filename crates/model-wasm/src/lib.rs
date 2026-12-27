@@ -131,14 +131,44 @@ pub struct DecodedRoadTile {
     tile: road_tile::gpu::PreparedRoadTile,
 }
 
-/// Decodes a road tile's bytes fetched for z/x/y and checks that the tile is
-/// that tile and that nothing in it names what is past its blocks. Throws
-/// with the format's message for bytes that are not a readable tile of
-/// z/x/y, which the worker answers as an unreadable tile.
+/// What was fetched for a road tile, decoded: its pieces, one for a tile
+/// sent bare, and the cells of the square the flat map draws no road in
+/// (`road_tile::pieces`).
+#[wasm_bindgen]
+pub struct DecodedRoadSquare {
+    pieces: Vec<Option<road_tile::gpu::PreparedRoadTile>>,
+    cells: u16,
+}
+
+/// Decodes a road tile's bytes fetched for z/x/y, bare or in pieces, and
+/// checks that every piece is that tile and that nothing in it names what is
+/// past its blocks. Throws with the format's message for bytes that are not
+/// a readable tile of z/x/y, which the worker answers as an unreadable tile.
 #[wasm_bindgen(js_name = decodeRoadTile)]
-pub fn decode_road_tile(bytes: Vec<u8>, z: u32, x: u32, y: u32) -> Result<DecodedRoadTile, JsError> {
-    let tile = road_tile::gpu::prepare(&bytes, z, x, y).map_err(|e| JsError::new(&e.to_string()))?;
-    Ok(DecodedRoadTile { meta: tile.meta(), tile })
+pub fn decode_road_tile(bytes: Vec<u8>, z: u32, x: u32, y: u32) -> Result<DecodedRoadSquare, JsError> {
+    let square = road_tile::gpu::prepare_square(&bytes, z, x, y).map_err(|e| JsError::new(&e.to_string()))?;
+    Ok(DecodedRoadSquare { pieces: square.pieces.into_iter().map(Some).collect(), cells: square.cells })
+}
+
+#[wasm_bindgen]
+impl DecodedRoadSquare {
+    /// The square's cells of the deepest zoom its pieces cover.
+    #[wasm_bindgen(getter)]
+    pub fn cells(&self) -> u16 {
+        self.cells
+    }
+
+    #[wasm_bindgen(getter, js_name = pieceCount)]
+    pub fn piece_count(&self) -> usize {
+        self.pieces.len()
+    }
+
+    /// The piece `index`, once: `undefined` for one taken or past the last.
+    #[wasm_bindgen(js_name = takePiece)]
+    pub fn take_piece(&mut self, index: usize) -> Option<DecodedRoadTile> {
+        let tile = self.pieces.get_mut(index)?.take()?;
+        Some(DecodedRoadTile { meta: tile.meta(), tile })
+    }
 }
 
 #[wasm_bindgen]

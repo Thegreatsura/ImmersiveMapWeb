@@ -17,7 +17,7 @@
 
 import init, { Archive, decodeRoadTile, LocateKind } from "../wasm/model_wasm/model_wasm.js";
 import { blockBuffers, serveVersionedTiles } from "../tile/loading/versioned/versioned-tile-worker-host.ts";
-import { type DecodedRoadTile, type RoadTileMeta, roadTileDatabaseName, type RoadTileWorkerConfig } from "./road-tile-worker-protocol.ts";
+import { type DecodedRoadPiece, type DecodedRoadTile, type RoadTileMeta, roadTileDatabaseName, type RoadTileWorkerConfig } from "./road-tile-worker-protocol.ts";
 import { roadTileZooms } from "./road-tile-zooms.ts";
 
 serveVersionedTiles<RoadTileWorkerConfig, DecodedRoadTile>({
@@ -28,13 +28,25 @@ serveVersionedTiles<RoadTileWorkerConfig, DecodedRoadTile>({
   decode: (bytes, tile, sourceETag) => {
     const decoded = decodeRoadTile(bytes, tile.z, tile.x, tile.y);
     try {
-      const meta = JSON.parse(decoded.meta) as RoadTileMeta;
-      const vertices = decoded.takeVertices() as Uint8Array<ArrayBuffer>;
-      const indices = decoded.takeIndices() as Uint8Array<ArrayBuffer>;
-      const paint = decoded.takePaint() as Uint8Array<ArrayBuffer>;
-      const shadowVertices = decoded.takeShadowVertices() as Uint8Array<ArrayBuffer> | undefined;
-      const shadowIndices = decoded.takeShadowIndices() as Uint8Array<ArrayBuffer> | undefined;
-      return { tile: { meta, sourceETag, vertices, indices, paint, shadowVertices, shadowIndices }, transfer: blockBuffers([vertices, indices, paint, shadowVertices, shadowIndices]) };
+      const pieces: DecodedRoadPiece[] = [];
+      const blocks: (Uint8Array<ArrayBuffer> | undefined)[] = [];
+      for (let index = 0; index < decoded.pieceCount; index++) {
+        const piece = decoded.takePiece(index);
+        if (piece === undefined) continue;
+        try {
+          const meta = JSON.parse(piece.meta) as RoadTileMeta;
+          const vertices = piece.takeVertices() as Uint8Array<ArrayBuffer>;
+          const indices = piece.takeIndices() as Uint8Array<ArrayBuffer>;
+          const paint = piece.takePaint() as Uint8Array<ArrayBuffer>;
+          const shadowVertices = piece.takeShadowVertices() as Uint8Array<ArrayBuffer> | undefined;
+          const shadowIndices = piece.takeShadowIndices() as Uint8Array<ArrayBuffer> | undefined;
+          pieces.push({ meta, vertices, indices, paint, shadowVertices, shadowIndices });
+          blocks.push(vertices, indices, paint, shadowVertices, shadowIndices);
+        } finally {
+          piece.free();
+        }
+      }
+      return { tile: { tile: { z: tile.z, x: tile.x, y: tile.y }, sourceETag, cells: decoded.cells, pieces }, transfer: blockBuffers(blocks) };
     } finally {
       decoded.free();
     }
