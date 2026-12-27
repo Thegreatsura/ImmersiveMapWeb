@@ -26,7 +26,7 @@
 
 import type { VersionedTileContents } from "../../tile/loading/versioned/versioned-tile-store.ts";
 import type { Tile } from "../../tile/tile.ts";
-import type { ModelTileCullModel, ModelTileRange } from "./model-tile-culling.ts";
+import { type ModelTileCullModel, type ModelTileRange, modelDrawHeight } from "./model-tile-culling.ts";
 import { type DecodedModelTile, isCompactModelTile, type ModelTileMeta, type ModelTileTexture, type ModelTileTextureMode } from "./model-tile-worker-protocol.ts";
 
 /** A model of a tile, under the id the map's buildings name it by. A tile may hold several of one id. */
@@ -95,7 +95,7 @@ export class ModelTileMesh implements VersionedTileContents {
     this.boundsMinimum = meta.boundsMinimum;
     this.boundsMaximum = meta.boundsMaximum;
     this.positionMatrix = Float64Array.from(meta.positionMatrix);
-    this.models = cullModels(meta, shadow?.indexCount);
+    this.models = cullModels(meta, shadow?.indexCount, this.isCompact ? meta.zoom : undefined);
     this.costInBytes = vertexBuffer.size + indexBuffer.size + textureByteCount + (shadow?.vertexBuffer.size ?? 0) + (shadow?.indexBuffer.size ?? 0);
     this.modelIDs = meta.models.map((model) => model.id);
   }
@@ -121,10 +121,12 @@ export class ModelTileMesh implements VersionedTileContents {
  * buffer (the format does not promise it, and a range cut mid-triangle
  * would draw other triangles than the tile's).
  */
-export function cullModels(meta: Pick<ModelTileMeta, "indexCount" | "models">, shadowIndexCount = 0): ModelTileModel[] {
+export function cullModels(meta: Pick<ModelTileMeta, "indexCount" | "models">, shadowIndexCount = 0, drawHeightZoom?: number): ModelTileModel[] {
   const models = meta.models.map((m) => {
     const shadow = shadowRange(m, shadowIndexCount);
-    return { id: m.id, firstIndex: m.firstIndex, indexCount: m.indexCount, firstVertex: m.firstVertex ?? 0, boundsMinimum: m.boundsMinimum, boundsMaximum: m.boundsMaximum, ...(shadow && { shadow }) };
+    // A model of a tile of version 7 is a draw of its own, which says how tall it is.
+    const drawHeight = drawHeightZoom === undefined ? 0 : modelDrawHeight(m.boundsMaximum[2], m.latitude, drawHeightZoom);
+    return { id: m.id, firstIndex: m.firstIndex, indexCount: m.indexCount, firstVertex: m.firstVertex ?? 0, boundsMinimum: m.boundsMinimum, boundsMaximum: m.boundsMaximum, ...(drawHeight > 0 && { drawHeight }), ...(shadow && { shadow }) };
   });
   const isWhole = models.every((m) => m.firstIndex % 3 === 0 && m.indexCount % 3 === 0 && m.firstIndex + m.indexCount <= meta.indexCount);
   return isWhole ? models.sort((a, b) => a.firstIndex - b.firstIndex) : [];

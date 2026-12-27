@@ -44,7 +44,7 @@ describe("the models' GPU contracts", () => {
   test("the lighting block ends in the sun, the sky and the horizon, and only the compact pane reflects them", () => {
     const shader = modelTileSource;
     expect(structFields(shader, "ModelTileLighting").slice(-3)).toEqual(["sunAndDaylight: vec4f", "skyAndMetersPerUnit: vec4f", "horizonAndReflection: vec4f"]);
-    expect(shader.match(/modelWallShade\(normal, in.worldPosition.z\)/g), "both textured and compact walls").toHaveLength(2);
+    expect(shader.match(/modelWallShade\(normal, in.worldPosition.z, /g), "both textured and compact walls").toHaveLength(2);
     expect(ModelTileFrameLighting.byteLength).toBe(ModelTileLightingUniform.byteLength + 3 * 16);
     expect(shader.match(/daylightGlass\(in,/g)).toHaveLength(1);
     expect(shader.indexOf("daylightGlass(in,")).toBeGreaterThan(shader.indexOf("fn compactModelTileFragment("));

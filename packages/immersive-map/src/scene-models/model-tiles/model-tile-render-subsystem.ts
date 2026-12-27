@@ -63,7 +63,7 @@ import type { ModelTileMesh, ModelTileUploader } from "./model-tile-mesh.ts";
 import { ShadowCascadeAtlas } from "../../shadows/shadow-cascade-atlas.ts";
 import { ShadowFrameState } from "../../shadows/shadow-frame-state.ts";
 import { type ModelTileCoverage, modelTilePlacement, wantedModelTiles } from "./model-tile-placement.ts";
-import { modelRuns, modelShadowRuns, runStride } from "./model-tile-culling.ts";
+import { drawRecordBits, modelRuns, modelShadowRuns, runDrawHeight, runFirstVertex, runStride } from "./model-tile-culling.ts";
 import { planStoredTiles } from "./stored-tile-plan.ts";
 
 /** What the model tiles read of the frame being drawn. */
@@ -364,7 +364,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     for (const { shadow, runs, record } of this.casterDraws) {
       pass.setVertexBuffer(0, shadow.vertexBuffer);
       pass.setIndexBuffer(shadow.indexBuffer, "uint32");
-      for (let i = 0; i < runs.length; i += runStride) pass.drawIndexed(runs[i + 1]! * 3, 1, runs[i]! * 3, runs[i + 2]!, record);
+      for (let i = 0; i < runs.length; i += runStride) pass.drawIndexed(runs[i + 1]! * 3, 1, runs[i]! * 3, runFirstVertex(runs[i + 2]!), record);
     }
   }
 
@@ -397,7 +397,11 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
         pass.setBindGroup(2, textureGroup ?? this.pipelines.emptyGroup);
         pass.setVertexBuffer(0, item.mesh.vertexBuffer);
         pass.setIndexBuffer(item.mesh.indexBuffer, item.mesh.indexFormat);
-        for (let run = 0; run < item.runs.length; run += runStride) pass.drawIndexed(item.runs[run + 1]! * 3, 1, item.runs[run]! * 3, item.runs[run + 2]!, records[i]!);
+        for (let run = 0; run < item.runs.length; run += runStride) {
+          const third = item.runs[run + 2]!;
+          // The model's height rides above the record in the instance index: a draw of a model says how tall it is.
+          pass.drawIndexed(item.runs[run + 1]! * 3, 1, item.runs[run]! * 3, runFirstVertex(third), records[i]! + runDrawHeight(third) * 2 ** drawRecordBits);
+        }
       });
     }
   }
