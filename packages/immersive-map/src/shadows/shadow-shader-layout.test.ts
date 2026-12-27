@@ -108,7 +108,7 @@ describe("the standing records", () => {
   test("a building draw fills the shared 80-byte record", () => {
     const shader = extrudedSource;
     expect(naturalLayout(members(shader, "BuildingDraw")).size).toBe(DRAW_RECORD_BYTES);
-    expect(shader).toContain("wallBaseShade(worldNormal, heightMeters)");
+    expect(shader).toContain("wallBaseShade(worldNormal, heightMeters, buildingMeters)");
   });
 
   test("TreeTile member for member", () => {
