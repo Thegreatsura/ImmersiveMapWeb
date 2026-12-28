@@ -49,8 +49,6 @@ export interface FlatResidentTile {
 }
 
 export interface FlatSurfaceFrame {
-  /** Whether the water of the plane takes the sky this frame (`CityLightingSettings.waterSkyMix`): its fills draw by their own variant. */
-  water?: boolean;
   /** The frame's camera and overview-fade uniforms (group 0). */
   frameBindGroup: GPUBindGroup;
   /** The per-draw parameters (group 1), read at the draw's instance index. */
@@ -238,8 +236,7 @@ export class FlatMapSurfaceDrawer {
       const key = `${c}${raised ? "+" : ""}${hidesRoads ? "-" : ""}`;
       if (selected !== key) {
         selected = key;
-        const water = frame.water === true && !raised && (c === "opaqueFills" || c === "fills");
-        pass.setPipeline(this.pipelines.pipeline(c, raised, hidesRoads, water));
+        pass.setPipeline(this.pipelines.pipeline(c, raised, hidesRoads));
       }
       if (raised && boundRelief !== source) {
         boundRelief = source;

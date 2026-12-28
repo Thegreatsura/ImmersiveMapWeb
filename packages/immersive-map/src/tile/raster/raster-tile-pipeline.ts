@@ -22,7 +22,6 @@ import groundShadowReceiver from "../../shadows/shaders/ground-shadow-receiver.w
 import shadowLibrary from "../../shadows/shaders/shadow.wgsl?raw";
 import { globeModuleSource } from "../../globe/globe-shader-source.ts";
 import shading from "../shaders/tile-shading.wgsl?raw";
-import waterSource from "../shaders/tile-water.wgsl?raw";
 import { gridVertexLayout } from "../pipelines/placement-pipeline.ts";
 import { flatTileDepthStencil, tileBlend, TILE_VERTEX_STRIDE, type TilePipelineContext } from "../pipelines/tile-pipeline.ts";
 import type { RasterizationSettings } from "../../configuration/tile-settings.ts";
@@ -81,7 +80,6 @@ export class RasterTilePipeline {
   private constructor(
     compiling: Promise<readonly [GPURenderPipeline, GPURenderPipeline, GPURenderPipeline, GPURenderPipeline, GPURenderPipeline, GPURenderPipeline]>,
     layouts: { textureLayout: GPUBindGroupLayout; mipLayout: GPUBindGroupLayout; drawLayout: GPUBindGroupLayout; sampler: GPUSampler; mipSampler: GPUSampler },
-    private readonly makeWater: { readonly bake: () => GPURenderPipeline; readonly flat: () => GPURenderPipeline },
   ) {
     this.drawLayout = layouts.drawLayout;
     this.textureLayout = layouts.textureLayout;
@@ -101,24 +99,6 @@ export class RasterTilePipeline {
   get bake(): GPURenderPipeline {
     return this.pipelines.bake;
   }
-
-  /**
-   * The bake of a texture's alpha alone, how much of each pixel is water
-   * (tile-raster-bake.wgsl `kTileBakeWater`), and the plane's draw that
-   * reads it (`tileRasterFlatWaterFragment`): for the frames whose water
-   * takes the sky (`CityLightingSettings.waterSkyMix`), built when one
-   * first asks, as a map without it never does.
-   */
-  get bakeWater(): GPURenderPipeline {
-    return (this.waterBake ??= this.makeWater.bake());
-  }
-
-  get flatWater(): GPURenderPipeline {
-    return (this.waterFlat ??= this.makeWater.flat());
-  }
-
-  private waterBake: GPURenderPipeline | undefined;
-  private waterFlat: GPURenderPipeline | undefined;
 
   get mip(): GPURenderPipeline {
     return this.pipelines.mip;
@@ -188,7 +168,7 @@ export class RasterTilePipeline {
 
     const bakeModule = device.createShaderModule({ label: "raster tile bake", code: shading + "\n" + bake });
     const mipModule = device.createShaderModule({ label: "raster tile mip", code: mip });
-    const drawCode = [shading, waterSource, groundFog, shadowLibrary, groundShadowReceiver, relief, draw].join("\n");
+    const drawCode = [groundFog, shadowLibrary, groundShadowReceiver, relief, draw].join("\n");
     const sphereCode = globeModuleSource(clipDistances, [], sphereDraw);
     const drawModule = device.createShaderModule({ label: "raster tile", code: drawCode });
     const sphereModule = device.createShaderModule({ label: "raster tile sphere", code: sphereCode });
@@ -246,28 +226,6 @@ export class RasterTilePipeline {
       sphere(false),
       sphere(true),
     ] as const);
-    const makeWater = {
-      // Every fill over what is under it, with no blend: the topmost fill says whether its pixel is water.
-      bake: () =>
-        device.createRenderPipeline({
-          label: "raster tile bake water",
-          layout: device.createPipelineLayout({ bindGroupLayouts: [layouts.frameLayout, layouts.stylesLayout] }),
-          vertex: { module: bakeModule, entryPoint: "tileRasterBakeVertex", constants: { kTileBakeWater: 1 }, buffers: [bakeVertexLayout] },
-          fragment: { module: bakeModule, entryPoint: "tileRasterBakeFragment", targets: [{ format: RASTER_TILE_TEXTURE_FORMAT, writeMask: GPUColorWrite.ALPHA }] },
-          primitive: { topology: "triangle-list", cullMode: "none" },
-          multisample: { count: RASTER_TILE_BAKE_SAMPLE_COUNT },
-        }),
-      flat: () =>
-        device.createRenderPipeline({
-          label: "raster tile flat water",
-          layout: flatLayout,
-          vertex: { module: drawModule, ...stageEntry(drawCode, "tileRasterFlatVertex", { kTileRasterRelief: 0 }), buffers: [gridVertexLayout] },
-          fragment: { module: drawModule, ...stageEntry(drawCode, "tileRasterFlatWaterFragment", constants), targets: [{ format: colorFormat }] },
-          primitive: { topology: "triangle-list", frontFace: "ccw", cullMode: "back" },
-          depthStencil: flatTileDepthStencil(depthStencilFormat, "opaqueFills"),
-          multisample: { count: sampleCount },
-        }),
-    };
-    return new RasterTilePipeline(compiling, { textureLayout, mipLayout, drawLayout: layouts.drawLayout, sampler, mipSampler }, makeWater);
+    return new RasterTilePipeline(compiling, { textureLayout, mipLayout, drawLayout: layouts.drawLayout, sampler, mipSampler });
   }
 }

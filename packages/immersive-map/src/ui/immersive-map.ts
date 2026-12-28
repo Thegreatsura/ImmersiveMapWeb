@@ -45,7 +45,7 @@ import { HorizonRenderSubsystem } from "../horizon/horizon-render-subsystem.ts";
 import { StarfieldRenderSubsystem } from "../starfield/starfield-render-subsystem.ts";
 import { type ImmersiveMapBaseColors, themeBaseColors } from "../style/theme.ts";
 import { OVERVIEW_FADE_BYTES, writeOverviewFade } from "../tile/drawers/flat-map-surface-drawer.ts";
-import { cityLightingFrame, writeWaterSky } from "../tile/drawers/city-lighting.ts";
+import { buildingLightingFrame } from "../tile/drawers/city-lighting.ts";
 import { defaultMaxConcurrentDiskLoads, TileLoader } from "../tile/loading/tile-loader.ts";
 import { labelAtlasGlyphs, type LabelAtlasGlyphs, preparedTileCacheNamespace, tileParserConfig } from "../tile/loading/tile-parser-config.ts";
 import { resolvedOverviewSource } from "../tile/overview/overview-source.ts";
@@ -1614,11 +1614,9 @@ export class ImmersiveMapRenderer {
     writeOverviewFade(this.overviewFadeStaging, pixelsPerPoint, cameraFrame.planningZoom, width, height, projectionView, reliefCentreDepth);
     // The city's daylight is the plane's: none over a relief or on the globe.
     const onPlane = presentation.renderSurfaceMode === "flat" && reliefFrame?.isActive !== true;
-    const cityLighting = cityLightingFrame(settings.scene.cityLighting, cameraFrame.planningZoom, onPlane);
-    writeWaterSky(this.overviewFadeStaging, settings.scene.cityLighting, cityLighting);
-    this.tileState.water = cityLighting.waterSkyMix > 0;
+    const buildingLighting = buildingLightingFrame(settings.scene.cityLighting, cameraFrame.planningZoom, onPlane);
     this.standingState = {
-      buildingLighting: cityLighting.buildings,
+      buildingLighting,
       visibleTiles: visibleContent.visibleTiles,
       tileZoomLevel: visibleContent.tileZoomLevel,
       centerWorldMercator: center,

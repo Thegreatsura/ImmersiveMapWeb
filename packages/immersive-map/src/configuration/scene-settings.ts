@@ -38,10 +38,9 @@ export interface StarfieldSettings {
 /**
  * The daylight of a city on the flat map without relief: the plain extruded
  * buildings differ a little in tone, their roofs are lighter, their walls
- * warmer toward the sun and cooler away from it, and the water takes the
- * sky's colour toward the horizon. Every strength is a value or a curve of
- * the camera zoom, zero in the day's file and the night's: at zero nothing
- * of it is drawn or computed. The models and the flat footprints keep their
+ * warmer toward the sun and cooler away from it. Every strength is a value
+ * or a curve of the camera zoom, zero in the day's file and the night's: at
+ * zero nothing of it is drawn or computed. The models and the flat footprints keep their
  * own colours.
  */
 export interface CityLightingSettings {
@@ -60,17 +59,10 @@ export interface CityLightingSettings {
   readonly wallTint: ImmersiveMapZoomCurve;
   /** The colour shift of a wall facing the sun at a tint of one: red up and blue down for a warm sunny side. */
   readonly wallTintAxis: Vector3;
-  /**
-   * The share of the sky's colour the water takes where the eye looks along
-   * it, 0 to 1. The sky is the ground fog's, so there is none with the fog off.
-   */
-  readonly waterSkyMix: ImmersiveMapZoomCurve;
-  /** How fast the sky leaves the water as the eye looks down at it: a power, 0.1 to 16. */
-  readonly waterSkyFalloff: number;
 }
 
 /** The fields of the city lighting that are zoom curves. */
-export type CityLightingCurveField = "buildingVariation" | "roofLight" | "wallTint" | "waterSkyMix";
+export type CityLightingCurveField = "buildingVariation" | "roofLight" | "wallTint";
 
 /**
  * The static sun of the flat presentation: the materials are lit from its
@@ -584,7 +576,6 @@ export const cityLightingCurveFields = Object.freeze({
   buildingVariation: curve,
   roofLight: curve,
   wallTint: curve,
-  waterSkyMix: curve,
 });
 
 export const groundFogCurveFields = Object.freeze({

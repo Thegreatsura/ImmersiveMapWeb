@@ -1221,13 +1221,12 @@ export class ImmersiveMapSettings {
   /**
    * The daylight of a city on the flat map (`CityLightingSettings`), the
    * values given, the rest as configured: the plain buildings' tones, their
-   * lighter roofs, their walls tinted by their side, and the sky on the
-   * water. Every strength is one value or a curve over the camera zoom,
-   * and zero draws nothing of it. The tones need the theme's
+   * lighter roofs and their walls tinted by their side. Every strength is
+   * one value or a curve over the camera zoom, and zero draws nothing of it. The tones need the theme's
    * `buildingTones`. Applies live.
    *
    * ```ts
-   * settings.cityLighting({ roofLight: 0.02, waterSkyMix: { 12: 0, 13: 0.35 } });
+   * settings.cityLighting({ roofLight: 0.02, wallTint: { 12: 0, 13: 0.016 } });
    * ```
    */
   cityLighting(options: CityLightingOptions): ImmersiveMapSettings {

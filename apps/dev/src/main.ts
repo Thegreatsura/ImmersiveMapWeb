@@ -140,7 +140,6 @@ function settingsOfThePanel(includeCity = !input("hideCity").checked): Immersive
       roofs: input("roofs").checked,
       walls: input("walls").checked,
       air: input("air").checked,
-      water: input("water").checked,
     });
   }
   // The models are the style file's.

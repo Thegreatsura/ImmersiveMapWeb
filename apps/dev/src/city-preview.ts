@@ -16,7 +16,6 @@ export interface CityPreview {
   roofs: boolean;
   walls: boolean;
   air: boolean;
-  water: boolean;
 }
 
 /** The day's file with the chosen effects on: every one off is the day's file itself. */
@@ -27,7 +26,6 @@ export function cityPreviewSettings(day: ImmersiveMapSettings, preview: CityPrev
     buildingVariation: preview.variation ? { 12: 0, 13: 0.033, 16: 0.024 } : 0,
     roofLight: preview.roofs ? from13(0.019) : 0,
     wallTint: preview.walls ? from13(0.016) : 0,
-    waterSkyMix: preview.water ? from13(0.35) : 0,
   });
   if (preview.variation) {
     // The tiles carry the buildings' tones only when the theme asks for them.
