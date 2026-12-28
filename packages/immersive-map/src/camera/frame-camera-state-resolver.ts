@@ -1,7 +1,7 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
-import type { CameraSettings } from "../configuration/camera-settings.ts";
+import { CameraPadding, type CameraSettings } from "../configuration/camera-settings.ts";
 import type { CameraPresentationSettings } from "../presentation/camera-presentation-settings.ts";
 import type { PresentationSettings } from "../configuration/presentation-settings.ts";
 import { type Mat4, mat4Identity } from "../math/matrix.ts";
@@ -24,10 +24,17 @@ export interface FrameCameraMatrices {
   readonly view: Mat4;
   /** The drawable's pixel orthographic matrix (`ScreenMatrix`). */
   readonly screen: Mat4;
+  /**
+   * Where the point the camera looks at is drawn from the middle of the
+   * drawable, in normalized device coordinates, y up: zero without a camera
+   * padding. `projectionView` carries it already. What is drawn with a
+   * projection of its own, as the stars are, shifts by it too.
+   */
+  readonly centerOffsetNdc: Vec2;
 }
 
 export const FrameCameraMatrices = {
-  identity: Object.freeze({ projectionView: mat4Identity(), view: mat4Identity(), screen: mat4Identity() }) as FrameCameraMatrices,
+  identity: Object.freeze({ projectionView: mat4Identity(), view: mat4Identity(), screen: mat4Identity(), centerOffsetNdc: [0, 0] as Vec2 }) as FrameCameraMatrices,
 } as const;
 
 /**
@@ -58,7 +65,7 @@ interface MutableCameraFrameState {
   drawWidth: number;
   drawHeight: number;
   viewport: Vec2;
-  cameraMatrices: { projectionView: Mat4; view: Mat4; screen: Mat4 };
+  cameraMatrices: { projectionView: Mat4; view: Mat4; screen: Mat4; centerOffsetNdc: Vec2 };
   cameraEye: Vec3;
   cameraFrustum: Frustum | null;
   mapCameraState: ImmersiveMapCameraState;
@@ -87,6 +94,8 @@ export class FrameCameraStateResolver {
   private readonly presentationSettings: PresentationSettings;
   private lastDrawWidth = 0;
   private lastDrawHeight = 0;
+  private lastCenterOffsetNdc: Vec2 = [0, 0];
+  private padding: CameraPadding;
   private jumpCount = 0;
   private skipReason: FrameCameraSkipReason | null = null;
   private frameState: MutableCameraFrameState | null = null;
@@ -94,6 +103,7 @@ export class FrameCameraStateResolver {
   constructor(settings: CameraPresentationSettings) {
     this.cameraStateController = new CameraStateController(settings.camera);
     this.presentationSettings = settings.presentation;
+    this.padding = settings.camera.padding;
     // The renderer's start position, as `RendererSetup.configureCamera`
     // sets it in the Swift engine: Moscow's centre at the clamped zoom.
     this.cameraStateController.setLatLonDeg(55.751244, 37.618423);
@@ -120,18 +130,24 @@ export class FrameCameraStateResolver {
    * `transition` is the frame's globe-to-plane phase as the presentation
    * resolved it (the forced surface included). Omitted, it resolves the
    * automatic phase from the settings, which is what a caller without a
-   * presentation controller gets.
+   * presentation controller gets. `pixelsPerPoint` is the drawable's scale
+   * to the points the camera's padding is given in.
    *
    * The returned object is the same every frame and is rewritten in place.
    */
-  makeFrameState(drawWidth: number, drawHeight: number, transition?: number): CameraFrameState | null {
+  makeFrameState(drawWidth: number, drawHeight: number, transition?: number, pixelsPerPoint = 1): CameraFrameState | null {
     if (!(drawWidth > 0) || !(drawHeight > 0)) {
       this.skipReason = "zeroDrawableSize";
       return null;
     }
 
-    if (drawWidth !== this.lastDrawWidth || drawHeight !== this.lastDrawHeight) {
-      this.camera.recalculateProjection(drawWidth / drawHeight);
+    const [offsetX, offsetY] = CameraPadding.centerOffset(this.padding);
+    const x = (2 * offsetX * pixelsPerPoint) / drawWidth;
+    const y = (-2 * offsetY * pixelsPerPoint) / drawHeight;
+    const shifted = x !== this.lastCenterOffsetNdc[0] || y !== this.lastCenterOffsetNdc[1];
+    if (shifted) this.lastCenterOffsetNdc = [x, y];
+    if (shifted || drawWidth !== this.lastDrawWidth || drawHeight !== this.lastDrawHeight) {
+      this.camera.recalculateProjection(drawWidth / drawHeight, this.lastCenterOffsetNdc);
       this.lastDrawWidth = drawWidth;
       this.lastDrawHeight = drawHeight;
     }
@@ -161,7 +177,7 @@ export class FrameCameraStateResolver {
         drawWidth,
         drawHeight,
         viewport: [drawWidth, drawHeight],
-        cameraMatrices: { projectionView, view, screen },
+        cameraMatrices: { projectionView, view, screen, centerOffsetNdc: this.lastCenterOffsetNdc },
         cameraEye: this.camera.eye,
         cameraFrustum: this.camera.frustum,
         mapCameraState: cameraState,
@@ -175,11 +191,17 @@ export class FrameCameraStateResolver {
       frame.drawHeight = drawHeight;
       frame.viewport = [drawWidth, drawHeight];
     }
+    frame.cameraMatrices.centerOffsetNdc = this.lastCenterOffsetNdc;
     frame.cameraEye = this.camera.eye;
     frame.cameraFrustum = this.camera.frustum;
     frame.mapCameraState = cameraState;
     frame.planningZoom = this.cameraStateController.planningZoom;
     return frame;
+  }
+
+  /** The part of the view the camera leaves out when it centres: the next frame draws by it. */
+  setCameraPadding(padding: CameraPadding): void {
+    this.padding = padding;
   }
 
   rotateCameraYaw(delta: number): void {

@@ -4,6 +4,7 @@
 import { CameraFlightMath, OverviewFlightProfile } from "../math/camera-flight-math.ts";
 import type { CameraFlightSpline } from "./camera-flight-spline.ts";
 import type { Vec2 } from "../math/vec.ts";
+import { CameraPadding } from "../configuration/camera-settings.ts";
 import type { CameraFlightAltitudeStyle } from "./immersive-map-camera-position.ts";
 import { ImmersiveMapCameraState } from "./immersive-map-camera-state.ts";
 
@@ -12,12 +13,15 @@ export type ResolvedCameraFlightRouteStyle = "mercatorShortestPath" | "greatCirc
 
 export interface CameraFlightStep {
   readonly cameraState: ImmersiveMapCameraState;
+  readonly padding: CameraPadding;
   readonly didFinish: boolean;
 }
 
 interface Flight {
   readonly startState: ImmersiveMapCameraState;
   readonly targetState: ImmersiveMapCameraState;
+  readonly startPadding: CameraPadding;
+  readonly targetPadding: CameraPadding;
   readonly duration: number;
   readonly routeStyle: ResolvedCameraFlightRouteStyle;
   /** Null means direct zoom interpolation (`direct` or a degenerate route). */
@@ -48,15 +52,20 @@ export class CameraFlightAnimator {
     altitudeStyle: CameraFlightAltitudeStyle,
     currentTime: number,
     spline: CameraFlightSpline | null = null,
+    startPadding: CameraPadding = CameraPadding.zero,
+    targetPadding: CameraPadding = startPadding,
   ): boolean {
     const sanitizedDuration = Math.max(CameraFlightMath.minimumDuration, Number.isFinite(duration) ? duration : 0);
-    if (!spline && !CameraFlightMath.hasMeaningfulDelta(startState, targetState)) {
+    // A flight that changes the padding alone is a flight too: the camera stays and the picture moves.
+    if (!spline && CameraPadding.equals(startPadding, targetPadding) && !CameraFlightMath.hasMeaningfulDelta(startState, targetState)) {
       this.cancel();
       return false;
     }
     this.flight = {
       startState,
       targetState,
+      startPadding,
+      targetPadding,
       duration: sanitizedDuration,
       routeStyle,
       overviewProfile: makeOverviewProfile(startState, targetState, routeStyle, altitudeStyle),
@@ -74,12 +83,13 @@ export class CameraFlightAnimator {
 
     const rawProgress = flight.duration > 0 ? (currentTime - flight.startTime) / flight.duration : 1;
     const clampedProgress = Math.min(Math.max(rawProgress, 0), 1);
-    if (flight.spline) {
-      const didFinish = clampedProgress >= 1;
-      if (didFinish) this.flight = null;
-      return { cameraState: didFinish ? flight.targetState : flight.spline.stateAt(currentTime - flight.startTime), didFinish };
-    }
     const easedProgress = CameraFlightMath.easeInOutCubic(clampedProgress);
+    const didFinish = clampedProgress >= 1;
+    const padding = CameraPadding.interpolated(flight.startPadding, flight.targetPadding, easedProgress);
+    if (flight.spline) {
+      if (didFinish) this.flight = null;
+      return { cameraState: didFinish ? flight.targetState : flight.spline.stateAt(currentTime - flight.startTime), padding, didFinish };
+    }
     // The profile couples pan and zoom: near the ground the center barely
     // moves, the camera covers most of the distance at the apex, so the pan
     // follows panProgress.
@@ -102,11 +112,10 @@ export class CameraFlightAnimator {
     const bearing = CameraFlightMath.interpolateBearing(flight.startState.bearing, flight.targetState.bearing, easedProgress);
     const pitch = flight.startState.pitch + (flight.targetState.pitch - flight.startState.pitch) * easedProgress;
     const nextState = ImmersiveMapCameraState.make(centerWorldMercator, zoom, bearing, pitch);
-    const didFinish = clampedProgress >= 1;
     if (didFinish) {
       this.flight = null;
     }
-    return { cameraState: nextState, didFinish };
+    return { cameraState: nextState, padding, didFinish };
   }
 
   cancel(): void {

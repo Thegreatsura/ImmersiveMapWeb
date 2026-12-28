@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
+import { RenderCamera } from "../camera/render-camera.ts";
 import { deepEqual } from "../configuration/deep.ts";
 import type { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
 import type { StarfieldSettings } from "../configuration/scene-settings.ts";
@@ -176,6 +177,8 @@ export class StarfieldRenderSubsystem implements RenderSubsystem {
       this.projectionAspect = aspect;
     }
     mat4Multiply(this.matrix, this.projection, scene.cameraFrame.cameraMatrices.view);
+    // The stars follow the camera's padding with the rest of the frame.
+    RenderCamera.shiftCenter(this.matrix, scene.cameraFrame.cameraMatrices.centerOffsetNdc);
     const globe = scene.presentation.globeRenderState.globeUniform;
     const rotation = GlobeSunDirection.globeRotationMatrix(globe);
     const s = this.staging;

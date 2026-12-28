@@ -37,8 +37,8 @@
  * A placement draws one call for every run of consecutive quarters it draws
  * (`BuildingPlacement.quarters`). The world pass leaves out the quarters out
  * of the camera's view, and each window's casters the quarters outside the
- * window's square in the light's view (`visibleQuarters`, neither in Swift),
- * and the far window's casters the quarters inside its caster hole
+ * window's square in the light's view (`visibleQuarters`), and the far
+ * window's casters the quarters inside its caster hole
  * (`ShadowCasterPassPlan.hole`). A pass that only adds casters over its kept
  * slice draws those alone (`ShadowCasterPassPlan.added`), and a pass that
  * clears the region the casters that left covered draws every caster over

@@ -1509,7 +1509,8 @@ export class ImmersiveMapRenderer {
     // presentation resolves first.
     const presentation = cameraRuntime.presentationStateResolver.resolve(renderCamera.currentCameraState());
     const transition = presentation.presentationState.transition;
-    const cameraFrame = renderCamera.makeFrameState(width, height, transition);
+    const pixelsPerPoint = this.offscreen?.pixelsPerPoint ?? devicePixelRatio;
+    const cameraFrame = renderCamera.makeFrameState(width, height, transition, pixelsPerPoint);
     if (cameraFrame === null) return false;
     this.frameNumber += 1;
     const settings = this.settings;
@@ -1607,7 +1608,6 @@ export class ImmersiveMapRenderer {
       relief: reliefFrame,
     };
     const projectionView = cameraFrame.cameraMatrices.projectionView;
-    const pixelsPerPoint = this.offscreen?.pixelsPerPoint ?? devicePixelRatio;
     // The point-locked road widths are stated at the ground under the centre
     // of the screen: on the relief the terrain there, else the plane.
     const reliefCentreDepth = relief?.centreGroundDepth(projectionView, center, visibleContent.tileZoomLevel, renderMapSize);

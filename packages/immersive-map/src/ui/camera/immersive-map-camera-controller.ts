@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { CameraFlightOptions, type ImmersiveMapCameraPosition } from "../../camera/immersive-map-camera-position.ts";
+import type { CameraPadding } from "../../configuration/camera-settings.ts";
 import type { GeoCoordinate } from "../../geo/geo-coordinate.ts";
 import type { ImmersiveMapGeoPath } from "../../geo/immersive-map-geo-path.ts";
 import type { ImmersiveMapPathAnimationCurve } from "../../geo/immersive-map-path-animation-curve.ts";
@@ -31,13 +32,15 @@ export interface ImmersiveMapCameraJumpOptions {
    * the gestures' easing as any camera command does.
    */
   readonly yieldsToGestures: boolean;
+  /** The camera's padding from the jump on (`CameraPadding`). Left out, the padding stays as it is. */
+  readonly padding?: CameraPadding;
 }
 
 export const ImmersiveMapCameraJumpOptions = {
   default: Object.freeze({ yieldsToGestures: false }) as ImmersiveMapCameraJumpOptions,
   /** The options given, the rest at their defaults. */
   make(options: Partial<ImmersiveMapCameraJumpOptions> = {}): ImmersiveMapCameraJumpOptions {
-    return { yieldsToGestures: options.yieldsToGestures ?? false };
+    return { yieldsToGestures: options.yieldsToGestures ?? false, ...(options.padding === undefined ? {} : { padding: options.padding }) };
   },
 } as const;
 
@@ -61,6 +64,7 @@ export type ImmersiveMapCameraCommand =
       readonly position: ImmersiveMapCameraPosition;
       readonly options: CameraFlightOptions;
       readonly completion: CameraCompletion | null;
+      readonly padding: CameraPadding | null;
     }
   | { readonly kind: "cancelFlight" }
   | {
@@ -116,9 +120,21 @@ export class ImmersiveMapCameraController {
     this.enqueue({ kind: "jump", position, options: resolved });
   }
 
-  /** Flies the camera to `position`. `completion` is called once, true on arrival. */
-  fly(position: ImmersiveMapCameraPosition, options: CameraFlightOptions = CameraFlightOptions.default, completion: CameraCompletion | null = null): void {
-    this.enqueue({ kind: "fly", position, options, completion });
+  /**
+   * Flies the camera to `position`. `completion` is called once, true on
+   * arrival. `padding` is the camera's padding at the end of the flight
+   * (`CameraPadding`), reached with the position by the same easing, null to
+   * leave it as it is. A flight to where the camera is, with another
+   * padding, moves the picture alone. A flight that is cancelled leaves the
+   * padding where it was then.
+   */
+  fly(
+    position: ImmersiveMapCameraPosition,
+    options: CameraFlightOptions = CameraFlightOptions.default,
+    completion: CameraCompletion | null = null,
+    padding: CameraPadding | null = null,
+  ): void {
+    this.enqueue({ kind: "fly", position, options, completion, padding });
   }
 
   cancelFlight(): void {

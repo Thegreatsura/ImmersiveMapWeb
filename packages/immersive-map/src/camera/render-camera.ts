@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { type Mat4, Matrix, mat4Identity, mat4Multiply } from "../math/matrix.ts";
-import type { Vec3 } from "../math/vec.ts";
+import type { Vec2, Vec3 } from "../math/vec.ts";
 import { Frustum } from "./frustum.ts";
 
 /**
@@ -118,12 +118,29 @@ export class RenderCamera {
     return this.hasMatrix ? this.frustumValue : null;
   }
 
-  recalculateProjection(aspect: number): void {
+  /**
+   * Moves the picture of a projection by `offset`, in normalized device
+   * coordinates (the view is two across and two up, y up), as a matrix
+   * applied after it would: the point the camera looks at is drawn that far
+   * from the middle of the view, and the depth stays. The camera's padding
+   * (`CameraPadding`) is drawn by it. The eye and the view matrix stay where
+   * they are, so nothing that reads them changes.
+   */
+  static shiftCenter(projection: Mat4, offset: Vec2): void {
+    for (let column = 0; column < 16; column += 4) {
+      projection[column] = projection[column]! + offset[0] * projection[column + 3]!;
+      projection[column + 1] = projection[column + 1]! + offset[1] * projection[column + 3]!;
+    }
+  }
+
+  /** `centerOffsetNdc` is where the point the camera looks at is drawn from the middle of the view (`shiftCenter`). */
+  recalculateProjection(aspect: number, centerOffsetNdc: Vec2 = [0, 0]): void {
     // The far plane is far past the visible ground (farPlane): the far clip
     // line would otherwise be a visible "horizon" whose position depends on
     // the zoom, since the render world's scale doubles with the zoom while
     // the clip stays at the same distance.
     Matrix.perspectiveMatrix(this.projectionMatrix, RenderCamera.verticalFovRadians, aspect, RenderCamera.nearPlane, RenderCamera.farPlane);
+    RenderCamera.shiftCenter(this.projectionMatrix, centerOffsetNdc);
     this.hasProjection = true;
     this.recalculateMatrix();
   }

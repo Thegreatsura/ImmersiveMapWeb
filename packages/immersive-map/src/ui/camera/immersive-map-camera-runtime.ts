@@ -7,7 +7,7 @@ import type { GlobeUprightWindow } from "../../camera/globe-upright-pull.ts";
 import type { ImmersiveMapCameraPosition } from "../../camera/immersive-map-camera-position.ts";
 import { ImmersiveMapCameraState } from "../../camera/immersive-map-camera-state.ts";
 import { ZoomAnchorMath } from "../../camera/zoom-anchor-math.ts";
-import { clampZoom } from "../../configuration/camera-settings.ts";
+import { CameraPadding, clampZoom } from "../../configuration/camera-settings.ts";
 import type { GeoCoordinate } from "../../geo/geo-coordinate.ts";
 import { GeoScreenPlaceMath } from "../../geo/geo-screen-place-math.ts";
 import type { GeoScreenProjectionFrameConstants } from "../../geo/geo-screen-projection-math.ts";
@@ -58,9 +58,11 @@ export class ImmersiveMapCameraRuntime {
   private settings: CameraPresentationSettings;
   private appliedCameraPosition: ImmersiveMapCameraPosition | null = null;
   private cameraNotificationGeneration = 0;
+  private cameraPaddingValue: CameraPadding;
 
   constructor(options: ImmersiveMapCameraRuntimeOptions) {
     this.settings = options.settings;
+    this.cameraPaddingValue = options.settings.camera.padding;
     this.initialCameraPosition = options.initialCameraPosition ?? null;
     this.presentationStateResolver = new MapPresentationStateController(options.settings);
     this.render = options.render;
@@ -98,14 +100,33 @@ export class ImmersiveMapCameraRuntime {
   /**
    * Forgets the last declared camera position when the map parks for reuse:
    * a new screen declaring the same position as the previous one expects the
-   * camera to actually move there.
+   * camera to actually move there. The padding goes back to the settings'
+   * own: one the last screen's controller set is not the next screen's.
    */
   clearAppliedCameraPositionForReuse(): void {
     this.appliedCameraPosition = null;
+    this.setCameraPadding(this.settings.camera.padding);
+  }
+
+  /** The camera's padding as the frames draw it, a flight's of the moment. */
+  get cameraPadding(): CameraPadding {
+    return this.cameraPaddingValue;
+  }
+
+  /** Sets the camera's padding and asks for a frame. */
+  setCameraPadding(padding: CameraPadding): void {
+    if (CameraPadding.equals(this.cameraPaddingValue, padding)) return;
+    this.cameraPaddingValue = padding;
+    this.renderCameraValue?.setCameraPadding(padding);
+    this.notifyCameraPositionChanged();
+    this.render.requestFrame();
   }
 
   updateSettings(settings: CameraPresentationSettings, notifiesCameraPositionChanged = true): void {
+    // The settings' padding applies when it changes, and not on every update: one the controller has set since would be undone.
+    const paddingChanged = !CameraPadding.equals(settings.camera.padding, this.settings.camera.padding);
     this.settings = settings;
+    if (paddingChanged) this.setCameraPadding(settings.camera.padding);
     this.presentationStateResolver.applySettings(settings);
     this.renderCameraValue?.applyCameraSettings(settings.camera);
     this.applyCurrentCameraConstraints();
@@ -134,6 +155,7 @@ export class ImmersiveMapCameraRuntime {
   makeRenderCamera(settings: CameraPresentationSettings, cameraPosition: ImmersiveMapCameraPosition | null): FrameCameraStateResolver {
     this.settings = settings;
     const renderCamera = new FrameCameraStateResolver(settings);
+    renderCamera.setCameraPadding(this.cameraPaddingValue);
     this.renderCameraValue = renderCamera;
     if (cameraPosition !== null) {
       renderCamera.setCameraPosition(cameraPosition);
@@ -189,6 +211,7 @@ export class ImmersiveMapCameraRuntime {
       this.currentCameraConstraints(cameraState),
       this.presentationStateResolver.isSphericalSurfaceActive(cameraState),
       renderCamera.planningZoom,
+      this.cameraPaddingValue,
     );
   }
 
@@ -377,6 +400,7 @@ export class ImmersiveMapCameraRuntime {
       after: stateAfter,
       resolve: (state) => this.presentationStateResolver.resolve(state),
       anchorFactor: this.settings.camera.zoomAnchorFactor,
+      centerOffset: CameraPadding.centerOffset(this.cameraPaddingValue),
     });
   }
 

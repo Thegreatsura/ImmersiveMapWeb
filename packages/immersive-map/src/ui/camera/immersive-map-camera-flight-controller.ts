@@ -5,6 +5,7 @@ import { CameraFlightAnimator, type ResolvedCameraFlightRouteStyle } from "../..
 import type { CameraFlightOptions, CameraFlightRouteStyle, ImmersiveMapCameraPosition } from "../../camera/immersive-map-camera-position.ts";
 import { ImmersiveMapCameraState } from "../../camera/immersive-map-camera-state.ts";
 import { CameraFlightSpline } from "../../camera/camera-flight-spline.ts";
+import type { CameraPadding } from "../../configuration/camera-settings.ts";
 import type { CameraRenderRequests } from "../render-loop-pacing.ts";
 import type { CameraCompletion } from "./immersive-map-camera-controller.ts";
 import type { ImmersiveMapCameraRuntime } from "./immersive-map-camera-runtime.ts";
@@ -24,6 +25,7 @@ export interface CameraAnimationOwner {
 export class ImmersiveMapCameraFlightController {
   private readonly animator = new CameraFlightAnimator();
   private targetPosition: ImmersiveMapCameraPosition | null = null;
+  private targetPadding: CameraPadding | null = null;
   private completion: CameraCompletion | null = null;
 
   constructor(
@@ -37,7 +39,8 @@ export class ImmersiveMapCameraFlightController {
     return this.animator.isActive;
   }
 
-  start(cameraPosition: ImmersiveMapCameraPosition, options: CameraFlightOptions, completion: CameraCompletion | null, currentTime: number): void {
+  /** `padding` is the camera padding the flight ends with, null to keep the one the camera has. */
+  start(cameraPosition: ImmersiveMapCameraPosition, options: CameraFlightOptions, completion: CameraCompletion | null, currentTime: number, padding: CameraPadding | null = null): void {
     const startState = this.cameraRuntime.currentCameraState();
     if (startState === null) {
       completion?.(false);
@@ -46,7 +49,10 @@ export class ImmersiveMapCameraFlightController {
 
     this.owner.cancelAnimations();
     const targetState = ImmersiveMapCameraState.fromPosition(cameraPosition, this.cameraRuntime.currentSettings.camera);
+    const startPadding = this.cameraRuntime.cameraPadding;
+    const endPadding = padding ?? startPadding;
     if (options.duration <= 0) {
+      this.cameraRuntime.setCameraPadding(endPadding);
       this.applyFinalCameraPosition(cameraPosition);
       completion?.(true);
       return;
@@ -54,13 +60,15 @@ export class ImmersiveMapCameraFlightController {
 
     const routeStyle = this.resolveRouteStyle(options.routeStyle, startState, targetState);
     const spline = CameraFlightSpline.make(startState, targetState, options, this.cameraRuntime.currentSettings.camera);
-    if (!this.animator.start(startState, targetState, options.duration, routeStyle, options.altitudeStyle, currentTime, spline)) {
+    if (!this.animator.start(startState, targetState, options.duration, routeStyle, options.altitudeStyle, currentTime, spline, startPadding, endPadding)) {
+      this.cameraRuntime.setCameraPadding(endPadding);
       this.applyFinalCameraPosition(cameraPosition);
       completion?.(true);
       return;
     }
 
     this.targetPosition = cameraPosition;
+    this.targetPadding = endPadding;
     this.completion = completion;
     this.owner.refreshRenderingState();
     this.render.requestFrame();
@@ -77,6 +85,7 @@ export class ImmersiveMapCameraFlightController {
     } else {
       this.completion = null;
       this.targetPosition = null;
+      this.targetPadding = null;
       this.owner.refreshRenderingState();
     }
   }
@@ -95,11 +104,13 @@ export class ImmersiveMapCameraFlightController {
       this.owner.refreshRenderingState();
       return;
     }
+    this.cameraRuntime.setCameraPadding(step.padding);
     this.cameraRuntime.setCameraState(step.cameraState);
     if (!step.didFinish) {
       this.owner.refreshRenderingState();
       return;
     }
+    if (this.targetPadding !== null) this.cameraRuntime.setCameraPadding(this.targetPadding);
     if (this.targetPosition !== null) {
       this.applyFinalCameraPosition(this.targetPosition);
     }
@@ -110,6 +121,7 @@ export class ImmersiveMapCameraFlightController {
     this.animator.cancel();
     this.completion = null;
     this.targetPosition = null;
+    this.targetPadding = null;
     this.owner.refreshRenderingState();
   }
 
@@ -139,6 +151,7 @@ export class ImmersiveMapCameraFlightController {
     const completion = this.completion;
     this.completion = null;
     this.targetPosition = null;
+    this.targetPadding = null;
     this.owner.refreshRenderingState();
     completion?.(success);
   }

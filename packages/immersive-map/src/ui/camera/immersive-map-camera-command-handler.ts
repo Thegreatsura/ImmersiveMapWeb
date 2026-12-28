@@ -3,7 +3,7 @@
 
 import type { ImmersiveMapCameraPosition } from "../../camera/immersive-map-camera-position.ts";
 import type { ImmersiveMapCameraAnimationRuntime } from "./immersive-map-camera-animation-runtime.ts";
-import type { ImmersiveMapCameraCommand } from "./immersive-map-camera-controller.ts";
+import type { ImmersiveMapCameraCommand, ImmersiveMapCameraJumpOptions } from "./immersive-map-camera-controller.ts";
 import type { ImmersiveMapCameraRuntime } from "./immersive-map-camera-runtime.ts";
 import type { ImmersiveMapInteractionRuntime } from "./immersive-map-interaction-runtime.ts";
 
@@ -45,6 +45,10 @@ export class ImmersiveMapCameraCommandHandler {
     };
   }
 
+  private applyJumpPadding({ padding }: ImmersiveMapCameraJumpOptions): void {
+    if (padding !== undefined) this.cameraRuntime.setCameraPadding(padding);
+  }
+
   handle(command: ImmersiveMapCameraCommand): void {
     switch (command.kind) {
       case "jump":
@@ -59,15 +63,17 @@ export class ImmersiveMapCameraCommandHandler {
         if (command.options.yieldsToGestures) {
           // The app's own motion stops; the gestures' easing and inertia go on.
           this.cameraAnimationRuntime.cancelCameraMovements();
+          this.applyJumpPadding(command.options);
           this.cameraRuntime.setCameraPosition(this.yieldedPosition(command.position));
         } else {
           this.cameraAnimationRuntime.cancelAnimations();
+          this.applyJumpPadding(command.options);
           this.cameraRuntime.setCameraPosition(command.position);
         }
         this.cameraRuntime.noteExternalCameraDrive();
         break;
       case "fly":
-        this.cameraAnimationRuntime.startCameraFlight(command.position, command.options, command.completion);
+        this.cameraAnimationRuntime.startCameraFlight(command.position, command.options, command.completion, undefined, command.padding);
         break;
       case "follow":
         this.cameraAnimationRuntime.startCameraPathFollow(command.path, command.duration, command.curve, command.options, command.completion);

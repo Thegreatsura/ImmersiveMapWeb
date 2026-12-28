@@ -37,6 +37,9 @@ interface Fingerprint {
   pitch: number;
   drawWidth: number;
   drawHeight: number;
+  /** The camera padding moves the view over the ground with the camera where it was. */
+  centerOffsetX: number;
+  centerOffsetY: number;
   targetZoom: number;
   rules: FlatRingRules;
   flat: boolean;
@@ -121,6 +124,8 @@ export class FrameVisibilityResolver {
       print.pitch === camera.pitch &&
       print.drawWidth === inputs.cameraFrameState.drawWidth &&
       print.drawHeight === inputs.cameraFrameState.drawHeight &&
+      print.centerOffsetX === inputs.cameraFrameState.cameraMatrices.centerOffsetNdc[0] &&
+      print.centerOffsetY === inputs.cameraFrameState.cameraMatrices.centerOffsetNdc[1] &&
       print.targetZoom === targetZoom &&
       FlatRingRules.equals(print.rules, rules) &&
       print.flat === (inputs.resolvedPresentation.renderSurfaceMode === "flat") &&
@@ -146,6 +151,8 @@ export class FrameVisibilityResolver {
       pitch: camera.pitch,
       drawWidth: inputs.cameraFrameState.drawWidth,
       drawHeight: inputs.cameraFrameState.drawHeight,
+      centerOffsetX: inputs.cameraFrameState.cameraMatrices.centerOffsetNdc[0],
+      centerOffsetY: inputs.cameraFrameState.cameraMatrices.centerOffsetNdc[1],
       targetZoom,
       rules,
       flat: inputs.resolvedPresentation.renderSurfaceMode === "flat",

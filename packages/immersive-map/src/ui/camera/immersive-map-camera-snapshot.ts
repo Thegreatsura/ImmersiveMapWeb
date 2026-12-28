@@ -3,6 +3,7 @@
 
 import type { CameraConstraints } from "../../camera/camera-constraint-resolver.ts";
 import type { ImmersiveMapCameraPosition } from "../../camera/immersive-map-camera-position.ts";
+import { CameraPadding } from "../../configuration/camera-settings.ts";
 
 /** A closed range of an angle, in radians, `minimum <= maximum` whatever order it was given in. */
 export class ImmersiveMapCameraAngleLimits {
@@ -69,6 +70,8 @@ export class ImmersiveMapCameraSnapshot {
    * to it off the relief.
    */
   readonly planningZoom: number;
+  /** The camera's padding as the frame draws it: through a flight, the padding of the moment. */
+  readonly padding: CameraPadding;
 
   constructor(
     position: ImmersiveMapCameraPosition,
@@ -76,7 +79,9 @@ export class ImmersiveMapCameraSnapshot {
     pitchLimits: ImmersiveMapCameraAngleLimits,
     isSphericalSurfaceActive: boolean,
     planningZoom: number | null = null,
+    padding: CameraPadding = CameraPadding.zero,
   ) {
+    this.padding = padding;
     this.position = position;
     this.bearingLimits = bearingLimits;
     this.pitchLimits = pitchLimits;
@@ -109,7 +114,8 @@ export class ImmersiveMapCameraSnapshot {
       this.pitchLimits.minimum === other.pitchLimits.minimum &&
       this.pitchLimits.maximum === other.pitchLimits.maximum &&
       this.isSphericalSurfaceActive === other.isSphericalSurfaceActive &&
-      this.planningZoom === other.planningZoom
+      this.planningZoom === other.planningZoom &&
+      CameraPadding.equals(this.padding, other.padding)
     );
   }
 }
@@ -121,10 +127,11 @@ export const ImmersiveMapCameraSnapshotResolver = {
     constraints: CameraConstraints,
     isSphericalSurfaceActive: boolean,
     planningZoom: number | null = null,
+    padding: CameraPadding = CameraPadding.zero,
   ): ImmersiveMapCameraSnapshot {
     const bearingLimits = new ImmersiveMapCameraBearingLimits(constraints.bearing.maximumAbsoluteBearing ?? Math.PI);
     const pitchLimits = new ImmersiveMapCameraAngleLimits(constraints.pitch.clampedMinimumPitch, constraints.pitch.clampedMaximumPitch);
     const unclamped = new ImmersiveMapCameraSnapshot(position, bearingLimits, pitchLimits, isSphericalSurfaceActive);
-    return new ImmersiveMapCameraSnapshot(unclamped.clampedPosition(position), bearingLimits, pitchLimits, isSphericalSurfaceActive, planningZoom);
+    return new ImmersiveMapCameraSnapshot(unclamped.clampedPosition(position), bearingLimits, pitchLimits, isSphericalSurfaceActive, planningZoom, padding);
   },
 } as const;

@@ -148,6 +148,27 @@ describe("ZoomAnchorMath", () => {
     expect(compensatedCenter(before, { ...before, zoom: 1.3 }, [5, 5])).toEqual(before.centerWorldMercator);
   });
 
+  test("a camera padding moves the still point with the picture, on the plane and on the globe", () => {
+    const centerOffset: Vec2 = [0, -120];
+    for (const [zoom, pitch] of [[15.3, 0.8], [2, 0]] as const) {
+      const before = { ...makeCameraState(50, 20, zoom), pitch };
+      const input = {
+        viewportSize: viewport,
+        before,
+        after: { ...before, zoom: zoom + 0.5 },
+        resolve: (state: ImmersiveMapCameraState) => PresentationStateResolver.resolve(state, daySettings.data.presentation),
+        anchorFactor: 1,
+      };
+      // The padded centre holds still, and a point off it moves the camera as the same point off the middle does.
+      expect(ZoomAnchorMath.compensatedCenterWorldMercator({ ...input, anchorPoint: [400, 180], centerOffset })).toEqual(before.centerWorldMercator);
+      const plain = ZoomAnchorMath.compensatedCenterWorldMercator({ ...input, anchorPoint: [460, 330] });
+      const padded = ZoomAnchorMath.compensatedCenterWorldMercator({ ...input, anchorPoint: [460, 210], centerOffset });
+      expect(plain).not.toEqual(before.centerWorldMercator);
+      expect(padded[0]).toBeCloseTo(plain[0], 6);
+      expect(padded[1]).toBeCloseTo(plain[1], 6);
+    }
+  });
+
   test("an anchor factor of zero keeps the center", () => {
     const stateBefore = makeCameraState(55.75, 37.61, 15.0);
     const center = compensatedCenter(stateBefore, { ...stateBefore, zoom: 16.0 }, [600, 150], 0.0);

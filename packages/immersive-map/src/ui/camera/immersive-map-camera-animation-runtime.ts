@@ -6,6 +6,7 @@ import { CameraBearingFollow, CameraBearingFollowConfiguration } from "../../cam
 import { CameraPitchFollow, CameraPitchFollowConfiguration } from "../../camera/camera-pitch-follow.ts";
 import { GlobeUprightPull } from "../../camera/globe-upright-pull.ts";
 import type { CameraFlightOptions, ImmersiveMapCameraPosition } from "../../camera/immersive-map-camera-position.ts";
+import type { CameraPadding } from "../../configuration/camera-settings.ts";
 import type { ImmersiveMapGeoPath } from "../../geo/immersive-map-geo-path.ts";
 import type { ImmersiveMapPathAnimationCurve } from "../../geo/immersive-map-path-animation-curve.ts";
 import { GlobeCameraPanInertiaMath } from "../../math/globe-camera-pan-inertia-math.ts";
@@ -199,8 +200,14 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
     this.refreshRenderingState();
   }
 
-  startCameraFlight(cameraPosition: ImmersiveMapCameraPosition, options: CameraFlightOptions, completion: CameraCompletion | null, currentTime: number = this.now()): void {
-    this.flightController.start(cameraPosition, options, completion, currentTime);
+  startCameraFlight(
+    cameraPosition: ImmersiveMapCameraPosition,
+    options: CameraFlightOptions,
+    completion: CameraCompletion | null,
+    currentTime: number = this.now(),
+    padding: CameraPadding | null = null,
+  ): void {
+    this.flightController.start(cameraPosition, options, completion, currentTime, padding);
   }
 
   cancelCameraFlight(notifyCompletion = true): void {

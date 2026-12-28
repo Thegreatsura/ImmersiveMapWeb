@@ -21,6 +21,8 @@ export interface ZoomAnchorInput {
   readonly resolve: (state: ImmersiveMapCameraState) => ResolvedPresentationState;
   /** 0 zooms into the screen centre, 1 keeps the point under the cursor fixed. */
   readonly anchorFactor: number;
+  /** Where the point the camera looks at is drawn from the middle of the view, in CSS pixels, x right and y down (`CameraPadding.centerOffset`). */
+  readonly centerOffset?: Vec2;
 }
 
 const halfFovTangent = Math.tan(RenderCamera.verticalFovRadians / 2);
@@ -32,8 +34,10 @@ export const ZoomAnchorMath = {
     const center = before.centerWorldMercator;
     if (!(width > 0 && height > 0 && anchorFactor > 0) || before.zoom === after.zoom) return center;
 
-    const x = anchorPoint[0] - width / 2;
-    const y = height / 2 - anchorPoint[1];
+    // From the point the camera looks at, the middle moved by the padding, y up.
+    const [offsetX, offsetY] = input.centerOffset ?? [0, 0];
+    const x = anchorPoint[0] - width / 2 - offsetX;
+    const y = height / 2 + offsetY - anchorPoint[1];
     if (!Number.isFinite(x) || !Number.isFinite(y) || (x === 0 && y === 0)) return center;
 
     const start = resolve(before);
@@ -88,7 +92,8 @@ function globeCenter(input: ZoomAnchorInput, start: ResolvedPresentationState): 
   const [width, height] = input.viewportSize;
   const pixel: Vec2 = [input.anchorPoint[0], height - input.anchorPoint[1]];
   const camera = new RenderCamera();
-  camera.recalculateProjection(width / height);
+  const [offsetX, offsetY] = input.centerOffset ?? [0, 0];
+  camera.recalculateProjection(width / height, [(2 * offsetX) / width, (-2 * offsetY) / height]);
   const pose = new RenderCameraPoseResolver();
   function projection(view: ResolvedPresentationState): GeoScreenProjectionFrameConstants {
     pose.requestUpdate();

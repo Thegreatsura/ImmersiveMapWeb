@@ -164,9 +164,11 @@ export interface CameraBounds {
  * inset by the padding. A map under a bottom sheet gives the sheet's height
  * as `bottom`, and the map's centre is then the centre of what the sheet
  * leaves uncovered. The whole view is still drawn: the padding moves the
- * centre, it clips nothing. A style file holds it for every engine. This
- * engine keeps the value and writes it back, and its camera does not read
- * it yet.
+ * centre, it clips nothing. A padding larger than the view puts the centre
+ * outside it, and a negative side moves it the other way.
+ *
+ * The settings' own applies when the map opens and when it changes.
+ * `ImmersiveMapCameraController.jump` and `fly` set another.
  */
 export interface CameraPadding {
   readonly top: number;
@@ -174,6 +176,26 @@ export interface CameraPadding {
   readonly bottom: number;
   readonly right: number;
 }
+
+export const CameraPadding = {
+  zero: Object.freeze({ top: 0, left: 0, bottom: 0, right: 0 }) as CameraPadding,
+
+  /** Where the padded centre lies from the centre of the view, in points, x to the right and y down. */
+  centerOffset(padding: CameraPadding): [number, number] {
+    const side = (value: number) => (Number.isFinite(value) ? value : 0);
+    return [(side(padding.left) - side(padding.right)) / 2, (side(padding.top) - side(padding.bottom)) / 2];
+  },
+
+  equals(a: CameraPadding, b: CameraPadding): boolean {
+    return a.top === b.top && a.left === b.left && a.bottom === b.bottom && a.right === b.right;
+  },
+
+  /** The padding a share of the way from `start` to `end`, what a flight animates. */
+  interpolated(start: CameraPadding, end: CameraPadding, progress: number): CameraPadding {
+    const mix = (from: number, to: number) => from + (to - from) * progress;
+    return { top: mix(start.top, end.top), left: mix(start.left, end.left), bottom: mix(start.bottom, end.bottom), right: mix(start.right, end.right) };
+  },
+} as const;
 
 export interface CameraSettings {
   /** The highest pitch the camera can reach, in radians from straight down: 85 degrees in the day's file. */
