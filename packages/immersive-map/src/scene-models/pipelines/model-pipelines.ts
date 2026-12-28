@@ -262,7 +262,14 @@ export class ModelPipelines {
       label: `${compact ? "compact " : ""}model tile${clips ? " clipped" : ""}`,
       layout: compact ? compactTileLayout : tileLayout,
       vertex: { module: tileModule, ...stageEntry(tileCode, compact ? "compactModelTileVertex" : "modelTileVertex", { kModelTileClipsBelowGround: clips ? 1 : 0 }), buffers: [compact ? compactModelTileVertexLayout : modelTileVertexLayout] },
-      fragment: { module: tileModule, ...stageEntry(tileCode, compact ? "compactModelTileFragment" : "modelTileFragment", { kModelTileClipsBelowGround: clips ? 1 : 0 }), targets: [{ format: colorFormat }] },
+      fragment: {
+        module: tileModule,
+        ...stageEntry(tileCode, compact ? "compactModelTileFragment" : "modelTileFragment", {
+          kModelTileClipsBelowGround: clips ? 1 : 0,
+          kAdaptiveWindowDetail: 1,
+        }),
+        targets: [{ format: colorFormat }],
+      },
       primitive: opaque,
       depthStencil: surfaceMask(depthStencilFormat),
       multisample,

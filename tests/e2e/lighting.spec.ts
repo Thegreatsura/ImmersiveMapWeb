@@ -12,13 +12,13 @@ import { mat4Identity } from "../../packages/immersive-map/src/math/matrix.ts";
 test("street contact stays visible while distant shadows lighten", async ({ page }) => {
   const source = (name: string) => readFileSync(resolve(import.meta.dirname, "../../packages/immersive-map/src/shadows/shaders", name), "utf8");
   const shader = source("shadow.wgsl") + source("ground-shadow-mask.wgsl") + `
-@group(0) @binding(5) var<storage, read_write> result: array<vec4f, 3>;
+@group(0) @binding(7) var<storage, read_write> result: array<vec4f, 3>;
 
 @compute @workgroup_size(1)
 fn probe() {
     let wall = vec3f(1.0, 0.0, 0.0);
     let roof = vec3f(0.0, 0.0, 1.0);
-    result[0] = vec4f(wallBaseShade(wall, 0.0), wallBaseShade(wall, 30.0), wallBaseShade(wall, 300.0), wallBaseShade(roof, 0.0));
+    result[0] = vec4f(wallBaseShade(wall, 0.0, kWallUnknownMeters), wallBaseShade(wall, 30.0, kWallUnknownMeters), wallBaseShade(wall, 300.0, kWallUnknownMeters), wallBaseShade(roof, 0.0, kWallUnknownMeters));
     // The depth plane is at 0.25. Both test matrices map a metre to 1/1024.
     for (var i = 0u; i < 4u; i++) {
         let metres = array<f32, 4>(4.0, 100.0, 450.0, -60.0)[i];
@@ -61,7 +61,7 @@ fn probe() {
           { binding: 2, resource: texture.createView({ dimension: "2d-array" }) },
           { binding: 3, resource: device.createSampler({ compare: "less-equal", minFilter: "linear", magFilter: "linear" }) },
           { binding: 4, resource: device.createSampler() },
-          { binding: 5, resource: { buffer: output } },
+          { binding: 7, resource: { buffer: output } },
         ],
       }));
       pass.dispatchWorkgroups(1);
