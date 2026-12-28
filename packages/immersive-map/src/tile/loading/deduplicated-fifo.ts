@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * A bounded FIFO of tiles without duplicates. When full, a push overwrites
- * the oldest element, as the Swift `FIFOStack` does.
+ * A bounded FIFO of tiles without duplicates, the Swift `PendingTileQueue`.
+ * A request's tiles come most needed first, so a full queue takes no more:
+ * what it refuses is needed less than everything that waits.
  */
 
 import { type Tile, tileKey } from "../tile.ts";
@@ -25,20 +26,14 @@ export class DeduplicatedTilesFIFO {
     return this.size;
   }
 
+  /** Puts the tile at the end and says whether it did: false for a tile that already waits, and on a full queue. */
   enqueue(tile: Tile): boolean {
     const key = tileKey(tile);
-    if (this.enqueued.has(key)) return false;
+    if (this.size === this.capacity || this.enqueued.has(key)) return false;
     this.enqueued.add(key);
-    const overwritten = this.size === this.capacity ? this.elements[this.head] : undefined;
     this.elements[this.tail] = tile;
     this.tail = (this.tail + 1) % this.capacity;
-    if (this.size < this.capacity) {
-      this.size++;
-    } else {
-      this.head = (this.head + 1) % this.capacity;
-      // The overwritten tile is no longer queued.
-      if (overwritten) this.enqueued.delete(tileKey(overwritten));
-    }
+    this.size++;
     return true;
   }
 

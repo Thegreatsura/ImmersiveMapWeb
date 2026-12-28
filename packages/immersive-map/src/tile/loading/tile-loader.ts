@@ -333,8 +333,7 @@ export class TileLoader<Handle> {
     const inFlight = this.usesDiskStage ? this.diskInFlight : this.networkInFlight;
     const limit = this.usesDiskStage ? this.maxDiskLoads : this.maxFetches;
     if (inFlight >= limit) {
-      this.pending.enqueue(tile);
-      this.statusObserver?.recordSchedulerEnqueued?.(tile, inFlight);
+      if (this.pending.enqueue(tile)) this.statusObserver?.recordSchedulerEnqueued?.(tile, inFlight);
       return;
     }
     this.createLoadTask(tile);
