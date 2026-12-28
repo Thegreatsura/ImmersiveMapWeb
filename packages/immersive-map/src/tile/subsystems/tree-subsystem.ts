@@ -142,7 +142,7 @@ export class TreeSubsystem implements RenderSubsystem {
     const zoom = context.planningZoom;
     this.zoom = zoom;
     const settings = this.treeSettings();
-    const isRaised = settings.isEnabled && renderSurfaceMode === "flat" && zoom >= Math.max(settings.minimumZoom, TreeCoveragePlanner.coarsestZoom);
+    const isRaised = settings.isEnabled && renderSurfaceMode === "flat" && zoom >= settings.minimumZoom;
     const drawn = isRaised ? treePlacements.filter((p) => treeInstances(p.resident.gpu) !== undefined) : [];
     this.rise.advance(
       drawn.map((p) => p.placeIn),

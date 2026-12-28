@@ -187,8 +187,9 @@ export class ShadowFrameRuntime {
         ...(region === undefined ? {} : { encodeFirst: (pass: GPURenderPassEncoder) => this.resources.encodeRegionClear(pass, region.scissor) }),
       });
     }
-    // The ground shade's heights, drawn again when their window or a caster changed.
-    const shade = hasBuildingCasters ? this.shadeWindow(state, frame) : undefined;
+    // The ground shade's heights, drawn again when their window or a caster
+    // changed. A frame with the shadow pass has the shade, whatever casts in it.
+    const shade = this.shadeWindow(state, frame);
     let groundShadeProjectionView: Mat4 | undefined;
     let groundShadeFilter: ShadowPassPlan["groundShadeFilter"];
     if (shade !== undefined) {
