@@ -18,6 +18,7 @@
 import { pyramidNeighbours as neighbours, pyramidSquares as squares, pyramidWithoutPastCoarsest as withoutPastCoarsest } from "../../wasm/frame_wasm/frame_wasm.js";
 import type { Vec3 } from "../../math/vec.ts";
 import type { FlatRenderState } from "../../presentation/resolved-presentation-state.ts";
+import type { VisibleContentState } from "../visibility/visible-content-state.ts";
 import type { VisibleTile } from "./place-tile.ts";
 
 /** The zooms a pyramid has tiles at. A closer camera sees the deepest. */
@@ -93,4 +94,39 @@ function viewOf({ eye, flatRenderState }: PyramidDistance): Float64Array {
 export function pyramidNeighbours(tiles: readonly VisibleTile[], baseZoom: number, center: readonly [x: number, y: number], reach: number | undefined): VisibleTile[] {
   if (tiles.length === 0) return [];
   return readSquares(neighbours(flatSquares(tiles), baseZoom, center[0], center[1], reach ?? -1));
+}
+
+/**
+ * How many zooms past the coarsest tiles of a pyramid the distance may want
+ * before what the pyramid draws gives way: the coarsest tiles still draw
+ * where they are up to twice too fine for the screen
+ * (`pyramidWithoutPastCoarsest`).
+ */
+export const zoomsPastCoarsestDrawn = 1;
+
+/** What a frame's tiles of a pyramid are found by, the frame's coverage. */
+export type PyramidCoverageView = Pick<VisibleContentState, "visibleTiles" | "tileZoomLevel" | "center" | "flatRingBands">;
+
+/**
+ * The tiles next to `squares`, the frame's own (`pyramidNeighbours`). They
+ * end with the last ring that has tiles of the pyramid.
+ */
+export function pyramidFrameNeighbours(squares: readonly VisibleTile[], { tileZoomLevel, center, flatRingBands }: PyramidCoverageView, zooms: PyramidZooms): VisibleTile[] {
+  const reach = flatRingBands.filter((band) => band.zoom >= zooms.coarsest).at(-1)?.distance;
+  return pyramidNeighbours(squares, tileZoomLevel, [Math.floor(center.tileX), Math.floor(center.tileY)], reach);
+}
+
+/**
+ * The tiles a frame wants of a pyramid whose objects reach over their tiles'
+ * edges (the road tiles'): the ones over the ground in view, in the
+ * coverage's own order (finest first, which is nearest first), and after
+ * them the ones next to those. `last` are the tiles the last frame wanted.
+ * Past the distance that wants tiles coarser than any there are
+ * (`zoomsPastCoarsestDrawn`), none is wanted.
+ */
+export function pyramidWantedTiles(view: PyramidCoverageView, cameraZoom: number, distance: Omit<PyramidDistance, "coarsest">, last: readonly VisibleTile[], zooms: PyramidZooms): VisibleTile[] {
+  const pyramidDistance = { ...distance, coarsest: zooms.coarsest };
+  const squares = pyramidSquares(view.visibleTiles, view.tileZoomLevel, cameraZoom, zooms, pyramidDistance, last);
+  const wanted = [...squares, ...pyramidFrameNeighbours(squares, view, zooms)];
+  return pyramidWithoutPastCoarsest(wanted, zoomsPastCoarsestDrawn, cameraZoom, pyramidDistance, last);
 }

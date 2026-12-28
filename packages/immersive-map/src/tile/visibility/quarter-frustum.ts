@@ -63,17 +63,28 @@ export function quartersOutsideDisc(originX: number, originY: number, size: numb
   return outside & quartersAll;
 }
 
-/** Whether the box may show: false only when its eight corners lie past one plane of the clip volume. */
+/** Whether the box over a square of the ground may show, from the ground up to `ceiling`. */
 function boxInView(m: Mat4, x0: number, y0: number, side: number, ceiling: number): boolean {
+  return boxMayShow(m, x0, y0, 0, x0 + side, y0 + side, ceiling);
+}
+
+/**
+ * Whether a box of the flat world may show, from its minimum to its
+ * maximum: false only when its eight corners lie past one side of the clip
+ * volume, or all behind the eye. The depth is not tested: a caster nearer
+ * than a light's window still casts into it, and a model is drawn nearer
+ * than it stands.
+ */
+export function boxMayShow(m: Mat4, x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): boolean {
   let left = 0;
   let right = 0;
   let below = 0;
   let above = 0;
   let behind = 0;
   for (let corner = 0; corner < 8; corner++) {
-    const x = x0 + (corner & 1) * side;
-    const y = y0 + ((corner >> 1) & 1) * side;
-    const z = (corner >> 2) * ceiling;
+    const x = (corner & 1) === 0 ? x0 : x1;
+    const y = ((corner >> 1) & 1) === 0 ? y0 : y1;
+    const z = corner >> 2 === 0 ? z0 : z1;
     const cx = m[0]! * x + m[4]! * y + m[8]! * z + m[12]!;
     const cy = m[1]! * x + m[5]! * y + m[9]! * z + m[13]!;
     const cw = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;

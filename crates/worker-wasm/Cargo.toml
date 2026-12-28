@@ -14,5 +14,6 @@ wasm-bindgen.workspace = true
 js-sys.workspace = true
 ground-relief.workspace = true
 map-worker.workspace = true
+model-tile.workspace = true
 text-layout.workspace = true
 system-glyphs.workspace = true

@@ -13,7 +13,7 @@ import { TileSourceStencilPriority } from "../tile/drawers/depth-rank.ts";
 import { SceneModelVertexLayout as AssetVertexLayout } from "./asset/scene-model-asset-data.ts";
 import { ModelTileLightingUniform } from "./model-tiles/lighting/model-tile-lighting-uniform.ts";
 import { ModelTileFrameLighting } from "./model-tiles/lighting/model-tile-frame-lighting.ts";
-import { COMPACT_MODEL_TILE_VERTEX_STRIDE, MODEL_TILE_VERTEX_STRIDE, SCENE_MODEL_DRAW_BYTES, SceneModelVertexLayout } from "./pipelines/model-pipelines.ts";
+import { MODEL_TILE_VERTEX_STRIDE, SCENE_MODEL_DRAW_BYTES, SceneModelVertexLayout } from "./pipelines/model-pipelines.ts";
 import modelTileSource from "./shaders/model-tile.wgsl?raw";
 import sceneModelSource from "./shaders/scene-model.wgsl?raw";
 
@@ -64,9 +64,11 @@ describe("the models' GPU contracts", () => {
     expect(AssetVertexLayout.uvOffset).toBe(SceneModelVertexLayout.uvOffset);
   });
 
-  test("a model tile vertex is the format's 16 bytes", () => {
-    expect(MODEL_TILE_VERTEX_STRIDE).toBe(16);
-    expect(COMPACT_MODEL_TILE_VERTEX_STRIDE, "version 7").toBe(20);
+  test("a model tile vertex is the format's 24 bytes, the last of them its model's height", () => {
+    expect(MODEL_TILE_VERTEX_STRIDE).toBe(24);
+    expect(structFields(modelTileSource, "CompactModelTileVertexIn").at(-1)).toBe("@location(5) modelMeters: vec2u");
+    // A tile is one draw: the height is the vertex's, and no draw says it.
+    expect(modelTileSource).not.toContain("kModelDrawRecordBits");
   });
 
   test("the ground hole bit sits outside every other stencil use", () => {

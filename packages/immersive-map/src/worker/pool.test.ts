@@ -133,5 +133,10 @@ describe("WorkerTilePipeline", () => {
     const worker = FakeWorker.made[asked[0]!.length === 2 ? 0 : 1]!;
     for (const message of asked.flat()) worker.dispatchEvent(new MessageEvent("message", { data: { type: "building", id: (message as { id: number }).id, answer: { kind: "missing" } } }));
     await expect(Promise.all(loads)).resolves.toEqual([{ kind: "missing" }, { kind: "missing" }]);
+    // After a refresh: the source is asked past what it answered before, by the ETag of the tile held.
+    workers.setBuildingSource(source, true);
+    expect(FakeWorker.made.map((made) => made.posted.at(-1))).toEqual([{ type: "buildingSource", source, revalidates: true }, { type: "buildingSource", source, revalidates: true }]);
+    void workers.loadBuilding(tile, { sourceETag: '"t1"' });
+    expect(worker.posted.at(-1)).toMatchObject({ type: "building", tile, held: { sourceETag: '"t1"' } });
   });
 });

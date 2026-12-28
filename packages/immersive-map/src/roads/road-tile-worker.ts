@@ -5,7 +5,7 @@
 
 /**
  * The road tile worker: a tile comes from the disk cache or from its source
- * (`serveVersionedTiles`, as the model tiles do) and is decoded and checked
+ * (`serveVersionedTiles`) and is decoded and checked
  * in the worker's own Wasm (crates/model-wasm, `decodeRoadTile`, the core's
  * `road-tile`). What goes back is the tile as the GPU takes it, each block
  * transferred.

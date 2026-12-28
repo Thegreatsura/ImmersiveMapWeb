@@ -5,8 +5,9 @@
 // fixtures/ (git-ignored), so neither ever touches the network. Run once:
 //   node scripts/fetch-fixtures.mjs
 // The map tiles are stored as the archive serves them (gzip), the terrain
-// tiles as Mapterhorn serves them (WebP), the model tiles inflated (the
-// bytes the model tile decoder reads). fixtures/manifest.json lists all.
+// tiles as Mapterhorn serves them (WebP), the building tiles, which carry
+// the models of their place, inflated (the bytes the building tile parser
+// reads). fixtures/manifest.json lists all.
 
 import { execFile } from "node:child_process";
 import { mkdir, readFile, writeFile, access } from "node:fs/promises";
@@ -18,8 +19,8 @@ import init, { Archive, LocateKind } from "../packages/immersive-map/src/wasm/wo
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ARCHIVE = "https://tiles.immersivemap.dev/20260922.pmtiles";
 const TERRAIN = "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp";
-// The hosted model tiles, by address. The fixtures take zoom 14 alone, so their models show on the ground the map shows at zoom 14 and nowhere else.
-const MODELS = "https://tiles.immersivemap.dev/models/{z}/{x}/{y}.tile";
+// The hosted building tiles, by address, each with its models in it. The fixtures take zoom 14 alone, so their buildings and models show on the ground the map shows at zoom 14 and nowhere else.
+const BUILDINGS = "https://tiles.immersivemap.dev/buildings/2/{z}/{x}/{y}.mvt";
 const out = join(root, "fixtures");
 
 function tileAt(lon, lat, z) {
@@ -60,9 +61,9 @@ const mapTiles = [
 ];
 const terrainTiles = [...block("zermatt-terrain", 7.653, 45.977, [10, 11, 12], 1)];
 // The Kremlin, the heaviest geometry, and the tile north of it.
-const modelTiles = [
-  { set: "moscow-models", z: 14, x: 9904, y: 5120 },
-  { set: "kremlin-models", z: 14, x: 9904, y: 5121 },
+const buildingTiles = [
+  { set: "moscow-buildings", z: 14, x: 9904, y: 5120 },
+  { set: "kremlin-buildings", z: 14, x: 9904, y: 5121 },
 ];
 
 async function exists(path) {
@@ -91,13 +92,13 @@ async function gunzip(bytes) {
 await init({ module_or_path: await readFile(join(root, "packages/immersive-map/src/wasm/worker_wasm/worker_wasm_bg.wasm")) });
 await mkdir(join(out, "tiles"), { recursive: true });
 await mkdir(join(out, "terrain"), { recursive: true });
-await mkdir(join(out, "models"), { recursive: true });
+await mkdir(join(out, "buildings"), { recursive: true });
 
 const head = await range(0, 16384);
 const archive = new Archive(head.subarray(0, 127));
 archive.setRoot(await gunzip(head.subarray(archive.rootOffset, archive.rootOffset + archive.rootLength)));
 
-const manifest = { archive: ARCHIVE, terrain: TERRAIN, models: MODELS, fetched: new Date().toISOString(), tiles: [], terrainTiles: [], modelTiles: [] };
+const manifest = { archive: ARCHIVE, terrain: TERRAIN, buildings: BUILDINGS, fetched: new Date().toISOString(), tiles: [], terrainTiles: [], buildingTiles: [] };
 for (const tile of mapTiles) {
   const file = `tiles/${tile.z}-${tile.x}-${tile.y}.mvt.gz`;
   if (!(await exists(join(out, file)))) {
@@ -125,18 +126,18 @@ for (const tile of terrainTiles) {
   }
   manifest.terrainTiles.push({ ...tile, file });
 }
-for (const tile of modelTiles) {
-  const file = `models/${tile.z}-${tile.x}-${tile.y}.immt`;
+for (const tile of buildingTiles) {
+  const file = `buildings/${tile.z}-${tile.x}-${tile.y}.mvt`;
   if (!(await exists(join(out, file)))) {
-    const bytes = await download(MODELS.replace("{z}", tile.z).replace("{x}", tile.x).replace("{y}", tile.y));
-    // HTTP 204: a tile with no models.
+    const bytes = await download(BUILDINGS.replace("{z}", tile.z).replace("{x}", tile.x).replace("{y}", tile.y));
+    // HTTP 204: a tile with neither buildings nor models.
     if (bytes.length === 0) {
       console.log(`missing ${file}`);
       continue;
     }
     await writeFile(join(out, file), bytes[0] === 0x1f && bytes[1] === 0x8b ? await gunzip(bytes) : bytes);
   }
-  manifest.modelTiles.push({ ...tile, file });
+  manifest.buildingTiles.push({ ...tile, file });
 }
 await writeFile(join(out, "manifest.json"), JSON.stringify(manifest, null, 2));
-console.log(`${manifest.tiles.length} map tiles, ${manifest.terrainTiles.length} terrain tiles, ${manifest.modelTiles.length} model tiles in fixtures/`);
+console.log(`${manifest.tiles.length} map tiles, ${manifest.terrainTiles.length} terrain tiles, ${manifest.buildingTiles.length} building tiles in fixtures/`);

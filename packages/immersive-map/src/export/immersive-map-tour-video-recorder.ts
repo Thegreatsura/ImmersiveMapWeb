@@ -361,10 +361,9 @@ async function preroll(session: OffscreenExportSession, configuration: Immersive
     session.sceneTime += frameStep;
     const report = renderOrThrow(session);
     // The layers are built before the first frame, so none appears partway
-    // through the video. The model tiles too: the map's buildings under a
-    // model tile on its way wait for it, so a frame drawn before it lands
-    // has neither. Swift's video waits for the tiles and the layers alone,
-    // and only its still waits for the model meshes.
+    // through the video. The building tiles too, which bring the models
+    // with them, and the road tiles. Swift's video waits for the tiles and
+    // the layers alone, and only its still waits for the model meshes.
     const hasPendingTiles = report.requestedTiles > 0 || report.pendingLayerMeshes > 0 || report.pendingSceneModelMeshes > 0 || report.pendingBuildingTiles > 0;
     if (!hasPendingTiles && !report.labelFadeActive && !report.pinAnimationActive && !report.extrusionRiseActive) break;
     if (hasPendingTiles && !session.consumeInvalidation()) await session.waitForInvalidation(100, signal);
@@ -378,12 +377,12 @@ async function preroll(session: OffscreenExportSession, configuration: Immersive
 /**
  * Renders the frame, then, with the scene time held so the fades do not run
  * on, again whenever new tiles landed, until none is outstanding (map
- * tiles and model tiles) or the frame's readiness timeout ran out. Returns with the last render just
+ * tiles, building tiles and road tiles) or the frame's readiness timeout ran out. Returns with the last render just
  * submitted, in the caller's task, so what the last render staged is in it.
  */
 async function renderSettledFrame(session: OffscreenExportSession, configuration: ImmersiveMapVideoExportConfiguration, signal: AbortSignal): Promise<OffscreenFrameReport> {
   let report = renderOrThrow(session);
-  // A model tile is waited for as a map tile is (the buildings under it wait for it too).
+  // A building tile, which brings its models, and a road tile are waited for as a map tile is.
   const isOutstanding = (r: OffscreenFrameReport): boolean => r.requestedTiles > 0 || r.pendingSceneModelMeshes > 0 || r.pendingBuildingTiles > 0;
   if (!isOutstanding(report)) return report;
   const deadline = performance.now() + configuration.tileReadinessTimeout * 1000;

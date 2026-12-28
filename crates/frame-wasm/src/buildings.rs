@@ -93,6 +93,12 @@ impl BuildingTileContents {
         Some(BuildingTileContents { roofs, model_ranges, quarter_index_starts, index_count })
     }
 
+    /// The contents of a tile with no building, one that carries models
+    /// alone: no roof, and nothing a model stands in for.
+    pub fn empty() -> BuildingTileContents {
+        BuildingTileContents { roofs: Arc::default(), model_ranges: ModelRanges::new(), quarter_index_starts: Vec::new(), index_count: 0 }
+    }
+
     /// The indices to draw when the buildings of `models` are left out, none
     /// when the tile has none of them and draws its own.
     #[wasm_bindgen(js_name = withoutModels)]

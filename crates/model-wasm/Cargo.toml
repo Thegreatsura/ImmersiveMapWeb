@@ -3,7 +3,7 @@ name = "model-wasm"
 edition.workspace = true
 license.workspace = true
 version.workspace = true
-description = "The Wasm module of the model tile worker: the archives' directories and the decode of a model tile and of a road tile."
+description = "The Wasm module of the road tile worker: the archives' directories and the decode of a road tile."
 
 [lib]
 crate-type = ["cdylib"]
@@ -12,6 +12,4 @@ crate-type = ["cdylib"]
 pmtiles.workspace = true
 wasm-bindgen.workspace = true
 js-sys.workspace = true
-map-worker.workspace = true
-model-tile.workspace = true
 road-tile.workspace = true

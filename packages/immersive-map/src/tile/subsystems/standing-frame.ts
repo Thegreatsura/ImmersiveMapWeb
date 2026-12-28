@@ -23,6 +23,7 @@ import type { TreeStyles } from "../../style/theme.ts";
 import type { FlatResidentTile } from "../drawers/flat-map-surface-drawer.ts";
 import type { PlaceTile, VisibleTile } from "../placement/place-tile.ts";
 import { tilesShareGround } from "../tile.ts";
+import type { VisibleContentState } from "../visibility/visible-content-state.ts";
 import { BUILDING_HEIGHT_COLOR_COUNT, BUILDING_LOOK_UNIFORM_BYTES, TreeFrameUniformLayout, type StandingPipelines } from "../pipelines/standing-pipelines.ts";
 
 export interface StandingFrameState {
@@ -44,6 +45,13 @@ export interface StandingFrameState {
   readonly cameraEye: Vec3;
   /** The city's daylight on the buildings this frame, `undefined` with none: every strength zero, or the relief. */
   readonly buildingLighting?: BuildingLighting | undefined;
+  /**
+   * The rest of the frame's coverage, where the models draw
+   * (`hasModelTiles`), `undefined` where they do not: the building tiles next
+   * to those in view are wanted too then (`pyramidFrameNeighbours`), since a
+   * model reaches over its tile's edge, and its shadow further still.
+   */
+  readonly modelNeighbours?: Pick<VisibleContentState, "center" | "flatRingBands"> | undefined;
   /** The frame's clock in seconds, the rise's time. */
   readonly timeSeconds: number;
   /** The CPU camera matrix: the quarters out of its view draw nothing (`visibleQuarters`). */

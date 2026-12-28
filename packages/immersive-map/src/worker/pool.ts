@@ -23,12 +23,13 @@
  * The workers fetch and decode the relief's terrain tiles too
  * (`loadTerrain`): a terrain tile goes to a worker by its own address, as
  * it shares nothing with its neighbours. The building tiles load and parse
- * in them the same way (`loadBuilding`).
+ * in them the same way (`loadBuilding`), the models they carry with them.
  */
 
 import type { BuildingTileAnswer, BuildingTileWorkerSource } from "../buildings/building-tile-loader.ts";
 import type { SystemGlyph, SystemGlyphPicture } from "../labels/glyphs/system-glyph.ts";
 import type { LocalTile } from "../tile/loading/local-tiles.ts";
+import type { HeldVersionedTile } from "../tile/loading/versioned/versioned-tile-source.ts";
 import type { DownloadOutcome, MaterializeOutcome, PrepareOutcome, TileLoadPipeline, TileParseLayerTiming } from "../tile/loading/tile-loader.ts";
 import { type TerrainLoadRequest, type TerrainLoadResult, terrainTileURL } from "../tile/relief/store/terrain-fetch.ts";
 import { type Tile, tileKey } from "../tile/tile.ts";
@@ -219,8 +220,8 @@ export class WorkerTilePipeline implements TileLoadPipeline<DownloadHandle> {
   }
 
   /** Where the building tiles asked for from now on are read, `undefined` for nowhere. */
-  setBuildingSource(source: BuildingTileWorkerSource | undefined): void {
-    for (const worker of this.workers) worker.postMessage({ type: "buildingSource", source } satisfies ToWorker);
+  setBuildingSource(source: BuildingTileWorkerSource | undefined, revalidates = false): void {
+    for (const worker of this.workers) worker.postMessage({ type: "buildingSource", source, ...(revalidates ? { revalidates } : {}) } satisfies ToWorker);
   }
 
   /**
@@ -228,8 +229,8 @@ export class WorkerTilePipeline implements TileLoadPipeline<DownloadHandle> {
    * one worker, which knows whether the source has answered for it in this
    * session. One the app gave (`local`) is parsed as it is. Rejects when the worker is gone.
    */
-  async loadBuilding(tile: Tile, local?: LocalTile): Promise<BuildingTileAnswer> {
-    const answer = await this.call(tile, (id) => ({ type: "building", id, tile, ...(local === undefined ? {} : { local }) }), new AbortController().signal, this.ownWorkerOf(tile));
+  async loadBuilding(tile: Tile, held?: HeldVersionedTile, local?: LocalTile): Promise<BuildingTileAnswer> {
+    const answer = await this.call(tile, (id) => ({ type: "building", id, tile, ...(held === undefined ? {} : { held }), ...(local === undefined ? {} : { local }) }), new AbortController().signal, this.ownWorkerOf(tile));
     if (answer.type !== "building") throw new Error("unexpected answer");
     await this.landing;
     return answer.answer;

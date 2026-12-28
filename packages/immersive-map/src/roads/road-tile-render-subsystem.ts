@@ -8,9 +8,9 @@
  * draw a tile, under the depth, the light and the shadows the buildings and
  * the models draw under. The roads draw on the flat map only.
  *
- * Which tiles those are follows the map's rings as the model tiles do, and
- * which draw while some are on their way is the same planner's answer
- * (`planModelTiles`): a tile on its way is drawn as the loaded tile of
+ * Which tiles those are follows the map's rings (`pyramidWantedTiles`), and
+ * which draw while some are on their way is the planner's answer
+ * (`planRoadTiles`): a tile on its way is drawn as the loaded tile of
  * another zoom over its ground, or not at all.
  *
  * The tiles a frame draws are named for the map's own flat roads
@@ -44,25 +44,25 @@ import type { RenderLayer } from "../render/core/render-layer.ts";
 import type { SceneModelFrameState } from "../render/core/scene-model-frame-state.ts";
 import type { FrameContext, RenderSubsystem } from "../render/frame-engine.ts";
 import { ModelTileLightingUniform } from "../scene-models/model-tiles/lighting/model-tile-lighting-uniform.ts";
-import { type ModelTileCoverage, wantedModelTiles } from "../scene-models/model-tiles/model-tile-placement.ts";
-import { planStoredTiles } from "../scene-models/model-tiles/stored-tile-plan.ts";
 import { ShadowCascadeAtlas } from "../shadows/shadow-cascade-atlas.ts";
 import { ShadowFrameState } from "../shadows/shadow-frame-state.ts";
 import { TileSourceStencilPriority } from "../tile/drawers/depth-rank.ts";
 import type { VersionedTileStore } from "../tile/loading/versioned/versioned-tile-store.ts";
 import { type VisibleTile, visibleTileKey } from "../tile/placement/place-tile.ts";
+import { type PyramidCoverageView, pyramidWantedTiles } from "../tile/placement/pyramid-coverage.ts";
 import type { StandingFrame } from "../tile/subsystems/standing-frame.ts";
 import { type Tile, tileKey } from "../tile/tile.ts";
 import { type RoadPipelines, RoadStyleUniform, writeRoadStyle } from "./road-pipelines.ts";
 import { coveredRoadSquares } from "./road-tile-hiding.ts";
 import { type RoadTileMesh, type RoadTilePiece, roadTileGrid } from "./road-tile-mesh.ts";
 import { roadTileZooms } from "./road-tile-zooms.ts";
+import { planStoredTiles } from "./stored-tile-plan.ts";
 
 /** What the road tiles read of the frame being drawn. */
 export interface RoadTileFrameInput {
   readonly renderSurfaceMode: ViewMode;
   /** The frame's coverage, what the road tiles are asked for by. */
-  readonly visibleContent: ModelTileCoverage;
+  readonly visibleContent: PyramidCoverageView;
   readonly flatRenderState: FlatRenderState;
   /** The eye in the flat render world: the roads far from it come from coarser tiles. */
   readonly cameraEye: Vec3;
@@ -184,7 +184,7 @@ export class RoadTileRenderSubsystem implements RenderSubsystem {
     const { roads } = this.settings();
     const draws = roads.isEnabled && input.renderSurfaceMode === "flat" && context.planningZoom >= roads.minimumZoom;
     const distance = { eye: input.cameraEye, flatRenderState: input.flatRenderState, zoomDrop: roads.distanceZoomDrop };
-    const wanted = draws ? wantedModelTiles(input.visibleContent, context.planningZoom, distance, this.wantedTiles, roadTileZooms) : [];
+    const wanted = draws ? pyramidWantedTiles(input.visibleContent, context.planningZoom, distance, this.wantedTiles, roadTileZooms) : [];
     this.wantedTiles = wanted;
     const plan = planStoredTiles(store, wanted, this.shownTiles, roadTileZooms);
     this.pendingCount = plan.pendingCount;

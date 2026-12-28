@@ -14,6 +14,13 @@
  * pixel, and a building casts once a window. A map without a source of
  * buildings draws none.
  *
+ * A building tile carries the models of its place (`BuildingTile.models`),
+ * which the model tiles' subsystem draws in the squares and the quarters
+ * planned here (`placements`). A tile with models and no building is placed
+ * as any other and has nothing of the buildings' to draw. Where the models
+ * draw, the tiles next to those in view are asked for too
+ * (`StandingFrameState.modelNeighbours`).
+ *
  * The buildings a drawn model stands in for
  * (`SceneModelFrameState.drawnModelIDs`) are left out of the world pass of
  * the same frame, and cast for the models by their faces turned away from
@@ -35,7 +42,7 @@
  * building, they lie flat on the ground and cast nothing.
  *
  * A placement draws one call for every run of consecutive quarters it draws
- * (`BuildingPlacement.quarters`). The world pass leaves out the quarters out
+ * (`PlacedBuildingTile.quarters`). The world pass leaves out the quarters out
  * of the camera's view, and each window's casters the quarters outside the
  * window's square in the light's view (`visibleQuarters`), and the far
  * window's casters the quarters inside its caster hole
@@ -64,7 +71,7 @@ import type { StandingBuildings } from "../scene-models/model-tiles/model-tile-r
 import { TileSourceStencilPriority } from "../tile/drawers/depth-rank.ts";
 import type { VersionedTileStore } from "../tile/loading/versioned/versioned-tile-store.ts";
 import { visibleTileKey, type VisibleTile } from "../tile/placement/place-tile.ts";
-import { pyramidSquares } from "../tile/placement/pyramid-coverage.ts";
+import { pyramidFrameNeighbours, pyramidSquares } from "../tile/placement/pyramid-coverage.ts";
 import { BUILDING_LIFT_UNIFORM_BYTES, type StandingPipelines } from "../tile/pipelines/standing-pipelines.ts";
 import { squaresOverlap, standingCeiling, type StandingFrame, type StandingFrameState } from "../tile/subsystems/standing-frame.ts";
 import { quarterRuns } from "../tile/tile-quarters.ts";
@@ -99,11 +106,15 @@ const flatHeightScale = 0.001;
  */
 export const riseShadowSteps = 6;
 
-/** One building tile the frame draws. */
-interface DrawnTile {
+/** A building tile in the square the frame draws it in, and the quarters of it that draw (`placeBuildingTiles`). */
+export interface PlacedBuildingTile {
   readonly placeIn: VisibleTile;
   readonly quarters: number;
   readonly tile: BuildingTile;
+}
+
+/** One building tile the frame draws. */
+interface DrawnTile extends PlacedBuildingTile {
   /** The share of their height the buildings draw at, kept off zero. */
   readonly heightScale: number;
   /** The same for their shadows, which rise in steps. At 0 nothing is cast. */
@@ -126,6 +137,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
   /** The squares the last frame wanted (`pyramidSquares`). */
   private wantedSquares: VisibleTile[] = [];
   private standingTiles: StandingBuildings[] = [];
+  private planned: PlacedBuildingTile[] = [];
   private tiles = 0;
   private pending = 0;
   private readonly copier: BuildingIndexCopier;
@@ -188,6 +200,15 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
     return this.standingTiles;
   }
 
+  /**
+   * Every building tile the frame places, the ones with models alone too:
+   * the models draw in these squares and quarters, over the ground their
+   * tile's buildings draw on.
+   */
+  get placements(): readonly PlacedBuildingTile[] {
+    return this.planned;
+  }
+
   /** Another number whenever a roof is at another height or in another tile: the labels on the roofs follow it. */
   get roofsSignature(): number {
     return this.signature;
@@ -219,7 +240,9 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
 
   update(context: FrameContext): void {
     const { groundPlacements, relief, timeSeconds } = this.state();
-    const placements = this.planPlacements(context.planningZoom);
+    this.planned = this.planPlacements(context.planningZoom);
+    // A tile with models alone is placed as any other, and has no building to draw.
+    const placements = this.planned.filter(({ tile }) => tile.hasBuildings);
     const extrusion = this.extrusion();
     const cameraRaises = context.planningZoom >= extrusion.buildingsMinimumZoom;
     const coarsestRaised = coarsestRaisedZoom(extrusion.buildingsMinimumZoom);
@@ -274,7 +297,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
   }
 
   /** The frame's building tiles: asks the store for the ones in view, nearest first, and places what is in. */
-  private planPlacements(cameraZoom: number): { placeIn: VisibleTile; quarters: number; tile: BuildingTile }[] {
+  private planPlacements(cameraZoom: number): PlacedBuildingTile[] {
     this.tiles = 0;
     this.pending = 0;
     const store = this.store();
@@ -282,13 +305,16 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
       this.shown = [];
       return [];
     }
-    const { visibleTiles, tileZoomLevel, centerWorldMercator, renderSurfaceMode, flatRenderState, cameraEye } = this.state();
+    const { visibleTiles, tileZoomLevel, centerWorldMercator, renderSurfaceMode, flatRenderState, cameraEye, modelNeighbours } = this.state();
     const { buildingsMinimumZoom, buildingsDistanceZoomDrop } = this.extrusion();
     // Far buildings come from coarser tiles, but none so coarse that they would lie flat.
     const distance = { eye: cameraEye, flatRenderState, zoomDrop: buildingsDistanceZoomDrop, coarsest: coarsestRaisedZoom(buildingsMinimumZoom) };
     const squares = renderSurfaceMode === "flat" ? pyramidSquares(visibleTiles, tileZoomLevel, cameraZoom, buildingTileZooms, distance, this.wantedSquares) : [];
     this.wantedSquares = squares;
-    const wanted = TileDemandPriorityMath.sortedByCameraProximity(squares, centerWorldMercator, renderSurfaceMode);
+    // The tiles next to those in view as well, where the models draw. They
+    // end with the last ring that has building tiles.
+    const neighbours = modelNeighbours === undefined ? [] : pyramidFrameNeighbours(squares, { visibleTiles, tileZoomLevel, ...modelNeighbours }, buildingTileZooms);
+    const wanted = TileDemandPriorityMath.sortedByCameraProximity([...squares, ...neighbours], centerWorldMercator, renderSurfaceMode);
     const unique = new Map<string, Tile>();
     for (const { tile } of wanted) if (!unique.has(tileKey(tile))) unique.set(tileKey(tile), tile);
     const { ready, pending } = store.contents([...unique.values()]);

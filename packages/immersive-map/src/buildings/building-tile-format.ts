@@ -1,9 +1,19 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
-/** A building tile as a worker prepares it and the disk keeps it, read and checked by both sides. */
+/**
+ * A building tile as a worker prepares it and the disk keeps it, read and
+ * checked by both sides: its buildings, and the models of its place, which
+ * come in the same tile (the core's `model_tile::building_tile`).
+ */
 
+import { type DecodedModelTile, modelTileBuffers } from "../scene-models/model-tiles/model-tile-format.ts";
 import { ARENA_SPAN_ALIGNMENT, type ArenaSpan, ArenaStride } from "../tile/store/tile-gpu.ts";
+
+/** The buffers of a prepared tile's blocks, the ones it has, for the transfer from its worker. */
+export function preparedBuildingTileBuffers({ buildings, models }: PreparedBuildingTile): ArrayBuffer[] {
+  return [...(buildings === undefined ? [] : [buildings.arena, buildings.roofs.buffer]), ...(models === undefined ? [] : modelTileBuffers(models))];
+}
 
 /** The 12-byte extruded vertex of a building tile (the Swift `ExtrudedVertexIn`). */
 export const EXTRUDED_VERTEX_STRIDE = 12;
@@ -23,12 +33,26 @@ export interface BuildingTileMeta {
   readonly isFlat: boolean;
 }
 
-/** A building tile as a worker hands it over. */
-export interface PreparedBuildingTile {
+/** The buildings of a tile as a worker prepares them. */
+export interface PreparedBuildings {
   readonly arena: ArrayBuffer;
   readonly meta: BuildingTileMeta;
   /** The roofs, as the core's `BuildingRoofs` reads them back. */
   readonly roofs: Uint8Array<ArrayBuffer>;
+}
+
+/**
+ * A building tile as a worker hands it over: its buildings, its models, or
+ * both. A tile with models and no building is a tile like any other, and one
+ * with neither is no tile.
+ */
+export interface PreparedBuildingTile {
+  /** `undefined` for a tile with no building to draw. */
+  readonly buildings: PreparedBuildings | undefined;
+  /** The models the tile carries, decoded, `undefined` for a tile with none. */
+  readonly models: DecodedModelTile | undefined;
+  /** The ETag the tile came with, what it is asked for again by (`HeldVersionedTile`), `undefined` when its source sent none. */
+  readonly sourceETag: string | undefined;
 }
 
 /** Where the geometry is in the tile's buffer. */

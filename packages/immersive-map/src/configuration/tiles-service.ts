@@ -46,20 +46,21 @@ export const ImmersiveMapTilesService = Object.freeze({
 
   /**
    * The tiles of the hosted building models by address, at zooms 13 to 16,
-   * what a map of the style files the engine ships reads
-   * (`ModelArchiveSettings.tileURLTemplate`). HTTP 204 is a tile with no
-   * models, and each tile carries an ETag of its own that a later request
-   * sends back.
+   * what the style files the engine ships name
+   * (`ModelArchiveSettings.tileURLTemplate`). No map reads them: the models
+   * come in the building tiles (`buildingTileURLTemplate`), and naming this
+   * address turns them on.
    */
   modelTileURLTemplate: "https://tiles.immersivemap.dev/models/{z}/{x}/{y}.tile",
 
   /**
-   * The hosted buildings by address, zooms 13 to 16, with the models that
-   * stand in for some of them named (`ImmersiveMapBuildingTileSource`). The
-   * `1` is the format's version. HTTP 204 is a tile with no buildings, and
-   * each tile carries an ETag that a later request sends back.
+   * The hosted buildings by address, zooms 13 to 16, each tile with the
+   * models of its place in it and the ones that stand in for some of its
+   * buildings named (`ImmersiveMapBuildingTileSource`). The `2` is the
+   * format's version. HTTP 204 is a tile with neither buildings nor models,
+   * and each tile carries an ETag that a later request sends back.
    */
-  buildingTileURLTemplate: "https://tiles.immersivemap.dev/buildings/1/{z}/{x}/{y}.mvt",
+  buildingTileURLTemplate: "https://tiles.immersivemap.dev/buildings/2/{z}/{x}/{y}.mvt",
 
   /**
    * Manual "invalidate every cached tile" lever: bump to force all clients

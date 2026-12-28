@@ -2,21 +2,23 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Decides which model tiles a frame draws while the ones it wants are still
- * on their way, a port of the Swift `ModelTilePlanner`.
+ * Decides which road tiles a frame draws while the ones it wants are still
+ * on their way, a port of the Swift `RoadTilePlanner`, which plans the
+ * road tiles alone since the models came into the building tiles.
  *
  * The wanted tiles are of the zooms the map's rings and the distance from
- * the eye give their ground (`pyramidSquares`), and a wanted tile that is loaded draws itself. Until it
- * is, the ground keeps the models it had: the tile is drawn as the loaded
- * coarser tile it lies in, or as the loaded finer tiles that lie in it, and
- * the swap is one frame, with no frame of bare ground and none of a model
- * drawn twice. What the last frame showed stays: a coarser tile stands in
- * only where it was on screen, or where nothing under it was. Nothing is
- * loaded for a stand-in, and none stands in for a tile the archive does not
- * have: ground with no tile of its own zoom has no models.
+ * the eye give their ground (`pyramidSquares`), and a wanted tile that is
+ * loaded draws itself. Until it is, the ground keeps the roads it had: the
+ * tile is drawn as the loaded coarser tile it lies in, or as the loaded
+ * finer tiles that lie in it, and the swap is one frame, with no frame of
+ * bare ground and none of a road drawn twice. What the last frame showed
+ * stays: a coarser tile stands in only where it was on screen, or where
+ * nothing under it was. Nothing is loaded for a stand-in, and none stands in
+ * for a tile the archive does not have: ground with no tile of its own zoom
+ * has no roads of the tiles'.
  *
  * No ground is drawn twice because the tiles are a pyramid: a tile holds the
- * models of the tiles under it and no others. So a coarser tile standing in
+ * roads of the tiles under it and no others. So a coarser tile standing in
  * for one wanted tile stands in for every wanted tile under it, the loaded
  * ones among them, until all of them are in, and then gives way to them at
  * once.
@@ -25,15 +27,15 @@
  * in what the store answered.
  */
 
-import { type VisibleTile, visibleTileKey } from "../../tile/placement/place-tile.ts";
-import { type Tile, tileCovers, tileParentAt } from "../../tile/tile.ts";
-import type { PyramidZooms } from "../../tile/placement/pyramid-coverage.ts";
-import { modelTileZooms } from "./model-tile-zooms.ts";
+import { type VisibleTile, visibleTileKey } from "../tile/placement/place-tile.ts";
+import { type Tile, tileCovers, tileParentAt } from "../tile/tile.ts";
+import type { PyramidZooms } from "../tile/placement/pyramid-coverage.ts";
+import { roadTileZooms } from "./road-tile-zooms.ts";
 
-/** What the store says of a wanted tile: on the GPU, on its way, or not coming this frame (the archive has no models there, or the tile failed and waits out its retry). */
-export type ModelTileState = "ready" | "pending" | "absent";
+/** What the store says of a wanted tile: on the GPU, on its way, or not coming this frame (the archive has no roads there, or the tile failed and waits out its retry). */
+export type RoadTileState = "ready" | "pending" | "absent";
 
-export interface ModelTilePlan {
+export interface RoadTilePlan {
   /** The tiles the frame draws, each in its copy of the world: the wanted ones that are loaded, and the tiles of other zooms drawn in place of the ones that are not. */
   readonly drawn: VisibleTile[];
 }
@@ -44,18 +46,18 @@ export interface ModelTilePlan {
  * for each. `holdIfLoaded` says whether another tile is on the GPU, and holds
  * it for the frame if so (`VersionedTileStore.heldContents`): nothing is
  * loaded for a stand-in. `shown` is what the last frame drew
- * (`ModelTilePlan.drawn`): a coarser tile does not take the place of the
+ * (`RoadTilePlan.drawn`): a coarser tile does not take the place of the
  * finer ones on screen.
  */
-export function planModelTiles(
+export function planRoadTiles(
   wanted: readonly VisibleTile[],
-  state: (tile: Tile) => ModelTileState,
+  state: (tile: Tile) => RoadTileState,
   holdIfLoaded: (tile: Tile) => boolean,
   shown: readonly VisibleTile[] = [],
-  /** The zooms the tiles are at: the models', or another pyramid's planned the same way (the road tiles'). */
-  zooms: PyramidZooms = modelTileZooms,
-): ModelTilePlan {
-  const plan: ModelTilePlan = { drawn: [] };
+  /** The zooms the tiles are at. */
+  zooms: PyramidZooms = roadTileZooms,
+): RoadTilePlan {
+  const plan: RoadTilePlan = { drawn: [] };
   const wantedKeys = new Set(wanted.map(visibleTileKey));
   const shownKeys = new Set(shown.map(visibleTileKey));
 

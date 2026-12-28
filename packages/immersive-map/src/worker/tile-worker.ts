@@ -13,19 +13,22 @@
  * cross to the main thread. Prepared tiles go back as transferred buffers.
  * The relief's terrain tiles are fetched and decoded here too (in Wasm),
  * their heights sent back as transferred half floats, and the building tiles
- * are loaded and parsed here (`BuildingTileLoader`).
+ * are loaded and parsed here, the models they carry decoded with them
+ * (`BuildingTileLoader`).
  */
 
-import init, { Archive, decodeTerrainTile, glyphDistanceField, LocateKind, TileParser as TileParser_ } from "../wasm/worker_wasm/worker_wasm.js";
-import { buildingTileDatabaseName, BuildingTileLoader, buildingTileNamespace, type BuildingTileWorkerSource, type KeptBuildingTileMeta } from "../buildings/building-tile-loader.ts";
+import init, { Archive, buildingTileModels, decodeBuildingTileModels, decodeTerrainTile, glyphDistanceField, LocateKind, TileParser as TileParser_ } from "../wasm/worker_wasm/worker_wasm.js";
+import { preparedBuildingTileBuffers } from "../buildings/building-tile-format.ts";
+import { buildingTileDatabaseName, BuildingTileLoader, type BuildingTileModelsReader, buildingTileNamespace, type BuildingTileWorkerSource, type KeptBuildingTileMeta } from "../buildings/building-tile-loader.ts";
 import { buildingTileZooms } from "../buildings/building-tile-zooms.ts";
 import type { SystemGlyph } from "../labels/glyphs/system-glyph.ts";
+import type { ModelTileMeta } from "../scene-models/model-tiles/model-tile-format.ts";
 import { type ArchiveDirectoryReader, ArchiveFailure, type ArchiveModule, type ArchiveRange, PMTilesArchiveClient } from "../tile/loading/archive-client.ts";
 import { TileArchiveVersion } from "../tile/loading/archive-version.ts";
 import type { LocalTile } from "../tile/loading/local-tiles.ts";
 import { openPreparedTileDatabase, PreparedTileDiskCache } from "../tile/loading/prepared-tile-cache.ts";
 import { TileAddressClient } from "../tile/loading/tile-address-client.ts";
-import { VersionedTileSource } from "../tile/loading/versioned/versioned-tile-source.ts";
+import { type HeldVersionedTile, VersionedTileSource } from "../tile/loading/versioned/versioned-tile-source.ts";
 import { TileDownloader } from "../tile/loading/tile-downloader.ts";
 import { OverviewTileSource } from "../tile/overview/overview-tile-source.ts";
 import { fetchTerrainTile, type TerrainDecode } from "../tile/relief/store/terrain-fetch.ts";
@@ -283,7 +286,26 @@ async function terrain(id: number, message: Extract<ToWorker, { type: "terrain" 
 /** The loader of the building tiles' current source, `undefined` for a map without one. */
 let buildings: Promise<BuildingTileLoader | undefined> = Promise.resolve(undefined);
 
-async function openBuildings({ source, base, requestHeaders, identity, diskCacheSizeInBytes }: BuildingTileWorkerSource): Promise<BuildingTileLoader> {
+/** The models a building tile carries, read and decoded by the Wasm (crates/worker-wasm, `models.rs`). */
+const buildingTileModelsReader: BuildingTileModelsReader = {
+  modelsOf: (tile) => buildingTileModels(tile) as Uint8Array<ArrayBuffer> | undefined,
+  decode: (models, { z, x, y }) => {
+    const decoded = decodeBuildingTileModels(models, z, x, y);
+    try {
+      return {
+        meta: JSON.parse(decoded.meta) as ModelTileMeta,
+        vertices: decoded.takeVertices() as Uint8Array<ArrayBuffer>,
+        indices: decoded.takeIndices() as Uint8Array<ArrayBuffer>,
+        shadowVertices: decoded.takeShadowVertices() as Uint8Array<ArrayBuffer> | undefined,
+        shadowIndices: decoded.takeShadowIndices() as Uint8Array<ArrayBuffer> | undefined,
+      };
+    } finally {
+      decoded.free();
+    }
+  },
+};
+
+async function openBuildings({ source, base, requestHeaders, identity, diskCacheSizeInBytes }: BuildingTileWorkerSource, revalidates: boolean): Promise<BuildingTileLoader> {
   const { buildingParser: parser, module } = await state;
   const formatVersion = parser.buildingFormatVersion;
   let cache: PreparedTileDiskCache<KeptBuildingTileMeta> | undefined;
@@ -298,17 +320,17 @@ async function openBuildings({ source, base, requestHeaders, identity, diskCache
     "archiveURL" in source
       ? { archive: new PMTilesArchiveClient(module, source.archiveURL, requestHeaders) }
       : {
-          addresses: new TileAddressClient({ template: source.tileURLTemplate, base, maximumZoom: deepest }, requestHeaders),
+          addresses: new TileAddressClient({ template: source.tileURLTemplate, base, maximumZoom: deepest }, requestHeaders, revalidates),
           hasZoom: (zoom: number) => zoom >= coarsest && zoom <= deepest,
         };
-  return new BuildingTileLoader(new VersionedTileSource(origin, cache), parser, formatVersion);
+  return new BuildingTileLoader(new VersionedTileSource(origin, cache), parser, buildingTileModelsReader, formatVersion);
 }
 
-async function building(id: number, tile: Tile, local: LocalTile | undefined): Promise<void> {
+async function building(id: number, tile: Tile, held: HeldVersionedTile | undefined, local: LocalTile | undefined): Promise<void> {
   // The source as it was when the tile was asked for.
   const loader = await buildings;
-  const answer = loader === undefined ? ({ kind: "missing" } as const) : local !== undefined ? loader.loadLocal(tile, local.bytes) : await loader.load(tile);
-  post({ type: "building", id, answer }, answer.kind === "tile" ? [answer.tile.arena, answer.tile.roofs.buffer] : []);
+  const answer = loader === undefined ? ({ kind: "missing" } as const) : local !== undefined ? loader.loadLocal(tile, local.bytes, local.tag) : await loader.load(tile, held);
+  post({ type: "building", id, answer }, answer.kind === "tile" ? preparedBuildingTileBuffers(answer.tile) : []);
 }
 
 /** The pictures of glyphs the main thread's atlas lacks, sent back as transferred buffers. */
@@ -365,13 +387,13 @@ self.onmessage = (event: MessageEvent<ToWorker>) => {
       break;
     case "buildingSource": {
       const { source } = message;
-      buildings = source === undefined ? Promise.resolve(undefined) : openBuildings(source);
+      buildings = source === undefined ? Promise.resolve(undefined) : openBuildings(source, message.revalidates === true);
       // A worker that did not start answers each load with why.
       buildings.catch(() => undefined);
       break;
     }
     case "building":
-      run(message.id, () => building(message.id, message.tile, message.local));
+      run(message.id, () => building(message.id, message.tile, message.held, message.local));
       break;
     case "glyphs":
       run(message.id, () => drawGlyphs(message.id, message.glyphs));

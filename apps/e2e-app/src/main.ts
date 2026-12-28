@@ -47,11 +47,12 @@ function render(map: ImmersiveMap): void {
 const archive = params.get("archive");
 
 // Both styles name hosted sources. Keep fixture runs local across a style
-// change too. The fixture vector tiles include the buildings layer.
+// change too. The fixture vector tiles include the buildings layer, and no
+// models: those come in the building tiles of `buildings=`.
 function settingsFromStyleFile(file: Uint8Array): ImmersiveMapSettings {
   const style = ImmersiveMapSettings.fromStyleFile(file);
   if (archive !== "/fixtures/fixtures.pmtiles") return style;
-  return style.tileArchive(archive).buildingTiles({ archiveURL: archive }).modelArchive("/fixtures/models.pmtiles");
+  return style.tileArchive(archive).buildingTiles({ archiveURL: archive });
 }
 
 // The map draws by a style file: the day's, or with `night=1` the night's.
@@ -87,13 +88,16 @@ if (fallback === "localFirst" || fallback === "international") settings = settin
 if (glyphs === "baked" || glyphs === "system") settings = settings.labelSettings({ glyphs });
 const terrain = params.get("terrain");
 if (terrain) settings = settings.terrain(ImmersiveMapTerrainSource.make({ tileURLTemplate: terrain, encoding: "terrarium", credit: null }));
-// The building models are the style file's. `modelArchive=hosted` reads
-// the hosted tiles, `modelArchive=<url>` an archive (`/fixtures/models.pmtiles`
-// the local fixtures), and one with `{z}` in it tiles at those addresses.
-const modelArchive = params.get("modelArchive");
-if (modelArchive === "hosted") settings = settings.modelTileURLTemplate(ImmersiveMapTilesService.modelTileURLTemplate);
-else if (modelArchive?.includes("{z}")) settings = settings.modelTileURLTemplate(modelArchive);
-else if (modelArchive && modelArchive !== "none") settings = settings.modelArchive(modelArchive);
+// The buildings, and the models they carry: `buildings=hosted` reads the
+// hosted building tiles, `buildings=<url>` an archive of them
+// (`/fixtures/buildings.pmtiles` the local fixtures), and one with `{z}` in
+// it tiles at those addresses. The models draw as the style file says, and
+// `modelArchive=none` turns them off: every building then stands as a box.
+const buildings = params.get("buildings");
+if (buildings === "hosted") settings = settings.buildingTiles({ tileURLTemplate: ImmersiveMapTilesService.buildingTileURLTemplate });
+else if (buildings?.includes("{z}")) settings = settings.buildingTiles({ tileURLTemplate: buildings });
+else if (buildings) settings = settings.buildingTiles({ archiveURL: buildings });
+if (params.get("modelArchive") === "none") settings = settings.modelArchive(null);
 // The roads as meshes: `roadArchive=<url>` reads an archive of road tiles
 // (`/fixtures/roads.pmtiles`), and `roads=0` turns them off with the
 // archive still named.

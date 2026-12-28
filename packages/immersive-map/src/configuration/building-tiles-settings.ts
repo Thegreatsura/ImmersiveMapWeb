@@ -19,7 +19,13 @@ import type { Options } from "./deep.ts";
  * - `height`, `min_height`: where it ends and starts, metres over the
  *   ground. Either may be absent.
  * - `model`: the id of the model that stands in for it, letter for letter as
- *   the model tiles have it. Absent for a building with none.
+ *   the tile's models have it. Absent for a building with none.
+ *
+ * Beside the layer a tile may carry the models of its place: a model tile
+ * of version 7 of the format, whole, as the field 16 of the tile's message
+ * (the core's `model_tile::building_tile`). A reader of vector tiles passes
+ * the field over. A tile with models and no building is a tile like any
+ * other.
  */
 export type ImmersiveMapBuildingTileSource =
   | {
@@ -40,9 +46,10 @@ export type ImmersiveMapBuildingTileSource =
     };
 
 /**
- * Where the map's buildings come from: tiles of their own, zooms 13 to 16,
- * read apart from the map's tiles and from the models'
- * (`ModelArchiveSettings`). From zoom 13 on the buildings of the map's own
+ * Where the map's buildings come from, and the models that stand in for
+ * some of them: tiles of their own, zooms 13 to 16, read apart from the
+ * map's tiles. A tile brings its buildings and its models in one request,
+ * and whether the models draw is `ModelArchiveSettings`'. From zoom 13 on the buildings of the map's own
  * tiles are never drawn, so a map with no source here stands no building
  * there. Under zoom 13 the map's tiles still paint theirs flat.
  *
@@ -59,10 +66,16 @@ export interface BuildingTilesSettings {
   readonly tileURLTemplate: string | null;
   /** The tiles in one PMTiles archive, read in place of the addresses. Null reads the addresses. */
   readonly archiveURL: string | null;
-  /** HTTP header fields added to every request, for credentials that travel as headers. */
+  /**
+   * HTTP header fields added to every request, for credentials that travel
+   * as headers. Other headers apply live: the tiles are asked for again by
+   * them, the ones drawn staying until their new contents are in
+   * (`ImmersiveMap.refreshModelTiles`).
+   */
   readonly requestHeaders: Readonly<Record<string, string>>;
   /**
-   * The GPU memory the loaded building tiles may hold. The tiles in view
+   * The GPU memory the loaded building tiles may hold, their models with
+   * them. The tiles in view
    * stay whatever they cost. The ones left behind stay too, for a quick
    * return, until the total passes this budget, and then the longest unused
    * go first.

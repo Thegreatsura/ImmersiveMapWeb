@@ -4,7 +4,8 @@
 //! The Wasm module a tile worker runs. It owns no IO: the worker's
 //! TypeScript fetches the byte ranges this module names and inflates them,
 //! and this module walks the archive's directories and prepares the tiles.
-//! It decodes the relief's terrain tiles too (`terrain`). The work itself is
+//! It decodes the relief's terrain tiles too (`terrain`), and the models a
+//! building tile carries (`models`). The work itself is
 //! the crates of ImmersiveMapCore, shared with the other hosts, and this
 //! module is their binding to JavaScript.
 
@@ -13,10 +14,12 @@ use tile_prep::Preparer;
 use wasm_bindgen::prelude::*;
 
 mod glyph_host;
+mod models;
 mod parse;
 mod terrain;
 pub use parse::{ParsedTile, TileParser, glyph_distance_field};
 pub use glyph_host::CanvasGlyphHost;
+pub use models::{DecodedBuildingTileModels, building_tile_models, decode_building_tile_models};
 pub use terrain::{DecodedTerrain, decode_terrain_tile};
 
 #[wasm_bindgen]

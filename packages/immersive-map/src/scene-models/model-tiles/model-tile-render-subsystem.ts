@@ -2,34 +2,37 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * Draws the models of the model tiles (`ImmersiveMapSettings.modelArchive`),
- * a port of the Swift `ModelTileRenderSubsystem` and `ModelTileDrawer`: each
- * frame it names the model tiles in and around the view
- * (`wantedModelTiles`), takes the ones the store has on the GPU, and draws
- * each in the scene models' layer. A tile's
- * models are one mesh in the tile's space, so a tile is one draw under the
- * matrix the map's own buildings of that tile take, and the models lie on
- * the flat map as the buildings do. Like the buildings, they draw on the
- * flat map only.
+ * Draws the models of the map's tiles, a port of the Swift
+ * `ModelTileRenderSubsystem` and `ModelTileDrawer`. The models of a place
+ * come in its building tile (`BuildingTile.models`), so they have no tiles,
+ * no store and no planner of their own: each frame the subsystem takes the
+ * building tiles the buildings' coverage placed
+ * (`BuildingExtrusionSubsystem.placements`) and draws the models of each in
+ * the scene models' layer, over the ground and in the quarters its tile's
+ * buildings draw in. Like the buildings, they draw on the flat map only.
  *
- * Which tiles those are follows the map's rings: each piece of ground shows
- * the model tile of the zoom the map gives it, so the models far from the
- * camera are the light ones of the coarse tiles. Which tiles draw while some
- * are on their way is the planner's answer (`planModelTiles`).
+ * A tile's models are one mesh in the tile's space, so a tile is one draw
+ * call under the matrix the map's own buildings of that tile take. No model
+ * is drawn or culled by itself. A tile at the view's edge draws only the
+ * cells of it the camera may see, and a tile standing in for finer ones the
+ * cells of the quarters still its own, a call for every run of consecutive
+ * cells (model-tile-cells.ts).
  *
- * A tile draws from the models' zoom on (`ModelArchiveSettings.minimumZoom`),
- * coming up out of the ground whole (`ExtrusionRise`); a tile taking over
- * the ground of standing models, another zoom's, or of standing buildings
- * keeps their height. The ids of the models of a drawn tile go into the
- * frame (`SceneModelFrameState.drawnModelIDs`), and the buildings' drawer
- * leaves out the buildings that name them, in the same frame. The models of
- * a tile not yet loaded are not there, and their buildings stand.
+ * The models draw where the settings turn them on (`hasModelTiles`), from
+ * their zoom on (`ModelArchiveSettings.minimumZoom`), and not past the
+ * distance that wants models coarser than any there are
+ * (`zoomsPastCoarsestDrawn`): the buildings stand there as plain boxes. A
+ * tile comes up out of the ground whole (`ExtrusionRise`), and one taking
+ * over the ground of standing models, another zoom's, or of standing
+ * buildings keeps their height. The ids of the models of a drawn tile go
+ * into the frame (`SceneModelFrameState.drawnModelIDs`), and the buildings'
+ * drawer leaves out the buildings that name them, in the same frame.
  *
  * Updates after the scene models' subsystem, which starts the frame's
- * model state over, and after the buildings', whose height the models
- * coming in over them take. Once a tile stands, the models of it that stand
- * in for no building cast by the shadow meshes the tile carries for them.
- * The others cast nothing: their buildings cast for them
+ * model state over, and after the buildings', whose placements and height
+ * the models take. Once a tile stands, the models of it that stand in for
+ * no building cast by the shadow meshes the tile carries for them. The
+ * others cast nothing: their buildings cast for them
  * (`BuildingExtrusionSubsystem`), and not the ones of a model the app has
  * hidden (`SceneModelFrameState.hiddenDrawnModelIDs`). The map keeps its
  * slices while the casters stay the same (`shadowCasterSignature`).
@@ -37,52 +40,61 @@
  * The models the app has hidden (`ModelTileCuts`) are left out: the tile
  * draws what is left of it, and its buildings stay left out for all of its
  * models, the hidden ones too, since the app stands a model of its own there.
- * A tile replaced on refresh does not rise again. A tile the store knew
- * was empty before the refresh also stands at once.
  */
 
 import { Frustum } from "../../camera/frustum.ts";
+import type { ViewMode } from "../../camera/view-mode.ts";
 import type { SceneSettings } from "../../configuration/scene-settings.ts";
 import { type Mat4, mat4Multiply } from "../../math/matrix.ts";
 import type { Vec3 } from "../../math/vec.ts";
+import type { FlatRenderState } from "../../presentation/resolved-presentation-state.ts";
 import type { RenderLayer } from "../../render/core/render-layer.ts";
 import type { SceneModelFrameState } from "../../render/core/scene-model-frame-state.ts";
 import type { FrameContext, RenderSubsystem } from "../../render/frame-engine.ts";
-import { TileSourceStencilPriority } from "../../tile/drawers/depth-rank.ts";
-import type { VersionedTileStore } from "../../tile/loading/versioned/versioned-tile-store.ts";
-import { type VisibleTile, visibleTileKey } from "../../tile/placement/place-tile.ts";
-import { squaresOverlap, type StandingFrame } from "../../tile/subsystems/standing-frame.ts";
-import { tileKey } from "../../tile/tile.ts";
-import { ExtrusionRise } from "../../utils/extrusion-rise.ts";
-import type { FlatRenderState } from "../../presentation/resolved-presentation-state.ts";
-import type { ViewMode } from "../../camera/view-mode.ts";
-import type { ModelPipelines } from "../pipelines/model-pipelines.ts";
-import { ModelTileFrameLighting } from "./lighting/model-tile-frame-lighting.ts";
-import { type ModelTileCut, ModelTileCuts } from "./model-tile-hiding.ts";
-import type { ModelTileMesh, ModelTileUploader } from "./model-tile-mesh.ts";
 import { ShadowCascadeAtlas } from "../../shadows/shadow-cascade-atlas.ts";
 import { ShadowFrameState } from "../../shadows/shadow-frame-state.ts";
-import { type ModelTileCoverage, modelTilePlacement, wantedModelTiles } from "./model-tile-placement.ts";
-import { drawRecordBits, modelRuns, modelShadowRuns, runDrawHeight, runFirstVertex, runStride } from "./model-tile-culling.ts";
-import { planStoredTiles } from "./stored-tile-plan.ts";
+import { TileSourceStencilPriority } from "../../tile/drawers/depth-rank.ts";
+import { type VisibleTile, visibleTileKey } from "../../tile/placement/place-tile.ts";
+import { pyramidWithoutPastCoarsest, zoomsPastCoarsestDrawn } from "../../tile/placement/pyramid-coverage.ts";
+import { squaresOverlap, type StandingFrame } from "../../tile/subsystems/standing-frame.ts";
+import { boxMayShow } from "../../tile/visibility/quarter-frustum.ts";
+import { ExtrusionRise } from "../../utils/extrusion-rise.ts";
+import type { ModelPipelines } from "../pipelines/model-pipelines.ts";
+import { ModelTileFrameLighting } from "./lighting/model-tile-frame-lighting.ts";
+import { type ModelTileRun, quarterCellRuns, runsWithin, visibleCellRuns } from "./model-tile-cells.ts";
+import { type ModelTileCut, ModelTileCuts } from "./model-tile-hiding.ts";
+import type { ModelTileMesh } from "./model-tile-mesh.ts";
+import { modelTilePlacement } from "./model-tile-placement.ts";
+import { modelShadowRuns } from "./model-tile-shadow-runs.ts";
+import { modelTileZooms } from "./model-tile-zooms.ts";
+
+/** A building tile as the models read it: the square it is drawn in, the quarters of it that draw, and the models it carries. */
+export interface ModelTilePlacement {
+  readonly placeIn: VisibleTile;
+  /** The quarters the tile draws in (tile-quarters.ts): fewer than all for a tile standing in for finer ones. */
+  readonly quarters: number;
+  readonly tile: { readonly models: ModelTileMesh | undefined };
+}
 
 /** What the model tiles read of the frame being drawn. */
 export interface ModelTileFrameInput {
   readonly renderSurfaceMode: ViewMode;
   readonly planningZoom: number;
-  /** The frame's coverage, what the model tiles are asked for by. */
-  readonly visibleContent: ModelTileCoverage;
   readonly flatRenderState: FlatRenderState;
-  /** The eye in the flat render world: the models far from it come from coarser tiles. */
+  /** The eye in the flat render world: past a distance from it no model draws. */
   readonly cameraEye: Vec3;
   readonly projectionView: Mat4;
   readonly timeSeconds: number;
+  /** The building tiles the frame places, the models of each with it (`BuildingExtrusionSubsystem.placements`). */
+  readonly placements: readonly ModelTilePlacement[];
   /** The building tiles standing this frame, and since when (`BuildingExtrusionSubsystem.standing`). */
   readonly standingBuildings: readonly StandingBuildings[];
 }
 
 /** How the models draw, read each frame so a change of the bias, of the zoom or of the hour applies live. */
 export interface ModelTileDrawSettings {
+  /** Whether the models draw at all (`hasModelTiles`). With them off every building stands as a plain box. */
+  readonly isOn: boolean;
   /** The camera zoom the models draw from (`ModelArchiveSettings.minimumZoom`). */
   readonly minimumZoom: number;
   /** `ModelArchiveSettings.distanceZoomDrop`. */
@@ -113,8 +125,8 @@ interface DrawItem {
   readonly isRising: boolean;
   /** What is left of the tile when the app has hidden some of its models. */
   readonly cut: ModelTileCut | undefined;
-  /** The world pass's triangles: runs (`runStride`) of the models left of the tile (`modelRuns`). */
-  runs: readonly number[];
+  /** The world pass's runs of the tile's indices, `undefined` for the whole tile in one draw. */
+  readonly runs: readonly ModelTileRun[] | undefined;
 }
 
 /** The tile's bounds are in tile space, its vertices relative to the box. */
@@ -128,7 +140,7 @@ interface CasterItem {
 /** A tile's shadow meshes in the window being rendered: their runs under the draw's record. */
 interface CasterDraw {
   readonly shadow: NonNullable<ModelTileMesh["shadow"]>;
-  readonly runs: readonly number[];
+  readonly runs: readonly ModelTileRun[];
   readonly record: number;
 }
 
@@ -153,12 +165,8 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
   private depthBias = 0;
   /** The frame's hour as the shader takes it, written in `prepareGPU`. */
   private readonly lighting = new Float32Array(ModelTileFrameLighting.byteLength / 4);
-  /** How many model tiles the last frame waited for (`FrameEvent.pendingSceneModelMeshes` adds them). */
-  pendingCount = 0;
-  /** The tiles the last frame drew, which stay on screen while the tiles in their place load (`planModelTiles`). */
+  /** The squares the last frame drew models in: at the distance the models end at, those stay a little longer. */
   private shownTiles: VisibleTile[] = [];
-  /** The tiles the last frame wanted (`wantedModelTiles`). */
-  private wantedTiles: VisibleTile[] = [];
   private readonly cuts = new ModelTileCuts();
   /** The models' ids of the meshes last drawn (`modelIDs`). */
   private namedModels: { readonly meshes: ReadonlySet<ModelTileMesh>; readonly ids: ReadonlySet<string> } = { meshes: new Set(), ids: new Set() };
@@ -166,9 +174,6 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
   constructor(
     private readonly pipelines: ModelPipelines,
     private readonly frame: StandingFrame,
-    /** `undefined` for a map without a source of model tiles: the subsystem then does nothing. */
-    private store: VersionedTileStore<ModelTileMesh> | undefined,
-    private uploader: ModelTileUploader | undefined,
     private readonly settings: () => ModelTileDrawSettings,
     private readonly input: () => ModelTileFrameInput,
     private readonly sceneModelState: SceneModelFrameState,
@@ -176,9 +181,9 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     private readonly hiddenModelIDs: () => ReadonlySet<string> = () => noModelIDs,
   ) {}
 
-  /** Whether a tile is still rising or being written: the frames keep coming. */
+  /** Whether a tile is still rising: the frames keep coming. */
   get isActive(): boolean {
-    return this.rise.isAnimating || (this.uploader?.isUploading ?? false);
+    return this.rise.isAnimating;
   }
 
   /**
@@ -205,32 +210,33 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     this.casterItems = [];
     this.casterDraws.length = 0;
     this.records = [];
-    this.pendingCount = 0;
-    const store = this.store;
-    if (store === undefined) return;
-    this.uploader?.pump();
     const input = this.input();
     const settings = this.settings();
-    const isRaised = input.renderSurfaceMode === "flat" && context.planningZoom >= settings.minimumZoom;
-    // Below the models' zoom nothing is loaded ahead.
-    const distance = { eye: input.cameraEye, flatRenderState: input.flatRenderState, zoomDrop: settings.distanceZoomDrop };
-    const wanted = isRaised ? wantedModelTiles(input.visibleContent, context.planningZoom, distance, this.wantedTiles) : [];
-    this.wantedTiles = wanted;
-    const plan = planStoredTiles(store, wanted, this.shownTiles);
-    this.pendingCount = plan.pendingCount;
-    const meshesByTile = plan.contents;
+    // Below their zoom, and on a map with the models off, they draw nothing
+    // and stand in for no building: the buildings stay whole.
+    const isRaised = settings.isOn && input.renderSurfaceMode === "flat" && context.planningZoom >= settings.minimumZoom;
+    const placed = isRaised ? input.placements.flatMap(({ placeIn, quarters, tile }) => (tile.models === undefined || tile.models.isDestroyed ? [] : [{ placeIn, quarters, mesh: tile.models }])) : [];
+    // Past the distance that wants models coarser than any there are, none
+    // is drawn, and the buildings stand there as plain boxes.
+    const distance = { eye: input.cameraEye, flatRenderState: input.flatRenderState, zoomDrop: settings.distanceZoomDrop, coarsest: modelTileZooms.coarsest };
+    const kept = new Set(
+      pyramidWithoutPastCoarsest(
+        placed.map((p) => p.placeIn),
+        zoomsPastCoarsestDrawn,
+        context.planningZoom,
+        distance,
+        this.shownTiles,
+      ).map(visibleTileKey),
+    );
+    const drawn = placed.filter((p) => kept.has(visibleTileKey(p.placeIn)));
+    const drawnTiles = drawn.map((p) => p.placeIn);
+    this.shownTiles = drawnTiles;
     const state = this.sceneModelState;
-    // Below their zoom no tile is wanted, so none draws or stands in for a
-    // building: the buildings, if they draw there, stay whole.
-    const { drawn } = plan;
-    this.shownTiles = drawn;
     const time = input.timeSeconds;
     // A tile takes the height of the tiles of another zoom it comes in over. A
     // model coming in over standing buildings replaces them at their height,
     // at once.
-    this.rise.advance(drawn, time, settings.riseSeconds, squaresOverlap, (tile) => {
-      // Not a tile coming into view: the source has had something here since a refresh.
-      if (store.isNewlyFilled(tile.tile)) return -Infinity;
+    this.rise.advance(drawnTiles, time, settings.riseSeconds, squaresOverlap, (tile) => {
       let since: number | undefined;
       for (const buildings of input.standingBuildings) {
         if (squaresOverlap(buildings.placeIn, tile) && (since === undefined || buildings.since < since)) since = buildings.since;
@@ -246,11 +252,15 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     const hiddenModelIDs = this.hiddenModelIDs();
     this.cuts.update(hiddenModelIDs);
     // Drawn, in view or not: their buildings go.
-    state.drawnModelIDs = this.modelIDs(drawn.flatMap((tile) => meshesByTile.get(tileKey(tile.tile)) ?? []));
+    state.drawnModelIDs = this.modelIDs(drawn.map((p) => p.mesh));
     state.hiddenDrawnModelIDs = hiddenModelIDs.size === 0 ? noModelIDs : new Set([...hiddenModelIDs].filter((id) => state.drawnModelIDs.has(id)));
-    for (const placeIn of drawn) {
-      const mesh = meshesByTile.get(tileKey(placeIn.tile));
-      if (mesh === undefined) continue;
+    for (const { placeIn, quarters, mesh } of drawn) {
+      // Without the models the app has hidden, and not at all when those are all it holds.
+      const cut = this.cuts.cut(mesh);
+      if (cut?.models.length === 0) continue;
+      // Of a tile standing in for finer ones, the quarters the buildings draw in.
+      const own = runsWithin(cut?.runs, quarterCellRuns(mesh.cells, quarters));
+      if (own?.length === 0) continue;
       const worldWrap = placeIn.worldWrap;
       const placement = modelTilePlacement(mesh.tile, worldWrap, input.flatRenderState);
       // Coming up out of the ground whole: the tile is lowered by what is
@@ -266,9 +276,6 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
       for (let axis = 0; axis < 3; axis++) center[axis] = placement.origin[axis]! + ((mesh.boundsMinimum[axis]! + mesh.boundsMaximum[axis]!) / 2) * placement.scale;
       center[2] -= depth;
       const isRising = heightScale < 1;
-      const cut = this.cuts.cut(mesh);
-      if (cut?.models.length === 0) continue;
-      const item: DrawItem = { mesh, model, isRising, cut, runs: [] };
       // A standing tile's shadow meshes cast, in the camera's view or not: a
       // shadow falls where its model is not. The models without one stand in
       // for buildings, which cast for them (`BuildingExtrusionSubsystem`).
@@ -276,7 +283,19 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
         this.casterItems.push({ mesh, cut, tileToWorld: placement.modelMatrix, model });
         casterKeys.add(`${this.meshIdentity(cut ?? mesh)}|${worldWrap}`);
       }
-      if (this.frustum.isSphereVisible(center, radius)) this.addDrawItem(item);
+      if (!this.frustum.isSphereVisible(center, radius)) continue;
+      // Of a tile at the view's edge, the cells the camera may see. The
+      // depth is not tested, as for the buildings' quarters: a model is drawn
+      // nearer than it stands (`depthBias`). A tile coming up out of the
+      // ground stands lowered, so its cells are tested from there up to where
+      // they will stand.
+      const { origin, scale } = placement;
+      const visible = visibleCellRuns(mesh.cells, ({ boundsMinimum: lo, boundsMaximum: hi }) =>
+        boxMayShow(input.projectionView, origin[0] + lo[0] * scale, origin[1] + lo[1] * scale, lo[2] * scale - depth, origin[0] + hi[0] * scale, origin[1] + hi[1] * scale, hi[2] * scale),
+      );
+      const runs = runsWithin(own, visible);
+      if (runs?.length === 0) continue;
+      this.drawItems.push({ mesh, model, isRising, cut, runs });
     }
     state.hasDrawnModels ||= this.drawItems.length > 0;
   }
@@ -291,14 +310,6 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
       this.namedModels = { meshes: unique, ids };
     }
     return this.namedModels.ids;
-  }
-
-  /** A tile in the world pass: every model left of it, every triangle of a tile with no model table. */
-  private addDrawItem(item: DrawItem): void {
-    const { mesh } = item;
-    item.runs = mesh.models.length === 0 ? [0, Math.floor(mesh.indexCount / 3), 0] : modelRuns(item.cut?.models ?? mesh.models);
-    if (item.runs.length === 0) return;
-    this.drawItems.push(item);
   }
 
   /** The models' hour and the world pass's records. */
@@ -364,7 +375,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     for (const { shadow, runs, record } of this.casterDraws) {
       pass.setVertexBuffer(0, shadow.vertexBuffer);
       pass.setIndexBuffer(shadow.indexBuffer, "uint32");
-      for (let i = 0; i < runs.length; i += runStride) pass.drawIndexed(runs[i + 1]! * 3, 1, runs[i]! * 3, runFirstVertex(runs[i + 2]!), record);
+      for (const [start, end] of runs) pass.drawIndexed(end - start, 1, start, 0, record);
     }
   }
 
@@ -372,8 +383,8 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
    * The models in the world pass: opaque, depth tested and written, raising
    * the surface mask bit where they land, nearer in depth than they stand by
    * the bias at the camera's zoom, lit by the frame's hour. A tile binds its
-   * buffers and its texture array, if it has one, once and draws its culled
-   * triangles in one indirect call, or its runs of models one call each.
+   * buffers once and draws in one call, or in one for each of its runs when
+   * only a part of it draws.
    */
   private drawModels(pass: GPURenderPassEncoder, context: FrameContext): void {
     if (this.drawItems.length === 0) return;
@@ -384,24 +395,19 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     pass.setBindGroup(3, this.pipelines.modelTileLightingGroup);
     pass.setStencilReference(TileSourceStencilPriority.surfaceMaskBit);
     // The tiles of a pipeline together: the standing ones, then the rising ones with what is below the ground dropped.
-    for (const pipeline of [p.modelTile, p.compactModelTile, p.modelTileClipped, p.compactModelTileClipped]) {
+    pass.setBindGroup(2, this.pipelines.emptyGroup);
+    for (const rising of [false, true]) {
       let selected = false;
-      this.drawItems.forEach((item, i) => {
-        const { isCompact, textureGroup } = item.mesh;
-        const own = item.isRising ? (isCompact ? p.compactModelTileClipped : p.modelTileClipped) : isCompact ? p.compactModelTile : p.modelTile;
-        if (own !== pipeline) return;
+      this.drawItems.forEach(({ mesh, isRising, runs }, i) => {
+        if (isRising !== rising) return;
         if (!selected) {
-          pass.setPipeline(pipeline);
+          pass.setPipeline(rising ? p.modelTileClipped : p.modelTile);
           selected = true;
         }
-        pass.setBindGroup(2, textureGroup ?? this.pipelines.emptyGroup);
-        pass.setVertexBuffer(0, item.mesh.vertexBuffer);
-        pass.setIndexBuffer(item.mesh.indexBuffer, item.mesh.indexFormat);
-        for (let run = 0; run < item.runs.length; run += runStride) {
-          const third = item.runs[run + 2]!;
-          // The model's height rides above the record in the instance index: a draw of a model says how tall it is.
-          pass.drawIndexed(item.runs[run + 1]! * 3, 1, item.runs[run]! * 3, runFirstVertex(third), records[i]! + runDrawHeight(third) * 2 ** drawRecordBits);
-        }
+        pass.setVertexBuffer(0, mesh.vertexBuffer);
+        pass.setIndexBuffer(mesh.indexBuffer, "uint32");
+        if (runs === undefined) pass.drawIndexed(mesh.indexCount, 1, 0, 0, records[i]!);
+        else for (const [start, end] of runs) pass.drawIndexed(end - start, 1, start, 0, records[i]!);
       });
     }
   }
@@ -415,25 +421,8 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     return record.instance;
   }
 
-  /**
-   * Another archive in place of this one, or none: the tiles of the last
-   * let go and the rise started again, the pipelines kept.
-   */
-  replaceArchive(store: VersionedTileStore<ModelTileMesh> | undefined, uploader: ModelTileUploader | undefined): void {
-    this.uploader?.destroy();
-    this.store?.destroy();
-    this.store = store;
-    this.uploader = uploader;
-    this.drawItems = [];
-    this.casterItems = [];
-    this.casterDraws.length = 0;
-    this.rise.reset();
-  }
-
-  /** Lets go of every loaded tile and restarts the rise. */
+  /** Starts the rise over. The tiles are the buildings' to let go of. */
   destroy(): void {
-    this.uploader?.destroy();
-    this.store?.destroy();
     this.rise.reset();
   }
 }

@@ -11,7 +11,8 @@ import { modelTileZooms } from "../../scene-models/model-tiles/model-tile-zooms.
 import { type Tile, tilesShareGround } from "../tile.ts";
 import { quarterChild } from "../tile-quarters.ts";
 import { type VisibleTile, visibleTileKey } from "./place-tile.ts";
-import { type PyramidDistance, pyramidNeighbours, pyramidSquares, pyramidWithoutPastCoarsest } from "./pyramid-coverage.ts";
+import { type FlatRingBand, flatRingBand } from "../visibility/flat-ring-rules.ts";
+import { type PyramidCoverageView, type PyramidDistance, pyramidFrameNeighbours, pyramidNeighbours, pyramidSquares, pyramidWantedTiles, pyramidWithoutPastCoarsest } from "./pyramid-coverage.ts";
 
 const cell: Tile = { z: 14, x: 9908, y: 5140 };
 const near: Tile = { z: 15, x: 19900, y: 10300 };
@@ -126,5 +127,38 @@ describe("pyramidNeighbours", () => {
     const ring = pyramidNeighbours([at(0, 0)], 14, [0, 0], 1);
     expect(ring).toHaveLength(5);
     expect(keys(ring)).toEqual(keys([at(16383, 0, -1), at(16383, 1, -1), at(1, 0), at(0, 1), at(1, 1)]));
+  });
+});
+
+/** Swift `ModelTileWantedTilesTests`: which tiles of a pyramid whose objects reach over their tiles' edges a frame asks for. */
+describe("pyramidWantedTiles", () => {
+  const at = (z: number, x: number, y: number): VisibleTile => ({ tile: { x, y, z }, worldWrap: 0 });
+  const view = (visibleTiles: VisibleTile[], center: readonly [number, number], bands: FlatRingBand[]): PyramidCoverageView => ({
+    visibleTiles,
+    tileZoomLevel: 15,
+    center: { tileX: center[0] + 0.5, tileY: center[1] + 0.5 },
+    flatRingBands: bands,
+  });
+  const distance = { eye: [0, 0, 1], flatRenderState: { pan: [0, 0], renderMapSize: 1 }, zoomDrop: 0 } as const;
+
+  /** The near ring's tiles in zoom 16, the far ring's in zoom 14, the ones in view first, and none past the last ring with tiles. */
+  test("follows the rings", () => {
+    const nearRing = at(15, 19808, 10240);
+    const far = at(14, 9905, 5120);
+    const beyond = at(11, 1240, 640);
+    const frame = view([nearRing, far, beyond], [19808, 10240], [flatRingBand(15, 1, 1), flatRingBand(14, 3, 1), flatRingBand(11, 13, 1)]);
+    const tiles = pyramidWantedTiles(frame, 16.2, distance, [], modelTileZooms);
+
+    expect(tiles.slice(0, 5)).toEqual([...visible(children(nearRing.tile)), far]);
+    expect(tiles.length).toBeGreaterThan(5);
+    expect(new Set(tiles.map(visibleTileKey)).size).toBe(tiles.length);
+    expect(tiles.every(({ tile }) => tile.z >= 13 && tile.z <= 16)).toBe(true);
+    // Past the third ring.
+    expect(tiles.filter(({ tile }) => tile.z === 14 && tile.x > 9905)).toEqual([]);
+    expect(pyramidFrameNeighbours(tiles.slice(0, 5), frame, modelTileZooms), "the tiles next to those in view are the rest").toEqual(tiles.slice(5));
+  });
+
+  test("wants nothing where every ring is coarser than the pyramid", () => {
+    expect(pyramidWantedTiles(view([at(12, 2476, 1280)], [2476, 1280], [flatRingBand(12, 1, 1)]), 12.5, distance, [], modelTileZooms)).toEqual([]);
   });
 });

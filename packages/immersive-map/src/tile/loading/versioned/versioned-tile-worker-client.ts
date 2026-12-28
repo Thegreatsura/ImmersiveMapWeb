@@ -31,7 +31,7 @@ export class VersionedTileWorkerClient<Config extends VersionedTileWorkerConfig,
   /**
    * `worker` is the layer's worker, started by the layer so its bundler
    * finds the script, and `layer` what its tiles are called in a message
-   * ("model tile").
+   * ("road tile").
    */
   constructor(
     private readonly worker: Worker,

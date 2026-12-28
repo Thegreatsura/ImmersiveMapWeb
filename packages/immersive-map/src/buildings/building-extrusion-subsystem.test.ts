@@ -3,7 +3,7 @@
 
 // The buildings' subsystem over real building tiles and a device that draws
 // nothing: what stands, what lies flat, what casts and what the models leave
-// out, from zoom 13 on.
+// out, from zoom 13 on, and the tiles it places for the models they carry.
 
 import { beforeAll, describe, expect, test } from "vitest";
 import type { ViewMode } from "../camera/view-mode.ts";
@@ -19,9 +19,9 @@ import { StandingPipelines } from "../tile/pipelines/standing-pipelines.ts";
 import { flatTileDepthStencil } from "../tile/pipelines/tile-pipeline.ts";
 import type { StandingFrame, StandingFrameState } from "../tile/subsystems/standing-frame.ts";
 import { type Tile, tileKey } from "../tile/tile.ts";
-import { quarterChild } from "../tile/tile-quarters.ts";
+import { quarterChild, quartersAll } from "../tile/tile-quarters.ts";
 import { daySettings } from "../testing/day-settings.ts";
-import { makeTestParser, prepareBuildings, type TestBuilding } from "../testing/building-tiles.ts";
+import { makeTestModels, makeTestParser, prepareBuildings, type TestBuilding } from "../testing/building-tiles.ts";
 import { makeFakeDevice, makeFakePass } from "../testing/fake-gpu.ts";
 import type { TileParser } from "../wasm/worker_wasm/worker_wasm.js";
 import { BuildingExtrusionSubsystem } from "./building-extrusion-subsystem.ts";
@@ -42,9 +42,12 @@ const tile14: Tile = { z: 14, x: 10706, y: 7004 };
 const tile15: Tile = { z: 15, x: 21412, y: 14008 };
 const lookingAt = (tile: Tile): VisibleTile[] => [{ tile, worldWrap: 0 }];
 
-function makeScene(tiles: readonly Tile[], options: Partial<ExtrusionSettings> = {}) {
+function makeScene(tiles: readonly Tile[], options: Partial<ExtrusionSettings> = {}, modelsAlone: readonly Tile[] = []) {
   const { device, buffers } = makeFakeDevice();
   const loaded = new Map(tiles.map((tile) => [tileKey(tile), BuildingTile.make(device, tile, prepareBuildings(parser, tile, buildings))!]));
+  // Tiles that carry models and no building.
+  for (const tile of modelsAlone) loaded.set(tileKey(tile), BuildingTile.make(device, tile, undefined, makeTestModels(device, tile))!);
+  let modelsDraw = false;
   const store = {
     contents: (wanted: readonly Tile[]) => ({
       ready: wanted.flatMap((tile) => loaded.get(tileKey(tile)) ?? []),
@@ -73,6 +76,8 @@ function makeScene(tiles: readonly Tile[], options: Partial<ExtrusionSettings> =
     buffers,
     loaded,
     removeSource: () => void (source = undefined),
+    /** The models draw from the next frame on. */
+    drawModels: () => void (modelsDraw = true),
     change: (next: Partial<ExtrusionSettings>) => void (extrusion = { ...extrusion, ...next }),
     /** One frame looking at `visibleTiles`. */
     update(visibleTiles: VisibleTile[], planningZoom: number, timeSeconds: number, renderSurfaceMode: ViewMode = "flat"): void {
@@ -82,7 +87,8 @@ function makeScene(tiles: readonly Tile[], options: Partial<ExtrusionSettings> =
       // The point looked at, the world's origin, is the tile's middle.
       const pan = [-2 * (x + size / 2), 2 * (y + size / 2)] as const;
       const projectionView = new Float64Array([1 / size, 0, 0, 0, 0, 1 / size, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, 1]);
-      state = { visibleTiles, tileZoomLevel: tile.z, centerWorldMercator: [0.6, 0.3], groundPlacements: [], treePlacements: [], renderSurfaceMode, flatRenderState: { pan, renderMapSize: 1 }, cameraEye: [0, 0, size], timeSeconds, projectionView };
+      const modelNeighbours = modelsDraw ? { center: { tileX: tile.x + 0.5, tileY: tile.y + 0.5 }, flatRingBands: [] } : undefined;
+      state = { visibleTiles, tileZoomLevel: tile.z, centerWorldMercator: [0.6, 0.3], groundPlacements: [], treePlacements: [], renderSurfaceMode, flatRenderState: { pan, renderMapSize: 1 }, cameraEye: [0, 0, size], modelNeighbours, timeSeconds, projectionView };
       subsystem.update({ ...context, planningZoom });
     },
     draw(layer: "buildingExtrusion" | "shadowCasters" | "farShadowCasters" = "buildingExtrusion") {
@@ -235,6 +241,27 @@ describe("BuildingExtrusionSubsystem", () => {
     const arrived = makeScene(finer);
     arrived.update(lookingAt(tile15), 17.5, 0);
     expect(arrived.subsystem.standing.map((s) => s.placeIn.tile), "a closer camera stretches zoom 16").toEqual(expect.arrayContaining(finer));
+  });
+
+  test("a tile with models alone is placed for them, and draws, stands and casts nothing of the buildings'", () => {
+    const scene = makeScene([], {}, [tile14]);
+    scene.update(lookingAt(tile14), 14, 0);
+    expect(scene.subsystem.placements).toEqual([{ placeIn: lookingAt(tile14)[0], quarters: quartersAll, tile: scene.loaded.get(tileKey(tile14)) }]);
+    expect(scene.subsystem.placements[0]!.tile.models).toBeDefined();
+    expect(scene.subsystem.standing).toEqual([]);
+    expect(scene.subsystem.isRising).toBe(false);
+    expect(scene.draw()).toEqual([]);
+    expect(scene.subsystem.casters).toEqual([]);
+  });
+
+  test("where the models draw, the tiles next to those in view are asked for too", () => {
+    const scene = makeScene([tile14]);
+    scene.update(lookingAt(tile14), 14, 0);
+    expect(scene.subsystem.tileCount).toBe(1);
+    scene.drawModels();
+    scene.update(lookingAt(tile14), 14, 1);
+    expect(scene.subsystem.tileCount, "the ring around the tile in view").toBe(9);
+    expect(scene.subsystem.placements.map((p) => p.placeIn), "the ones not in yet are placed by nobody").toEqual(lookingAt(tile14));
   });
 
   test("off the flat map no building tile is asked for", () => {

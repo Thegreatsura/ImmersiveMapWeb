@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * What a layer of versioned tiles (the model tiles, the road tiles) and its
+ * What a layer of versioned tiles (the road tiles) and its
  * worker say to each other, and what the worker reads its tiles by. The
  * layers differ in what a decoded tile is and in nothing else here.
  */

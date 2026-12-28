@@ -9,9 +9,11 @@
  *
  * A model is a range of its tile's index buffer, so hiding one loads and
  * writes nothing: the frame draws the tile's other ranges, in the world pass
- * and in the shadow map.
+ * and in the shadow map. Only such a tile draws by its models' ranges: every
+ * other is one draw.
  */
 
+import { type ModelTileRun, rangeRuns } from "./model-tile-cells.ts";
 import type { ModelTileMesh, ModelTileModel } from "./model-tile-mesh.ts";
 
 /** The one seam between the model tiles and whoever holds the hidden ids, the map. The frame reads it once. */
@@ -46,7 +48,10 @@ export class HiddenModelTileModels implements HiddenModelTileModelsSource {
  * they change and only then.
  */
 export interface ModelTileCut {
+  /** The models left, in the index buffer's order: the shadow pass casts by the shadow meshes of these. */
   readonly models: readonly ModelTileModel[];
+  /** Their runs of the tile's indices, a model after another joined to it: the world pass's draws. */
+  readonly runs: readonly ModelTileRun[];
 }
 
 /** The cuts of the tiles drawn, kept while the hidden ids stay. */
@@ -59,7 +64,7 @@ export class ModelTileCuts {
     this.ids = ids;
   }
 
-  /** What the frame draws of a tile, `undefined` for the whole of it. A tile whose table does not cut it into models (`cullModels`) draws whole. */
+  /** What the frame draws of a tile, `undefined` for the whole of it. A tile whose table does not cut it into models (`tileModels`) draws whole. */
   cut(mesh: ModelTileMesh): ModelTileCut | undefined {
     const { ids } = this;
     if (ids.size === 0) return undefined;
@@ -68,7 +73,7 @@ export class ModelTileCuts {
     const models = mesh.models.filter((model) => !ids.has(model.id));
     const last = known?.cut;
     const isSame = last !== undefined && last.models.length === models.length && last.models.every((model, i) => model === models[i]);
-    const cut = models.length === mesh.models.length ? undefined : isSame ? last : { models };
+    const cut = models.length === mesh.models.length ? undefined : isSame ? last : { models, runs: rangeRuns(models) };
     this.cuts.set(mesh, { ids, cut });
     return cut;
   }

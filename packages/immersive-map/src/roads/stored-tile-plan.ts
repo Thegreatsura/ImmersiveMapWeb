@@ -2,19 +2,19 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * A frame's plan over a store of tiles (the model tiles', the road tiles'):
- * the wanted tiles are asked of the store, and the planner
- * (`planModelTiles`) is handed the store's answers.
+ * A frame's plan over the store of the road tiles: the wanted tiles are
+ * asked of the store, and the planner (`planRoadTiles`) is handed the
+ * store's answers.
  */
 
-import type { VersionedTileContents, VersionedTileStore } from "../../tile/loading/versioned/versioned-tile-store.ts";
-import type { VisibleTile } from "../../tile/placement/place-tile.ts";
-import type { PyramidZooms } from "../../tile/placement/pyramid-coverage.ts";
-import { type Tile, tileKey } from "../../tile/tile.ts";
-import { planModelTiles } from "./model-tile-planner.ts";
+import type { VersionedTileContents, VersionedTileStore } from "../tile/loading/versioned/versioned-tile-store.ts";
+import type { VisibleTile } from "../tile/placement/place-tile.ts";
+import type { PyramidZooms } from "../tile/placement/pyramid-coverage.ts";
+import { type Tile, tileKey } from "../tile/tile.ts";
+import { planRoadTiles } from "./road-tile-planner.ts";
 
 export interface StoredTilePlan<Contents> {
-  /** The tiles the frame draws, each in its copy of the world (`ModelTilePlan.drawn`). */
+  /** The tiles the frame draws, each in its copy of the world (`RoadTilePlan.drawn`). */
   readonly drawn: VisibleTile[];
   /** The contents of every drawn tile, by `tileKey`. */
   readonly contents: ReadonlyMap<string, Contents>;
@@ -41,7 +41,7 @@ export function planStoredTiles<Contents extends VersionedTileContents>(store: V
   for (const loaded of ready) contents.set(tileKey(loaded.tile), loaded);
   const readyTiles = new Set(contents.keys());
   const pendingTiles = new Set(pending.map(tileKey));
-  const { drawn } = planModelTiles(
+  const { drawn } = planRoadTiles(
     wanted,
     (tile) => {
       const key = tileKey(tile);

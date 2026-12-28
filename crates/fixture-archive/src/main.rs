@@ -4,9 +4,10 @@
 //! Packs the fixture tiles (fixtures/tiles/<z>-<x>-<y>.mvt.gz, as fetched by
 //! scripts/fetch-fixtures.mjs) into fixtures/fixtures.pmtiles, the local
 //! archive the e2e tests and the e2e app read with no network, and the
-//! fixture model tiles (fixtures/models/<z>-<x>-<y>.immt, decompressed) into
-//! fixtures/models.pmtiles, a local model archive (gzip tiles, tile type
-//! unknown):
+//! fixture building tiles, which carry the models of their place
+//! (fixtures/buildings/<z>-<x>-<y>.mvt, decompressed), into
+//! fixtures/buildings.pmtiles, a local archive of building tiles (gzip
+//! tiles):
 //!   cargo run -p fixture-archive
 
 use std::fs;
@@ -29,29 +30,29 @@ fn main() -> Result<(), String> {
     let bytes = write_archive(tiles, Compression::Gzip, TileType::Mvt)?;
     fs::write(root.join("fixtures.pmtiles"), &bytes).map_err(|e| e.to_string())?;
     println!("fixtures/fixtures.pmtiles: {count} tiles, {} bytes", bytes.len());
-    write_model_archive(&root)
+    write_building_archive(&root)
 }
 
-/// The model tiles, gzipped. A fixture set
-/// without model tiles writes no model archive.
-fn write_model_archive(root: &Path) -> Result<(), String> {
-    let Ok(entries) = fs::read_dir(root.join("models")) else {
-        println!("fixtures/models: absent, no model archive written");
+/// The building tiles, gzipped. A fixture set without building tiles writes
+/// no archive of them.
+fn write_building_archive(root: &Path) -> Result<(), String> {
+    let Ok(entries) = fs::read_dir(root.join("buildings")) else {
+        println!("fixtures/buildings: absent, no building archive written");
         return Ok(());
     };
     let mut tiles = Vec::new();
     for entry in entries {
         let path = entry.map_err(|e| e.to_string())?.path();
         let name = path.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-        let Some(stem) = name.strip_suffix(".immt") else { continue };
+        let Some(stem) = name.strip_suffix(".mvt") else { continue };
         let parts: Vec<u32> = stem.split('-').filter_map(|p| p.parse().ok()).collect();
         let [z, x, y] = parts[..] else { continue };
         tiles.push(WriterTile { z: z as u8, x, y, data: gzip(&fs::read(&path).map_err(|e| e.to_string())?)? });
     }
     let count = tiles.len();
-    let bytes = write_archive(tiles, Compression::Gzip, TileType::Unknown)?;
-    fs::write(root.join("models.pmtiles"), &bytes).map_err(|e| e.to_string())?;
-    println!("fixtures/models.pmtiles: {count} model tiles, {} bytes", bytes.len());
+    let bytes = write_archive(tiles, Compression::Gzip, TileType::Mvt)?;
+    fs::write(root.join("buildings.pmtiles"), &bytes).map_err(|e| e.to_string())?;
+    println!("fixtures/buildings.pmtiles: {count} building tiles, {} bytes", bytes.len());
     Ok(())
 }
 

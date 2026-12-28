@@ -116,6 +116,8 @@ import { type PinFrameInput, PinRenderSubsystem } from "../pins/pin-render-subsy
 import { type ImmersiveMapPinTapEvent, PinSelection } from "../pins/selection/pin-selection.ts";
 import { ImmersiveMapAnnotations } from "../annotations/immersive-map-annotations.ts";
 import { AttributionBadge } from "./attribution/attribution-badge.ts";
+import { hasModelTiles } from "../configuration/model-archive-settings.ts";
+import type { RoadTileFrameInput } from "../roads/road-tile-render-subsystem.ts";
 import { ImmersiveMapModelRuntime } from "./immersive-map-model-runtime.ts";
 import { RoadTileRuntime } from "../roads/road-tile-runtime.ts";
 import type { ImmersiveMapSceneModelsController } from "../scene-models/immersive-map-scene-models-controller.ts";
@@ -240,7 +242,7 @@ export interface ImmersiveMapRendererOptions extends ImmersiveMapOptions {
   /** The models of the model tiles the app hid, kept by the map across renderers, none when left out. */
   readonly hiddenModels?: HiddenModelTileModelsSource | undefined;
   /** The tiles the app gave the map (`ImmersiveMap.setLocalTiles`). */
-  readonly localTiles?: { readonly models: LocalTilesSource; readonly buildings: LocalTilesSource } | undefined;
+  readonly localTiles?: { readonly buildings: LocalTilesSource } | undefined;
   /** Built again for new settings: the disk cache is not cleared as on launch. */
   readonly isRecreation?: boolean;
   /**
@@ -442,7 +444,7 @@ export class ImmersiveMapRenderer {
   private readonly sceneModelTapListeners = new Set<(event: ImmersiveMapSceneModelTapEvent) => void>();
   /** What the pins read of the frame being drawn. */
   private pinFrame: PinFrameInput | undefined;
-  /** The 3D models: the app's scene models and the model tiles' (`ImmersiveMapModelRuntime`). */
+  /** The 3D models: the app's scene models and the ones the building tiles carry (`ImmersiveMapModelRuntime`). */
   private readonly models: ImmersiveMapModelRuntime;
   /** The roads of the road tiles, drawn as meshes (`ImmersiveMapSettings.roadArchive`). */
   private readonly roads: RoadTileRuntime;
@@ -451,7 +453,8 @@ export class ImmersiveMapRenderer {
   private readonly hiddenModels: HiddenModelTileModelsSource | undefined;
   /** What the models read of the frame being drawn. */
   private sceneModelFrame: Omit<SceneModelFrameInput, "shadowFrameState"> | undefined;
-  private modelTileFrame: Omit<ModelTileFrameInput, "standingBuildings"> | undefined;
+  /** What the models of the tiles and the road tiles read of the frame, the buildings' own answers aside. */
+  private modelTileFrame: (Omit<ModelTileFrameInput, "standingBuildings" | "placements"> & RoadTileFrameInput) | undefined;
   /** How an export's map draws, `undefined` for a map on screen. */
   private readonly offscreen: OffscreenMapRendering | undefined;
   /** What the last offscreen frame left to settle. */
@@ -676,9 +679,10 @@ export class ImmersiveMapRenderer {
     // layer. Their frame group carries the camera, the fog and the shadows.
     this.standingFrame = new StandingFrame(device, standingPipelines, this.cameraBuffer, this.shadows, this.palette.buffer, GroundFogUniform.byteLength);
     // The scene models, which start the frame's model state over, then the
-    // buildings, then the model tiles, which take the height of the
-    // buildings they come in over. The buildings read the models drawn once
-    // every one of them has updated.
+    // buildings, then the models their tiles carry, which draw where the
+    // buildings' tiles are placed and take the height of the buildings they
+    // come in over. The buildings read the models drawn once every one of
+    // them has updated.
     this.darkness = options.darkness;
     this.hiddenModels = options.hiddenModels;
     this.models = new ImmersiveMapModelRuntime({
@@ -690,9 +694,8 @@ export class ImmersiveMapRenderer {
       controller: options.sceneModels,
       darkness: options.darkness,
       hiddenModels: options.hiddenModels,
-      localTiles: options.localTiles?.models,
       sceneModelFrame: () => ({ ...this.sceneModelFrame!, shadowFrameState: this.shadows.resolvedFrameState }),
-      modelTileFrame: () => ({ ...this.modelTileFrame!, standingBuildings: this.buildings.standing }),
+      modelTileFrame: () => ({ ...this.modelTileFrame!, placements: this.buildings.placements, standingBuildings: this.buildings.standing }),
       requestFrame: () => {
         if (!this.destroyed) this.loop.requestFrame("sceneModelAssetLoaded");
       },
@@ -1115,7 +1118,6 @@ export class ImmersiveMapRenderer {
     this.relief?.applySettings(settings);
     this.labelPrepare?.adopt(settings.data.labels);
     this.adoptPinSettings(settings);
-    this.models.applySettings(settings);
     this.roads.applySettings(settings);
     this.buildingTiles.applySettings(settings);
     this.adoptRasterization(settings.tiles.rasterization);
@@ -1308,16 +1310,14 @@ export class ImmersiveMapRenderer {
     return () => this.sceneModelTapListeners.delete(listener);
   }
 
-  /** The model tiles asked for again (`ImmersiveMap.refreshModelTiles`), `released` when the renderer or their source went first. */
+  /** The building tiles, and the models they carry, asked for again (`ImmersiveMap.refreshModelTiles`), `released` when the renderer or their source went first. */
   refreshModelTiles(): Promise<VersionedTileRefreshOutcome> {
-    return this.destroyed ? Promise.resolve("incomplete") : this.models.refreshModelTiles();
+    return this.destroyed ? Promise.resolve("incomplete") : this.buildingTiles.refresh();
   }
 
   /** The app gave other tiles, or took its own back, at these addresses. Answers as `refreshModelTiles` does, once those in view are drawn. */
-  async localTilesDidChange(changed: { readonly models: readonly Tile[]; readonly buildings: readonly Tile[] }): Promise<VersionedTileRefreshOutcome> {
-    if (this.destroyed) return "incomplete";
-    const outcomes = await Promise.all([this.models.localTilesDidChange(changed.models), this.buildingTiles.localTilesDidChange(changed.buildings)]);
-    return outcomes.find((outcome) => outcome === "released") ?? outcomes.find((outcome) => outcome === "incomplete") ?? "current";
+  localTilesDidChange(changed: { readonly buildings: readonly Tile[] }): Promise<VersionedTileRefreshOutcome> {
+    return this.destroyed ? Promise.resolve("incomplete") : this.buildingTiles.localTilesDidChange(changed.buildings);
   }
 
   private handleMapTap(point: ImmersiveMapScreenPoint): void {
@@ -1418,7 +1418,6 @@ export class ImmersiveMapRenderer {
     // The loader is made once the workers are: an event before that finds nothing waiting.
     (this.loader as TileLoader<DownloadHandle> | undefined)?.networkDidReturn();
     this.relief?.store.networkDidReturn();
-    (this.models as ImmersiveMapModelRuntime | undefined)?.networkDidReturn();
     (this.roads as RoadTileRuntime | undefined)?.networkDidReturn();
     (this.buildingTiles as BuildingTilesRuntime | undefined)?.networkDidReturn();
   }
@@ -1626,6 +1625,7 @@ export class ImmersiveMapRenderer {
       renderSurfaceMode: presentation.renderSurfaceMode,
       flatRenderState: presentation.flatRenderState,
       cameraEye: cameraFrame.cameraEye,
+      modelNeighbours: hasModelTiles(settings.data.modelArchive) ? visibleContent : undefined,
       timeSeconds: now,
       projectionView: cameraFrame.cameraMatrices.projectionView,
       relief: reliefFrame,
@@ -1644,6 +1644,8 @@ export class ImmersiveMapRenderer {
     this.layerFrame = layerFrameOf(presentation, cameraFrame, reliefFrame?.isActive ?? false);
     this.tileGridFrame = tileGridFrameOf(presentation, cameraFrame);
     this.sceneModelFrame = { drawWidth: width, drawHeight: height, projectionView: cameraFrame.cameraMatrices.projectionView, cameraEye: cameraFrame.cameraEye, presentation, timeSeconds: now, frameIndex: this.frameNumber };
+    // The models of the building tiles on their way are written to the GPU a share a frame.
+    this.buildingTiles.modelUploads.pump();
     this.modelTileFrame = {
       renderSurfaceMode: presentation.renderSurfaceMode,
       planningZoom: cameraFrame.planningZoom,
@@ -1747,7 +1749,7 @@ export class ImmersiveMapRenderer {
     if (this.labelPrepare !== undefined) this.loop.setRenderingActivity("labelFade", this.labelPrepare.hasActiveFadeAnimations);
     // A pin that moves, breathes, fades, is pushed or waits for its picture keeps the frames coming.
     this.loop.setRenderingActivity("pinAnimation", this.pinsRenderer?.hasActiveAnimations ?? false);
-    // The flights that ended reach the app's controller, and a model moving, a model tile rising or being written keeps the frames coming.
+    // The flights that ended reach the app's controller, and a model moving or a tile's models rising keeps the frames coming.
     this.models.frameDrawn();
     this.loop.setRenderingActivity("sceneModelAnimation", this.models.isAnimating);
     // The animated zoom settling on the camera's, and the relief rising out

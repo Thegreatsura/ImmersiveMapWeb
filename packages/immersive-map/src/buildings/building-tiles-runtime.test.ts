@@ -4,6 +4,8 @@
 import { describe, expect, test, vi } from "vitest";
 import { buildingTileWorkerSource, BuildingTilesRuntime, type BuildingTileWorkers } from "./building-tiles-runtime.ts";
 import { LocalTiles } from "../tile/loading/local-tiles.ts";
+import { testModelTileMeta } from "../testing/building-tiles.ts";
+import type { BuildingTileAnswer } from "./building-tile-loader.ts";
 import { daySettings } from "../testing/day-settings.ts";
 import { makeFakeDevice } from "../testing/fake-gpu.ts";
 
@@ -30,7 +32,7 @@ describe("buildingTileWorkerSource", () => {
 
 describe("BuildingTilesRuntime", () => {
   const make = () => {
-    const workers = { setBuildingSource: vi.fn(), loadBuilding: vi.fn(() => Promise.resolve({ kind: "missing" as const })) } satisfies BuildingTileWorkers;
+    const workers = { setBuildingSource: vi.fn(), loadBuilding: vi.fn((): Promise<BuildingTileAnswer> => Promise.resolve({ kind: "missing" })) } satisfies BuildingTileWorkers;
     const requestFrame = vi.fn();
     return { workers, requestFrame, runtime: new BuildingTilesRuntime(makeFakeDevice().device, requestFrame, page) };
   };
@@ -57,7 +59,7 @@ describe("BuildingTilesRuntime", () => {
     runtime.store!.contents([tile]);
     await vi.waitFor(() => expect(requestFrame).toHaveBeenCalled());
     expect(other.setBuildingSource).toHaveBeenCalledTimes(1);
-    expect(other.loadBuilding).toHaveBeenCalledWith(tile);
+    expect(other.loadBuilding).toHaveBeenCalledWith(tile, undefined, undefined);
     expect(workers.loadBuilding).not.toHaveBeenCalled();
     expect(runtime.store!.isKnownEmpty(tile)).toBe(true);
   });
@@ -72,13 +74,73 @@ describe("BuildingTilesRuntime", () => {
     runtime.connect(workers, settings);
     runtime.store!.contents([tile]);
     await vi.waitFor(() => expect(runtime.store!.isKnownEmpty(tile)).toBe(true));
-    expect(workers.loadBuilding).toHaveBeenLastCalledWith(tile, expect.objectContaining({ bytes }));
+    expect(workers.loadBuilding).toHaveBeenLastCalledWith(tile, undefined, expect.objectContaining({ bytes }));
     const changed = runtime.localTilesDidChange(local.set([]));
     runtime.store!.contents([tile]);
     await vi.waitFor(() => expect(workers.loadBuilding).toHaveBeenCalledTimes(2));
-    expect(workers.loadBuilding).toHaveBeenLastCalledWith(tile);
+    expect(workers.loadBuilding).toHaveBeenLastCalledWith(tile, undefined, undefined);
     await new Promise((resolve) => setTimeout(resolve, 0));
     runtime.store!.contents([tile]);
     expect(await changed).toBe("current");
+  });
+
+  /** A tile of models alone, as a worker hands it over. */
+  const models = (tile: { z: number; x: number; y: number }, sourceETag: string): BuildingTileAnswer => ({
+    kind: "tile",
+    isConfirmed: true,
+    tile: { buildings: undefined, sourceETag, models: { meta: testModelTileMeta(tile), vertices: new Uint8Array(96), indices: new Uint8Array(24) } },
+  });
+
+  test("a tile lands with the models it carries, once they are written to the GPU", async () => {
+    const { runtime, workers } = make();
+    const tile = { z: 14, x: 10707, y: 7005 };
+    workers.loadBuilding.mockImplementation(() => Promise.resolve(models(tile, '"t1"')));
+    runtime.connect(workers, settings);
+    runtime.store!.contents([tile]);
+    await vi.waitFor(() => expect(runtime.modelUploads.isUploading).toBe(true));
+    expect(runtime.store!.contents([tile]).ready, "not before its models are whole").toEqual([]);
+    runtime.modelUploads.pump();
+    await vi.waitFor(() => expect(runtime.store!.contents([tile]).ready).toHaveLength(1));
+    const [landed] = runtime.store!.contents([tile]).ready;
+    expect(landed!.hasBuildings, "a tile with models alone is a tile").toBe(false);
+    expect(landed!.models!.indexCount).toBe(6);
+    expect(runtime.store!.isKnownEmpty(tile)).toBe(false);
+  });
+
+  test("a refresh asks the source past what it answered before, by the ETag of each tile held", async () => {
+    const { runtime, workers } = make();
+    const tile = { z: 14, x: 10707, y: 7005 };
+    workers.loadBuilding.mockImplementation(() => Promise.resolve(models(tile, '"t1"')));
+    runtime.connect(workers, settings);
+    runtime.store!.contents([tile]);
+    await vi.waitFor(() => expect(runtime.modelUploads.isUploading).toBe(true));
+    runtime.modelUploads.pump();
+    await vi.waitFor(() => expect(runtime.store!.contents([tile]).ready).toHaveLength(1));
+    const [held] = runtime.store!.contents([tile]).ready;
+
+    workers.loadBuilding.mockImplementation(() => Promise.resolve({ kind: "unchanged" }));
+    const refreshed = runtime.refresh();
+    expect(workers.setBuildingSource).toHaveBeenLastCalledWith(expect.anything(), true);
+    runtime.store!.contents([tile]);
+    await vi.waitFor(() => expect(workers.loadBuilding).toHaveBeenLastCalledWith(tile, { sourceETag: '"t1"' }, undefined));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(runtime.store!.contents([tile]).ready, "the tile held stays").toEqual([held]);
+    expect(await refreshed).toBe("current");
+  });
+
+  test("other headers alone ask the same source again, and keep the store", () => {
+    const { runtime, workers } = make();
+    runtime.connect(workers, settings);
+    const { store } = runtime;
+    runtime.applySettings(settings.buildingTilesSettings({ requestHeaders: { Authorization: "two" } }));
+    expect(runtime.store).toBe(store);
+    expect(workers.setBuildingSource).toHaveBeenLastCalledWith(expect.objectContaining({ requestHeaders: { Authorization: "two" } }), true);
+  });
+
+  test("a map without a source of buildings has nothing to refresh", async () => {
+    const { runtime, workers } = make();
+    runtime.connect(workers, settings.buildingTiles(null));
+    expect(await runtime.refresh()).toBe("current");
+    expect(workers.setBuildingSource).toHaveBeenCalledTimes(1);
   });
 });

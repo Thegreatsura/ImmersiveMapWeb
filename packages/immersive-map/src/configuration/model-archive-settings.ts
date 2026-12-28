@@ -19,58 +19,42 @@ export function clampedModelDepthBias(curve: ZoomCurveInput): ImmersiveMapZoomCu
 }
 
 /**
- * Where the 3D models of the map's buildings come from: tiles of models,
- * read by address or from one archive, tile by tile as the camera moves.
- * With neither address named the map draws no models.
+ * Whether the map draws the 3D models of its buildings, and how. The models
+ * come in the building tiles (`BuildingTilesSettings`): a tile carries every
+ * model whose origin lies in it, merged into one mesh ready for the GPU, so
+ * a tile's models are one draw, and they are asked for, kept and let go of
+ * with their tile's buildings.
  *
- * A tile holds models and not map data: it carries every model whose origin
- * lies in it, merged into one mesh ready for the GPU, so a tile of models is
- * one draw. The tiles are requested on their own, apart from the map's
- * tiles: the models of the tiles in view are loaded, each stands in for the
- * building that names it (`BuildingTilesSettings`) once it is loaded, and
- * the models of the tiles left behind are released when the memory budget is
- * passed.
+ * Of the two addresses here the map takes only whether one is named
+ * (`hasModelTiles`): with either the models draw, each standing in for the
+ * building that names it, and with neither every building stands as a plain
+ * box. No store reads the addresses, the headers, the memory budget or the
+ * disk quota. They stay for the style files that hold them.
  *
- * There are model tiles at zooms 13 to 16, lighter in the coarser ones. The
- * models follow the map's rings, as the buildings do: ground the map shows
- * in tiles of a zoom shows the models of the model tiles of that zoom, or of
- * a coarser one far from the camera (`distanceZoomDrop`), so they get lighter toward the horizon and end where the rings pass zoom 13.
- * A camera closer than zoom 16 sees the zoom 16 tiles. No zoom shows
- * another's tiles: where a zoom has no tile there are no models at that
- * zoom. While a tile is on its way, the models that stood on its ground
- * stay.
+ * The models follow the buildings' tiles, at zooms 13 to 16 and lighter in
+ * the coarser ones, and end at the distance from the camera that wants
+ * models coarser than any there are (`distanceZoomDrop`).
  */
 export interface ModelArchiveSettings {
   /**
-   * The tiles by address: a URL over HTTP(S) with `{z}`, `{x}` and `{y}` in
-   * it, in the XYZ scheme, asked for at zooms 13 to 16. Null, for none. Read
-   * unless `archiveURL` names an archive. HTTP 204 is a tile with no models.
-   * A tile may change under its address, and its ETag changes with it. A
-   * query string is sent as written, so a key can live there. The hosted
-   * tiles in the day's file (`ImmersiveMapTilesService.modelTileURLTemplate`).
+   * An address of model tiles, null for none. Naming one turns the models
+   * on, and nothing is read from it. The hosted tiles' in the day's file
+   * (`ImmersiveMapTilesService.modelTileURLTemplate`).
    */
   readonly tileURLTemplate: string | null;
   /**
-   * The tiles as one PMTiles v3 archive, over HTTP(S) range requests, in
-   * place of tiles by address. A query string is sent as written, so a key
-   * can live there. Null, for none, as in the day's file.
+   * An archive of model tiles, null for none, as in the day's file. Naming
+   * one turns the models on as an address does, and nothing is read from it.
    */
   readonly archiveURL: string | null;
   /**
-   * HTTP header fields added to every request, for a tile by address or for
-   * the archive, for credentials that travel as headers. Other headers apply
-   * live: the tiles are asked for again by them, the ones drawn staying until
-   * their new contents are in (`ImmersiveMap.refreshModelTiles`).
+   * Read by nothing: the models come in the building tiles, whose requests
+   * carry the headers of `BuildingTilesSettings.requestHeaders`.
    */
   readonly requestHeaders: Readonly<Record<string, string>>;
-  /**
-   * The GPU memory the loaded model tiles may hold. The tiles in view stay
-   * whatever they cost. The ones left behind stay too, for a quick return,
-   * until the total passes this budget, and then the longest unused go
-   * first.
-   */
+  /** Read by nothing: the models are counted in the building tiles' budget (`BuildingTilesSettings.memoryBudgetInBytes`). */
   readonly memoryBudgetInBytes: number;
-  /** The byte quota of the model tiles kept on disk, where a tile seen before comes back from without the network. */
+  /** Read by nothing: the models are kept on disk with their building tiles (`BuildingTilesSettings.diskCacheSizeInBytes`). */
   readonly diskCacheSizeInBytes: number;
   /**
    * How much nearer in depth than it stands a model is drawn, as a share of
@@ -91,7 +75,7 @@ export interface ModelArchiveSettings {
   /**
    * The camera zoom the models draw from. Below it they are not drawn and
    * stand in for no building, and reaching it they rise out of the ground
-   * (`ExtrusionSettings.riseSeconds`). There are no model tiles under zoom
+   * (`ExtrusionSettings.riseSeconds`). There are no models under zoom
    * 13. 13 in the day's file, the buildings' zoom. Applies live.
    */
   readonly minimumZoom: number;
@@ -107,7 +91,11 @@ export interface ModelArchiveSettings {
   readonly distanceZoomDrop: number;
 }
 
-/** Whether the settings name a source of models, by address or an archive. */
+/**
+ * Whether the models draw: the settings name an address of model tiles or an
+ * archive of them (the Swift `ModelArchiveSettings.hasSource`). The address
+ * itself is read by no store.
+ */
 export function hasModelTiles(settings: ModelArchiveSettings): boolean {
   return settings.archiveURL !== null || settings.tileURLTemplate !== null;
 }

@@ -8,10 +8,10 @@
  * depth-stencil state):
  *
  * - the model tiles (scene-models/shaders/model-tile.wgsl): the opaque
- *   world-pass pipeline, its variant that drops the fragments below the
+ *   world-pass pipeline and its variant that drops the fragments below the
  *   ground for a tile coming up out of it, over the vertex a model tile
- *   carries, in the tile's space, and the same two for the tiles of version 7
- *   of the format, whose vertices carry their colours;
+ *   carries, in the tile's space, its colours and its model's height with
+ *   it, and the casters' of the shadow meshes;
  * - the app's scene models (scene-model.wgsl): the opaque pipeline, the two
  *   model draws of the ground cut (inside the ground hole whole, outside it
  *   with the fragments below the surface dropped), the two footprint draws
@@ -38,11 +38,8 @@ import modelTileSource from "../shaders/model-tile.wgsl?raw";
 import sceneModelSource from "../shaders/scene-model.wgsl?raw";
 import { stageEntry } from "../../render/core/stage-constants.ts";
 
-/** The 16-byte vertex of a model tile (`ModelTileContents.vertexStride`). */
-export const MODEL_TILE_VERTEX_STRIDE = 16;
-
-/** The 20-byte vertex of a model tile of version 7 (`CompactTile` in the core). */
-export const COMPACT_MODEL_TILE_VERTEX_STRIDE = 20;
+/** The 24-byte vertex of a model tile (`CompactTile` in the core, `ModelTileContents.vertexStride` in Swift). */
+export const MODEL_TILE_VERTEX_STRIDE = 24;
 
 /** The scene models' canonical interleaved vertex: position @0, normal @12, uv @24 (Swift `SceneModelAssetLoader`). */
 export const SceneModelVertexLayout = { stride: 32, normalOffset: 12, uvOffset: 24 } as const;
@@ -52,36 +49,22 @@ export const SCENE_MODEL_DRAW_BYTES = 128;
 
 /**
  * The model tile vertex through the formats WebGPU has (no three-component
- * 16-bit format, and an attribute's offset a multiple of four bytes for a
- * format of four or more): the position as the first three of four shorts,
- * the texture coordinate as the middle two of the four from byte 4, the
- * normal as two bytes and one, the layer.
+ * 16-bit format): the position as the first three of four shorts, the
+ * normal in the fourth's place as two bytes, the colour and the light, the
+ * windows drawn on a wall (where on the wall the vertex stands as two
+ * shorts, then the window and its glass), and the height of the vertex's
+ * model in metres as the first of two shorts. The height is in the vertex
+ * because a tile is one draw, which cannot say it for each model.
  */
 const modelTileVertexLayout: GPUVertexBufferLayout = {
   arrayStride: MODEL_TILE_VERTEX_STRIDE,
-  attributes: [
-    { shaderLocation: 0, offset: 0, format: "unorm16x4" },
-    { shaderLocation: 1, offset: 4, format: "unorm16x4" },
-    { shaderLocation: 2, offset: 10, format: "snorm8x2" },
-    { shaderLocation: 3, offset: 12, format: "snorm8" },
-    { shaderLocation: 4, offset: 13, format: "uint8" },
-  ],
-};
-
-/**
- * The compact vertex: the position as the first three of four shorts, the
- * normal in the fourth's place as two bytes, the colour and the light, and
- * the windows drawn on a wall: where on the wall the vertex stands as two
- * shorts, then the window and its glass.
- */
-const compactModelTileVertexLayout: GPUVertexBufferLayout = {
-  arrayStride: COMPACT_MODEL_TILE_VERTEX_STRIDE,
   attributes: [
     { shaderLocation: 0, offset: 0, format: "unorm16x4" },
     { shaderLocation: 1, offset: 6, format: "snorm8x2" },
     { shaderLocation: 2, offset: 8, format: "unorm8x4" },
     { shaderLocation: 3, offset: 12, format: "uint16x2" },
     { shaderLocation: 4, offset: 16, format: "uint8x4" },
+    { shaderLocation: 5, offset: 20, format: "uint16x2" },
   ],
 };
 
@@ -128,21 +111,17 @@ const casterDepth: GPUDepthStencilState = { format: ShadowCascadeAtlas.depthForm
 type Built = {
   modelTile: GPURenderPipeline;
   modelTileClipped: GPURenderPipeline;
-  compactModelTile: GPURenderPipeline;
-  compactModelTileClipped: GPURenderPipeline;
   sceneModel: GPURenderPipeline;
   sceneModelHoleInside: GPURenderPipeline;
   sceneModelHoleOutside: GPURenderPipeline;
   sceneModelFootprintRaise: GPURenderPipeline;
   sceneModelFootprintLower: GPURenderPipeline;
   sceneModelCaster: GPURenderPipeline;
-  /** Depth only, from a dedicated shadow mesh or the tile's original vertices. */
+  /** Depth only, from a tile's shadow meshes. */
   modelTileCaster: GPURenderPipeline;
 };
 
 export class ModelPipelines {
-  /** A model tile's texture array and its sampler (group 2). */
-  readonly modelTileTextureLayout: GPUBindGroupLayout;
   /** The frame's lighting of the model tiles (group 3, `ModelTileLighting` in model-tile.wgsl). */
   readonly modelTileLightingGroup: GPUBindGroup;
   private readonly modelTileLightingLayout: GPUBindGroupLayout;
@@ -151,8 +130,6 @@ export class ModelPipelines {
   readonly sceneModelTextureLayout: GPUBindGroupLayout;
   /** The scene models' own per-draw records (group 1): their record is larger than the shared one. */
   readonly sceneModelDrawLayout: GPUBindGroupLayout;
-  /** The model tiles' sampler: no repeat (a tile's coordinates stay in the unit square), anisotropic (a facade is seen at a slant more often than head on). */
-  readonly modelTileSampler: GPUSampler;
   /** The scene models' sampler: repeat, as Model I/O assets expect. */
   readonly sceneModelSampler: GPUSampler;
   private built: Built | undefined;
@@ -165,13 +142,6 @@ export class ModelPipelines {
   ) {
     const { device } = context;
     const fragment = GPUShaderStage.FRAGMENT;
-    this.modelTileTextureLayout = device.createBindGroupLayout({
-      label: "model tile textures",
-      entries: [
-        { binding: 0, visibility: fragment, texture: { sampleType: "float", viewDimension: "2d-array" } },
-        { binding: 1, visibility: fragment, sampler: { type: "filtering" } },
-      ],
-    });
     this.modelTileLightingLayout = device.createBindGroupLayout({
       label: "model tile lighting",
       entries: [{ binding: 0, visibility: fragment, buffer: { minBindingSize: ModelTileFrameLighting.byteLength } }],
@@ -189,15 +159,6 @@ export class ModelPipelines {
       label: "scene model draws",
       entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage", minBindingSize: SCENE_MODEL_DRAW_BYTES } }],
     });
-    this.modelTileSampler = device.createSampler({
-      label: "model tile textures",
-      minFilter: "linear",
-      magFilter: "linear",
-      mipmapFilter: "linear",
-      addressModeU: "clamp-to-edge",
-      addressModeV: "clamp-to-edge",
-      maxAnisotropy: 4,
-    });
     this.sceneModelSampler = device.createSampler({ label: "scene model textures", minFilter: "linear", magFilter: "linear", mipmapFilter: "linear", addressModeU: "repeat", addressModeV: "repeat" });
   }
 
@@ -211,7 +172,7 @@ export class ModelPipelines {
     return this.standing.drawLayout;
   }
 
-  /** The casters' group 0, who read nothing of the frame, and the compact model tiles' group 2, who have no texture. */
+  /** The casters' group 0, who read nothing of the frame, and the model tiles' group 2, who have no texture. */
   get emptyGroup(): GPUBindGroup {
     return this.standing.emptyGroup;
   }
@@ -248,8 +209,8 @@ export class ModelPipelines {
     const tileModule = device.createShaderModule({ label: "model tile", code: tileCode });
     const sceneModule = device.createShaderModule({ label: "scene model", code: sceneCode });
     const s = this.standing;
-    const tileLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, s.drawLayout, this.modelTileTextureLayout, this.modelTileLightingLayout] });
-    const compactTileLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, s.drawLayout, s.emptyLayout, this.modelTileLightingLayout] });
+    // Group 2 is empty: the shader's textured entry points, of the tiles of an older format, are not built.
+    const tileLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, s.drawLayout, s.emptyLayout, this.modelTileLightingLayout] });
     const sceneLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, this.sceneModelDrawLayout, this.sceneModelTextureLayout] });
     const sceneFootprintLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, this.sceneModelDrawLayout] });
     const tileCasterLayout = device.createPipelineLayout({ bindGroupLayouts: [s.emptyLayout, s.drawLayout] });
@@ -258,13 +219,13 @@ export class ModelPipelines {
     // The models are wound counter-clockwise seen from outside.
     const opaque: GPUPrimitiveState = { topology: "triangle-list", frontFace: "ccw", cullMode: "back" };
     const both: GPUPrimitiveState = { topology: "triangle-list", cullMode: "none" };
-    const modelTile = (compact: boolean, clips: boolean): GPURenderPipelineDescriptor => ({
-      label: `${compact ? "compact " : ""}model tile${clips ? " clipped" : ""}`,
-      layout: compact ? compactTileLayout : tileLayout,
-      vertex: { module: tileModule, ...stageEntry(tileCode, compact ? "compactModelTileVertex" : "modelTileVertex", { kModelTileClipsBelowGround: clips ? 1 : 0 }), buffers: [compact ? compactModelTileVertexLayout : modelTileVertexLayout] },
+    const modelTile = (clips: boolean): GPURenderPipelineDescriptor => ({
+      label: `model tile${clips ? " clipped" : ""}`,
+      layout: tileLayout,
+      vertex: { module: tileModule, ...stageEntry(tileCode, "compactModelTileVertex", { kModelTileClipsBelowGround: clips ? 1 : 0 }), buffers: [modelTileVertexLayout] },
       fragment: {
         module: tileModule,
-        ...stageEntry(tileCode, compact ? "compactModelTileFragment" : "modelTileFragment", {
+        ...stageEntry(tileCode, "compactModelTileFragment", {
           kModelTileClipsBelowGround: clips ? 1 : 0,
           kAdaptiveWindowDetail: 1,
         }),
@@ -302,10 +263,8 @@ export class ModelPipelines {
       multisample,
     });
     return {
-      modelTile: modelTile(false, false),
-      modelTileClipped: modelTile(false, true),
-      compactModelTile: modelTile(true, false),
-      compactModelTileClipped: modelTile(true, true),
+      modelTile: modelTile(false),
+      modelTileClipped: modelTile(true),
       sceneModel: sceneModel("scene model", false, surfaceMask(depthStencilFormat)),
       sceneModelHoleInside: sceneModel("scene model in its ground hole", false, holeTest(depthStencilFormat)),
       sceneModelHoleOutside: sceneModel("scene model outside its ground hole", true, holeTest(depthStencilFormat)),

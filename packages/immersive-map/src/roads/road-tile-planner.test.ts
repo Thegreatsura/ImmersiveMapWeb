@@ -2,12 +2,12 @@
 // SPDX-License-Identifier: MIT
 
 import { describe, expect, it } from "vitest";
-import type { VisibleTile } from "../../tile/placement/place-tile.ts";
-import { type Tile, tileKey } from "../../tile/tile.ts";
-import { planModelTiles } from "./model-tile-planner.ts";
+import type { VisibleTile } from "../tile/placement/place-tile.ts";
+import { type Tile, tileKey } from "../tile/tile.ts";
+import { planRoadTiles } from "./road-tile-planner.ts";
 
 /**
- * Swift `ModelTilePlannerTests`: which model tiles a frame draws while the
+ * Swift `ModelTilePlannerTests`: which road tiles a frame draws while the
  * ones it wants are on their way.
  */
 
@@ -23,7 +23,7 @@ function plan(wantedTiles: readonly Tile[], sets: { ready?: readonly Tile[]; pen
   const ready = keys(sets.ready ?? []);
   const pending = keys(sets.pending ?? []);
   const loaded = keys(sets.loaded ?? []);
-  return planModelTiles(
+  return planRoadTiles(
     wanted(wantedTiles),
     (tile) => (ready.has(tileKey(tile)) ? "ready" : pending.has(tileKey(tile)) ? "pending" : "absent"),
     (tile) => loaded.has(tileKey(tile)),
@@ -31,7 +31,7 @@ function plan(wantedTiles: readonly Tile[], sets: { ready?: readonly Tile[]; pen
   );
 }
 
-describe("planModelTiles", () => {
+describe("planRoadTiles", () => {
   it("draws the loaded tiles, and the pending ones wait", () => {
     const result = plan(fine, { ready: [fine[0]!, fine[1]!], pending: [fine[2]!] });
     expect(result.drawn).toEqual(wanted([fine[0]!, fine[1]!]));
@@ -89,7 +89,7 @@ describe("planModelTiles", () => {
 
   /** A stand-in draws in the copy of the world its wanted tile is in. */
   it("keeps a stand-in in the copy of the world", () => {
-    const result = planModelTiles(wanted([fine[0]!], 1), () => "pending", (tile) => tileKey(tile) === tileKey(coarse));
+    const result = planRoadTiles(wanted([fine[0]!], 1), () => "pending", (tile) => tileKey(tile) === tileKey(coarse));
     expect(result.drawn).toEqual(wanted([coarse], 1));
   });
 

@@ -4,8 +4,8 @@
 /// <reference lib="webworker" />
 
 /**
- * The worker's side of a layer of versioned tiles (the model tiles, the
- * road tiles): a tile comes from the disk cache, or from its source and is
+ * The worker's side of a layer of versioned tiles (the road
+ * tiles): a tile comes from the disk cache, or from its source and is
  * then kept on disk, and is decoded and checked by the layer's own decoder.
  * What goes back is the tile as the GPU takes it, its blocks transferred.
  *

@@ -70,9 +70,10 @@ export interface ImmersiveMapOptions extends ImmersiveMapRendererAppOptions {
 }
 
 /**
- * How a refresh of the model tiles ended (`ImmersiveMap.refreshModelTiles`):
- * `current` when every model tile in view is as the server has it, and
- * `incomplete` when some could not be read and stay as they were.
+ * How a refresh of the tiles the models come in ended
+ * (`ImmersiveMap.refreshModelTiles`): `current` when every building tile in
+ * view is as the server has it, and `incomplete` when some could not be read
+ * and stay as they were.
  */
 export type ImmersiveMapModelTilesRefreshOutcome = "current" | "incomplete";
 
@@ -126,7 +127,8 @@ export class ImmersiveMap {
   private readonly modelDarkness = new ModelTileDarkness(() => this.requestFrame());
   /** The models of the model tiles the app hid, across every renderer. */
   private readonly hiddenModels = new HiddenModelTileModels(() => this.requestFrame());
-  private readonly localTiles = { models: new LocalTiles(), buildings: new LocalTiles() };
+  /** The building tiles the app gave, the map's side of them. */
+  private readonly localTiles = { buildings: new LocalTiles() };
   private attachedTourVideoRecorder: ImmersiveMapTourVideoRecorder | null = null;
   /** The settings the map runs by, the debug panel's drags on top and the archive's depth resolved (the Swift `cameraRuntime.currentSettings`). */
   private currentSettings: ImmersiveMapSettings;
@@ -529,7 +531,9 @@ export class ImmersiveMap {
   }
 
   /**
-   * Reads the model tiles again, for a server whose tiles may have changed.
+   * Reads the models again, for a server whose tiles may have changed. The
+   * models come in the building tiles (`ImmersiveMapSettings.buildingTiles`),
+   * so those are what is read, buildings and models together.
    * The tiles in view draw as they are until their new contents are on the
    * GPU, and give way to them between two frames, with no rise out of the
    * ground. Each is asked for by its ETag, so one that has not changed is an
@@ -537,11 +541,11 @@ export class ImmersiveMap {
    * tiles out of view are let go of and come back as the server has them.
    *
    * `requestHeaders` take the place of the settings' headers
-   * (`ModelArchiveSettings.requestHeaders`) from here on. Setting other
+   * (`BuildingTilesSettings.requestHeaders`) from here on. Setting other
    * headers in the settings refreshes the tiles as well, without a word of
    * when it is done.
    *
-   * Resolves once every model tile in view has its answer and the new ones
+   * Resolves once every building tile in view has its answer and the new ones
    * have been drawn: `current`, or `incomplete` when a tile could not be read
    * or the map was destroyed. A tile that could not be read stays and is
    * asked for again after a pause, or at once by another call. A call during
@@ -555,7 +559,7 @@ export class ImmersiveMap {
    */
   async refreshModelTiles(options: { readonly requestHeaders?: Readonly<Record<string, string>> | undefined } = {}): Promise<ImmersiveMapModelTilesRefreshOutcome> {
     const { requestHeaders } = options;
-    if (requestHeaders !== undefined) void this.setSettings((settings) => settings.modelArchiveSettings({ requestHeaders }));
+    if (requestHeaders !== undefined) void this.setSettings((settings) => settings.buildingTilesSettings({ requestHeaders }));
     for (;;) {
       while (this.recreation !== null) await this.recreation;
       const renderer = this.renderer;
@@ -567,23 +571,25 @@ export class ImmersiveMap {
   }
 
   /**
-   * Draws tiles of the app's own in place of the ones the sources have at the
-   * same addresses: the model tiles' (`modelTileURLTemplate`) and the building
-   * tiles' (`buildingTiles`), of the same formats. For a page that puts a tile
-   * together itself and shows it before its server has it.
+   * Draws tiles of the app's own in place of the ones the source has at the
+   * same addresses: the building tiles' (`buildingTiles`), of the same format.
+   * Such a tile may carry the models of its place, as the source's do. For a
+   * page that puts a tile together itself and shows it before its server has
+   * it. The models have no tiles of their own, so `models` is read by nothing:
+   * it stays for the pages written before the models came in the building
+   * tiles.
    *
-   * The tiles given take the place of all those given before, and a layer left
-   * out has none. An address no longer given is the source's again. What is
-   * drawn at an address stays until its new tile is on the GPU, and no other
-   * tile is asked for. The tiles stay through a change of the settings and a
-   * refresh, and are not kept on disk. A map without a source of a layer draws
-   * none of that layer's.
+   * The tiles given take the place of all those given before. An address no
+   * longer given is the source's again. What is drawn at an address stays
+   * until its new tile is on the GPU, and no other tile is asked for. The
+   * tiles stay through a change of the settings and a refresh, and are not
+   * kept on disk. A map without a source of buildings draws none of them.
    *
    * To go over to the server's own tiles without the old ones in between,
    * have them read anew first:
    *
    * ```ts
-   * await map.setLocalTiles({ models: [{ z: 16, x, y, bytes }] });
+   * await map.setLocalTiles({ buildings: [{ z: 16, x, y, bytes }] });
    * // The server has the tile now.
    * await map.refreshModelTiles();
    * await map.setLocalTiles({});
@@ -592,8 +598,8 @@ export class ImmersiveMap {
    * Resolves as `refreshModelTiles` does, once the tiles in view are drawn.
    */
   async setLocalTiles(tiles: { readonly models?: Iterable<ImmersiveMapLocalTile> | undefined; readonly buildings?: Iterable<ImmersiveMapLocalTile> | undefined }): Promise<ImmersiveMapModelTilesRefreshOutcome> {
-    const changed = { models: this.localTiles.models.set(tiles.models ?? []), buildings: this.localTiles.buildings.set(tiles.buildings ?? []) };
-    if (changed.models.length === 0 && changed.buildings.length === 0) return "current";
+    const changed = { buildings: this.localTiles.buildings.set(tiles.buildings ?? []) };
+    if (changed.buildings.length === 0) return "current";
     for (;;) {
       while (this.recreation !== null) await this.recreation;
       const renderer = this.renderer;

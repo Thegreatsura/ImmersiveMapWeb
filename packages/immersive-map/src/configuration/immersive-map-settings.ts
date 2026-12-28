@@ -79,10 +79,10 @@ export interface ImmersiveMapSettingsData {
   /** The controls drawn over the map, see `ControlsSettings`. */
   readonly controls: ControlsSettings;
   /**
-   * The tiles the map's building models come from, and how the models load
-   * and draw. The hosted tiles in the day's file
-   * (`ModelArchiveSettings.tileURLTemplate`). With no source named the map
-   * draws no models. See `ModelArchiveSettings`.
+   * Whether the map's building models draw, and how. They come in the
+   * building tiles (`buildingTiles`), and draw when an address of model
+   * tiles is named here, as in the day's file
+   * (`ModelArchiveSettings.tileURLTemplate`). See `ModelArchiveSettings`.
    */
   readonly modelArchive: ModelArchiveSettings;
   /**
@@ -658,59 +658,46 @@ export class ImmersiveMapSettings {
   }
 
   /**
-   * Points the map at model tiles by address, each at a URL of its own, such
-   * as `https://tiles.example.com/models/{z}/{x}/{y}.tile`: a URL with `{z}`,
-   * `{x}` and `{y}` in it, in the XYZ scheme. A relative one is resolved
-   * against the page. The query string is sent as written, so a key can live
-   * in the URL, and `headers` are added to every request. An HTTP 204 or 404
-   * is a tile with no models. A tile may change under its address: it is kept
-   * on disk with its ETag, which a later request sends back.
+   * Turns the models on by naming an address of model tiles, as the day's
+   * file does (`ImmersiveMapTilesService.modelTileURLTemplate`). Nothing is
+   * read from the address or with `headers`: the models come in the building
+   * tiles (`buildingTiles`), a tile's models with its buildings in one
+   * request. The address takes the place of an archive named before
+   * (`modelArchive`), and how the models draw stays as set
+   * (`modelArchiveSettings`), whichever order the two are written in.
    *
-   * The tiles take the place of an archive named before (`modelArchive`), and
-   * how the models load and draw stays as set (`modelArchiveSettings`),
-   * whichever order the two are written in. The hosted tiles come this way in
-   * the day's file (`ImmersiveMapTilesService.modelTileURLTemplate`).
-   *
-   * A tile holds models ready for the GPU, at zooms 13 to 16, lighter in the
-   * coarser ones. The models of the tiles in view are requested as the camera
-   * moves, apart from the map's own tiles, kept on disk once loaded, and
-   * released from memory when the camera has left them and the budget is
-   * passed.
-   *
-   * A model stands in for the building that names it (`buildingTiles`): the
-   * building is drawn until its model is loaded, and left out from that frame
-   * on, so the map is never missing either. Models of your own hide no
-   * building by themselves: name them in the `model` tag of building tiles
-   * of your own. The models show on the flat map, lighter toward the
-   * horizon.
+   * A model stands in for the building that names it: the two arrive
+   * together, and from the frame the model draws the building is left out, so
+   * the map is never missing either. Models of your own go into building
+   * tiles of your own, named in the `model` tag of their buildings
+   * (`ImmersiveMapBuildingTileSource`). The models show on the flat map,
+   * lighter toward the horizon.
    */
   modelTileURLTemplate(template: string, headers: Readonly<Record<string, string>> = {}): ImmersiveMapSettings {
     return this.with({ modelArchive: { ...this.data.modelArchive, tileURLTemplate: template, archiveURL: null, requestHeaders: headers } });
   }
 
   /**
-   * Points the map at an archive of model tiles, in place of tiles by address
-   * (`modelTileURLTemplate`), or with null at none: `modelArchive(null)` is a
-   * map without models. How the models load and draw stays as set
-   * (`modelArchiveSettings`), whichever order the two are written in.
-   *
-   * The archive is one PMTiles v3 file of the tiles `modelTileURLTemplate`
-   * reads one by one. It is read over HTTP range requests like the map's
-   * archive, and apart from it. `headers` are added to every request.
+   * Turns the models off with null: `modelArchive(null)` is a map without
+   * models, which reads the same building tiles and stands every building
+   * as a plain box. An archive named turns them on as an address does
+   * (`modelTileURLTemplate`), and nothing is read from it or with `headers`.
+   * How the models draw stays as set (`modelArchiveSettings`), whichever
+   * order the two are written in.
    */
   modelArchive(archiveURL: string | null, headers: Readonly<Record<string, string>> = {}): ImmersiveMapSettings {
     return this.with({ modelArchive: { ...this.data.modelArchive, tileURLTemplate: null, archiveURL, requestHeaders: headers } });
   }
 
   /**
-   * How the models of the model tiles load and draw, an omitted value
-   * left as configured, and the values hold whichever source
-   * `modelTileURLTemplate(...)` or `modelArchive(...)` names, before or after
-   * it. A full
-   * `ModelArchiveSettings` replaces the group.
+   * How the models draw, an omitted value left as configured, and the
+   * values hold whatever `modelTileURLTemplate(...)` or `modelArchive(...)`
+   * names, before or after it. A full `ModelArchiveSettings` replaces the
+   * group.
    *
-   * `memoryBudgetInBytes` is the GPU memory the loaded model tiles may hold
-   * and `diskCacheSizeInBytes` the quota of those kept on disk. `depthBias`
+   * `memoryBudgetInBytes` and `diskCacheSizeInBytes` are read by nothing:
+   * the models are kept with their building tiles
+   * (`buildingTilesSettings`). `depthBias`
    * draws the models nearer in depth than they stand, by a share of their
    * distance from the camera, by the camera zoom, so a model covers a
    * building that names no model and reaches a little into it, and a building
@@ -769,14 +756,15 @@ export class ImmersiveMapSettings {
    * ```
    *
    * The buildings of the map's own tiles are never drawn from zoom 13 on, so
-   * `buildingTiles(null)` is a map without buildings there. The tiles load
-   * apart from the map's and from the models', none waiting for another.
+   * `buildingTiles(null)` is a map without buildings there, and without
+   * models. The tiles load apart from the map's, none waiting for another.
    * Each is kept on disk with its ETag, and a session asks the host once
-   * whether it has changed. `headers` are added to every request.
+   * whether it has changed, and again after `ImmersiveMap.refreshModelTiles`.
+   * `headers` are added to every request.
    *
-   * A building may name the model of the model tiles that stands in for it:
-   * the building is drawn until the model is, and not drawn while the model
-   * is. See `ImmersiveMapBuildingTileSource` for what a tile holds.
+   * A tile carries the models of its place, and a building may name the one
+   * that stands in for it: the building is not drawn while the model is. See
+   * `ImmersiveMapBuildingTileSource` for what a tile holds.
    */
   buildingTiles(source: ImmersiveMapBuildingTileSource | null, headers: Readonly<Record<string, string>> = {}): ImmersiveMapSettings {
     return this.with({ buildingTiles: withBuildingTileSource(this.data.buildingTiles, source, headers) });
