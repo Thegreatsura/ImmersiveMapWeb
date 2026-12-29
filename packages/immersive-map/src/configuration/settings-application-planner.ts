@@ -278,8 +278,10 @@ export function planSettingsApplication(
     mark("tileGrid", ["liveApply"]);
   }
 
-  // Another source of the buildings, or other budgets, are another store of
-  // them, made in place. The map's own tiles hold no building either way.
+  // Another source of the buildings, other budgets or other limits of a
+  // tile's parts are another store of them, made in place. The limits of a
+  // frame's parts are read per frame. The map's own tiles hold no building
+  // either way.
   if (differ(previous.buildingTiles, next.buildingTiles)) {
     mark("buildingTiles", ["liveApply"]);
   }

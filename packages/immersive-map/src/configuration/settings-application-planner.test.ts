@@ -114,7 +114,7 @@ describe("planSettingsApplication", () => {
   });
 
   test("a post-processing FXAA change is live applied", () => {
-    const plan = planSettingsApplication(settings, settings.fxaa({ isEnabled: true }));
+    const plan = planSettingsApplication(settings, settings.fxaa({ isEnabled: !settings.data.postProcessing.fxaaEnabled }));
     expect(plan.changedDomains).toEqual(domains("postProcessing"));
     expect(plan.actions).toEqual(actions("liveApply"));
     expect(plan.requiresRendererRecreation).toBe(false);
@@ -229,7 +229,7 @@ describe("planSettingsApplication", () => {
   /** The zoom the models draw from is read each frame, as the bias is, and the budget trims the store in place. */
   test("a change of the models' zoom or the archive's budget applies live", () => {
     const previous = settings.modelArchive("https://tiles.example.com/models.pmtiles");
-    expect(previous.data.modelArchive).toMatchObject({ minimumZoom: 13 });
+    expect(previous.data.modelArchive).toMatchObject({ minimumZoom: 12 });
     const zoom = planSettingsApplication(previous, previous.modelArchiveSettings({ minimumZoom: 14 }));
     expect(zoom.changedDomains).toEqual(domains("modelArchive"));
     expect(zoom.actions).toEqual(actions("liveApply"));

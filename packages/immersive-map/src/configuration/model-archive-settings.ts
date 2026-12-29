@@ -31,7 +31,7 @@ export function clampedModelDepthBias(curve: ZoomCurveInput): ImmersiveMapZoomCu
  * box. No store reads the addresses, the headers, the memory budget or the
  * disk quota. They stay for the style files that hold them.
  *
- * The models follow the buildings' tiles, at zooms 13 to 16 and lighter in
+ * The models follow the buildings' tiles, at zooms 12 to 17 and lighter in
  * the coarser ones, and end at the distance from the camera that wants
  * models coarser than any there are (`distanceZoomDrop`).
  */
@@ -76,7 +76,7 @@ export interface ModelArchiveSettings {
    * The camera zoom the models draw from. Below it they are not drawn and
    * stand in for no building, and reaching it they rise out of the ground
    * (`ExtrusionSettings.riseSeconds`). There are no models under zoom
-   * 13. 13 in the day's file, the buildings' zoom. Applies live.
+   * 12. 12 in the day's file, a zoom over the buildings' first. Applies live.
    */
   readonly minimumZoom: number;
   /**
@@ -85,7 +85,7 @@ export interface ModelArchiveSettings {
    * point it looks at. 1, as in the day's file, keeps the detail the same
    * size on the screen. More drops it sooner, where far models shimmer or
    * cost too much, less keeps it farther, and 0 leaves the zooms of the map's
-   * rings. No tile is finer than the rings', and the coarsest is zoom 13.
+   * rings. No tile is finer than the rings', and the coarsest is zoom 12.
    * Kept within 0...8. Applies live.
    */
   readonly distanceZoomDrop: number;

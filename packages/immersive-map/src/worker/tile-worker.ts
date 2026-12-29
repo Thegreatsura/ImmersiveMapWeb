@@ -298,6 +298,7 @@ const buildingTileModelsReader: BuildingTileModelsReader = {
         indices: decoded.takeIndices() as Uint8Array<ArrayBuffer>,
         shadowVertices: decoded.takeShadowVertices() as Uint8Array<ArrayBuffer> | undefined,
         shadowIndices: decoded.takeShadowIndices() as Uint8Array<ArrayBuffer> | undefined,
+        instances: decoded.takeInstances() as Uint8Array<ArrayBuffer> | undefined,
       };
     } finally {
       decoded.free();

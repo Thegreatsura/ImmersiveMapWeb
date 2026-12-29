@@ -29,30 +29,30 @@ function expectNoSharedGround(tiles: readonly VisibleTile[]): void {
 }
 
 describe("pyramidSquares", () => {
-  test("both pyramids have the same zooms", () => {
-    expect(buildingTileZooms).toEqual({ coarsest: 13, deepest: 16 });
-    expect(modelTileZooms).toEqual(buildingTileZooms);
+  test("the models' pyramid begins a zoom over the buildings' and ends with it", () => {
+    expect(buildingTileZooms).toEqual({ coarsest: 11, deepest: 17 });
+    expect(modelTileZooms).toEqual({ coarsest: 12, deepest: 17 });
   });
 
-  test("each target shows the tile of its own zoom, and nothing under zoom 13", () => {
-    const far: Tile = { z: 13, x: 4000, y: 2000 };
-    const farther: Tile = { z: 12, x: 1000, y: 1000 };
+  test("each target shows the tile of its own zoom, and nothing under zoom 11", () => {
+    const far: Tile = { z: 11, x: 1000, y: 500 };
+    const farther: Tile = { z: 10, x: 250, y: 250 };
     expect(squares(visible([near, cell, far, farther]), 15, 15.4)).toEqual(visible([near, cell, far]));
     const copies = [...visible([cell]), ...visible([cell], 1)];
     expect(squares(copies, 14, 14)).toEqual(copies);
     expect(squares([], 14, 14)).toEqual([]);
   });
 
-  /** The map's tiles end at zoom 15 and are stretched from there on. The pyramid has zoom 16, and only the finest targets stand for it. */
+  /** The map's tiles end at zoom 15 and are stretched from there on. The pyramid has zooms 16 and 17, and only the finest targets stand for them. */
   test("the finest targets show the camera's zoom", () => {
     expect(squares(visible([near, cell]), 15, 15.9)).toEqual(visible([near, cell]));
     expect(squares(visible([near, cell]), 15, 16)).toEqual(visible([...children(near), cell]));
-    expect(squares(visible([near]), 15, 19), "none deeper than the pyramid").toEqual(visible(children(near)));
+    expect(squares(visible([near]), 15, 19), "none deeper than the pyramid").toEqual(visible(children(near).flatMap(children)));
   });
 
   test("targets deeper than the pyramid share its deepest tile", () => {
-    const deepest: Tile = { z: 16, x: 39616, y: 20480 };
-    expect(squares(visible(children(deepest)), 17, 17.5)).toEqual(visible([deepest]));
+    const deepest: Tile = { z: 17, x: 79232, y: 40960 };
+    expect(squares(visible(children(deepest)), 18, 18.5)).toEqual(visible([deepest]));
   });
 
   /** A far ring's tile partly under a nearer ring's: the ground left to it goes to its children. */
@@ -61,8 +61,8 @@ describe("pyramidSquares", () => {
     expect(keys(squares(visible([quarters[0]!, cell]), 15, 15))).toEqual(keys(visible(quarters)));
     const result = squares(visible([quarters[0]!, { z: 13, x: cell.x >> 1, y: cell.y >> 1 }]), 15, 17);
     expectNoSharedGround(result);
-    // The near tile in zoom 16, its siblings, and the siblings of the tile over them.
-    expect(result).toHaveLength(4 + 3 + 3);
+    // The near tile in zoom 17, its siblings, and the siblings of the tile over them.
+    expect(result).toHaveLength(16 + 3 + 3);
   });
 
   /** The rings of a tilted camera, as the map lays them, at each zoom. */
@@ -159,6 +159,6 @@ describe("pyramidWantedTiles", () => {
   });
 
   test("wants nothing where every ring is coarser than the pyramid", () => {
-    expect(pyramidWantedTiles(view([at(12, 2476, 1280)], [2476, 1280], [flatRingBand(12, 1, 1)]), 12.5, distance, [], modelTileZooms)).toEqual([]);
+    expect(pyramidWantedTiles(view([at(11, 1238, 640)], [1238, 640], [flatRingBand(11, 1, 1)]), 11.5, distance, [], modelTileZooms)).toEqual([]);
   });
 });

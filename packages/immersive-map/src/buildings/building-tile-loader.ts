@@ -10,7 +10,8 @@
  * and the tile (`buildingTileNamespace`).
  *
  * A tile carries the models of its place, a model tile of version 7 whole in
- * a field of its message. They are decoded in the same load and handed over
+ * a field of its message, and in another the parts its generated houses
+ * repeat. They are decoded in the same load and handed over
  * with the buildings, so the models have no request, no store and no worker
  * of their own. The disk keeps them as they came, beside the prepared
  * buildings, and they are decoded and checked each time the tile loads. A
@@ -76,7 +77,7 @@ export interface BuildingTileParser {
 
 /** The worker's Wasm reader of the models a building tile carries. */
 export interface BuildingTileModelsReader {
-  /** The model tile in a building tile's bytes, `undefined` for a tile with none (`buildingTileModels`). Throws for bytes that are no tile. */
+  /** The models in a building tile's bytes, with the parts of its houses when it has them, `undefined` for a tile with none (`buildingTileModels`). Throws for bytes that are no tile. */
   modelsOf(tile: Uint8Array): Uint8Array<ArrayBuffer> | undefined;
   /** Those bytes decoded and checked to be the models of `tile` (`decodeBuildingTileModels`). Throws for bytes that are not. */
   decode(models: Uint8Array, tile: Tile): DecodedModelTile;

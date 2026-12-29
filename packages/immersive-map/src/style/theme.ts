@@ -668,7 +668,7 @@ export interface FeatureStyles {
   /**
    * The tile zooms an extruded building's edges are rounded at, and how much
    * of the rounding a tile of each zoom is built with. A building's tiles are
-   * of zooms 13 to 16, the finest under the eye and a zoom coarser for each
+   * of zooms 11 to 17, the finest under the eye and a zoom coarser for each
    * doubling of the distance, so the rounding can be kept for the near
    * buildings, where it is seen, and left out of the far ones, where it is
    * most of their triangles. The detail of a zoom is 1, the rim of the roof

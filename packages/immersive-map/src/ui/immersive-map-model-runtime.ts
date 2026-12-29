@@ -25,6 +25,7 @@ import { ImmersiveMapSceneModelsController } from "../scene-models/immersive-map
 import type { ModelTileDarknessSource } from "../scene-models/model-tiles/lighting/model-tile-darkness.ts";
 import type { HiddenModelTileModelsSource } from "../scene-models/model-tiles/model-tile-hiding.ts";
 import { type ModelTileFrameInput, ModelTileRenderSubsystem } from "../scene-models/model-tiles/model-tile-render-subsystem.ts";
+import { ModelTileSurfaces } from "../scene-models/model-tiles/model-tile-surfaces.ts";
 import { ModelPipelines } from "../scene-models/pipelines/model-pipelines.ts";
 import { SceneModelGpuMesh, SceneModelGpuMeshFactory } from "../scene-models/scene-model-gpu-mesh.ts";
 import { SceneModelMeshStore } from "../scene-models/scene-model-mesh-store.ts";
@@ -65,6 +66,8 @@ export class ImmersiveMapModelRuntime {
   readonly selection: SceneModelSelection;
   private readonly tapListeners = new Set<(event: ImmersiveMapSceneModelTapEvent) => void>();
   private readonly meshFactory: SceneModelGpuMeshFactory;
+  /** The surfaces the models of the tiles share, loaded beside the map. */
+  private readonly surfaces: ModelTileSurfaces;
 
   constructor(private readonly options: ImmersiveMapModelRuntimeOptions) {
     const { gpu } = options;
@@ -72,6 +75,10 @@ export class ImmersiveMapModelRuntime {
     const pipelines = new ModelPipelines(options.pipeline, options.standingPipelines, gpu.capabilities.clipDistances);
     // Built off the frame: the first model that loads finds them made.
     void pipelines.prewarm();
+    this.surfaces = new ModelTileSurfaces(device, (texture) => {
+      pipelines.setSharedSurfaces(texture);
+      options.requestFrame();
+    });
     this.controller = options.controller ?? new ImmersiveMapSceneModelsController();
     this.controller.setChangeHandler(() => {
       options.requestFrame();
@@ -103,6 +110,7 @@ export class ImmersiveMapModelRuntime {
           depthBias: (zoom) => modelDepthBias(modelArchive, zoom),
           scene: settings.scene,
           darkness: options.darkness?.appDarkness ?? settings.scene.modelLighting.darkness,
+          partLimits: settings.data.buildingTiles.partLimits,
         };
       },
       options.modelTileFrame,
@@ -152,5 +160,6 @@ export class ImmersiveMapModelRuntime {
     this.sceneModels.destroy();
     this.modelTiles.destroy();
     this.meshFactory.destroy();
+    this.surfaces.destroy();
   }
 }

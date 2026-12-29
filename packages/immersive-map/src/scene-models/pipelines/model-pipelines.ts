@@ -11,7 +11,9 @@
  *   world-pass pipeline and its variant that drops the fragments below the
  *   ground for a tile coming up out of it, over the vertex a model tile
  *   carries, in the tile's space, its colours and its model's height with
- *   it, and the casters' of the shadow meshes;
+ *   it, the casters' of the shadow meshes, and the same three over the
+ *   parts a tile's generated houses repeat, a shape drawn once for every
+ *   placement of it (`instancedModelTileVertex`);
  * - the app's scene models (scene-model.wgsl): the opaque pipeline, the two
  *   model draws of the ground cut (inside the ground hole whole, outside it
  *   with the fragments below the surface dropped), the two footprint draws
@@ -32,6 +34,9 @@ import { ShadowCascadeAtlas } from "../../shadows/shadow-cascade-atlas.ts";
 import standingFrame from "../../tile/shaders/standing-frame.wgsl?raw";
 import { TileSourceStencilPriority } from "../../tile/drawers/depth-rank.ts";
 import { ModelTileFrameLighting } from "../model-tiles/lighting/model-tile-frame-lighting.ts";
+import type { ModelTileInstanceMesh } from "../model-tiles/model-tile-mesh.ts";
+import { MODEL_PART_PLACEMENT_STRIDE, MODEL_PART_STORAGE_HEADER, MODEL_PART_VERTEX_STRIDE } from "../model-tiles/model-tile-parts.ts";
+import { placeholderModelSurfaces } from "../model-tiles/model-tile-surfaces.ts";
 import type { StandingPipelines } from "../../tile/pipelines/standing-pipelines.ts";
 import type { TilePipelineContext } from "../../tile/pipelines/tile-pipeline.ts";
 import modelTileSource from "../shaders/model-tile.wgsl?raw";
@@ -66,6 +71,25 @@ const modelTileVertexLayout: GPUVertexBufferLayout = {
     { shaderLocation: 4, offset: 16, format: "uint8x4" },
     { shaderLocation: 5, offset: 20, format: "uint16x2" },
   ],
+};
+
+/**
+ * The vertex of a shape of a tile's parts (the core's `model_tile::instances`):
+ * the position in the shape's own space, the normal with the share of the
+ * placement's second tint in the fourth byte, and the UV.
+ */
+const modelPartVertexLayout: GPUVertexBufferLayout = {
+  arrayStride: MODEL_PART_VERTEX_STRIDE,
+  attributes: [
+    { shaderLocation: 0, offset: 0, format: "float32x3" },
+    { shaderLocation: 1, offset: 12, format: "snorm8x4" },
+    { shaderLocation: 2, offset: 16, format: "float32x2" },
+  ],
+};
+
+const modelPartPositionLayout: GPUVertexBufferLayout = {
+  arrayStride: MODEL_PART_VERTEX_STRIDE,
+  attributes: [{ shaderLocation: 0, offset: 0, format: "float32x3" }],
 };
 
 const sceneModelVertexLayout: GPUVertexBufferLayout = {
@@ -111,6 +135,9 @@ const casterDepth: GPUDepthStencilState = { format: ShadowCascadeAtlas.depthForm
 type Built = {
   modelTile: GPURenderPipeline;
   modelTileClipped: GPURenderPipeline;
+  /** The parts of a tile's generated houses, a shape for every placement of it. */
+  modelTileInstanced: GPURenderPipeline;
+  modelTileInstancedClipped: GPURenderPipeline;
   sceneModel: GPURenderPipeline;
   sceneModelHoleInside: GPURenderPipeline;
   sceneModelHoleOutside: GPURenderPipeline;
@@ -119,13 +146,19 @@ type Built = {
   sceneModelCaster: GPURenderPipeline;
   /** Depth only, from a tile's shadow meshes. */
   modelTileCaster: GPURenderPipeline;
+  /** Depth only, from the parts that cast. */
+  modelTileInstancedCaster: GPURenderPipeline;
 };
 
 export class ModelPipelines {
-  /** The frame's lighting of the model tiles (group 3, `ModelTileLighting` in model-tile.wgsl). */
-  readonly modelTileLightingGroup: GPUBindGroup;
+  private lightingGroup: GPUBindGroup;
   private readonly modelTileLightingLayout: GPUBindGroupLayout;
   private readonly modelTileLightingBuffer: GPUBuffer;
+  /** The sampler of the surfaces the models share: they repeat along a wall. */
+  private readonly sharedSurfaceSampler: GPUSampler;
+  /** The placements of a tile's parts (group 2, `ModelParts` in model-tile.wgsl). */
+  private readonly modelPartsLayout: GPUBindGroupLayout;
+  private readonly modelPartsGroups = new WeakMap<ModelTileInstanceMesh, GPUBindGroup>();
   /** A scene model submesh's base colour texture and its sampler (group 2). */
   readonly sceneModelTextureLayout: GPUBindGroupLayout;
   /** The scene models' own per-draw records (group 1): their record is larger than the shared one. */
@@ -144,10 +177,20 @@ export class ModelPipelines {
     const fragment = GPUShaderStage.FRAGMENT;
     this.modelTileLightingLayout = device.createBindGroupLayout({
       label: "model tile lighting",
-      entries: [{ binding: 0, visibility: fragment, buffer: { minBindingSize: ModelTileFrameLighting.byteLength } }],
+      entries: [
+        { binding: 0, visibility: fragment, buffer: { minBindingSize: ModelTileFrameLighting.byteLength } },
+        { binding: 1, visibility: fragment, texture: { sampleType: "float", viewDimension: "2d-array" } },
+        { binding: 2, visibility: fragment, sampler: { type: "filtering" } },
+      ],
     });
     this.modelTileLightingBuffer = device.createBuffer({ label: "model tile lighting", size: ModelTileFrameLighting.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    this.modelTileLightingGroup = device.createBindGroup({ label: "model tile lighting", layout: this.modelTileLightingLayout, entries: [{ binding: 0, resource: { buffer: this.modelTileLightingBuffer } }] });
+    this.sharedSurfaceSampler = device.createSampler({ label: "shared model surfaces", minFilter: "linear", magFilter: "linear", mipmapFilter: "linear", addressModeU: "repeat", addressModeV: "repeat", maxAnisotropy: 4 });
+    // Until the package's surfaces are in (`setSharedSurfaces`), one layer of one flat texel.
+    this.lightingGroup = this.makeLightingGroup(placeholderModelSurfaces(device));
+    this.modelPartsLayout = device.createBindGroupLayout({
+      label: "model tile parts",
+      entries: [{ binding: 2, visibility: GPUShaderStage.VERTEX, buffer: { type: "read-only-storage", minBindingSize: MODEL_PART_STORAGE_HEADER + MODEL_PART_PLACEMENT_STRIDE } }],
+    });
     this.sceneModelTextureLayout = device.createBindGroupLayout({
       label: "scene model texture",
       entries: [
@@ -162,6 +205,43 @@ export class ModelPipelines {
     this.sceneModelSampler = device.createSampler({ label: "scene model textures", minFilter: "linear", magFilter: "linear", mipmapFilter: "linear", addressModeU: "repeat", addressModeV: "repeat" });
   }
 
+  /**
+   * The model tiles' group 3: the frame's lighting (`ModelTileLighting` in
+   * model-tile.wgsl) and the surfaces the models of every tile share
+   * (`sharedSurfaces`), with their sampler. Another group once the surfaces
+   * are in, so a frame reads it anew.
+   */
+  get modelTileLightingGroup(): GPUBindGroup {
+    return this.lightingGroup;
+  }
+
+  /** The surfaces the models share, loaded: a 2D array of one mip pyramid a layer (`ModelTileSurfaces`). */
+  setSharedSurfaces(texture: GPUTexture): void {
+    this.lightingGroup = this.makeLightingGroup(texture);
+  }
+
+  /** The placements of a tile's parts as the instanced pipelines bind them, group 2, made once a tile. */
+  modelPartsGroup(parts: ModelTileInstanceMesh): GPUBindGroup {
+    let group = this.modelPartsGroups.get(parts);
+    if (group === undefined) {
+      group = this.context.device.createBindGroup({ label: "model tile parts", layout: this.modelPartsLayout, entries: [{ binding: 2, resource: { buffer: parts.placements } }] });
+      this.modelPartsGroups.set(parts, group);
+    }
+    return group;
+  }
+
+  private makeLightingGroup(surfaces: GPUTexture): GPUBindGroup {
+    return this.context.device.createBindGroup({
+      label: "model tile lighting",
+      layout: this.modelTileLightingLayout,
+      entries: [
+        { binding: 0, resource: { buffer: this.modelTileLightingBuffer } },
+        { binding: 1, resource: surfaces.createView({ dimension: "2d-array" }) },
+        { binding: 2, resource: this.sharedSurfaceSampler },
+      ],
+    });
+  }
+
   /** Writes the frame's lighting of the model tiles (`ModelTileFrameLighting.write`). */
   writeModelTileLighting(lighting: Float32Array<ArrayBuffer>): void {
     this.context.device.queue.writeBuffer(this.modelTileLightingBuffer, 0, lighting);
@@ -172,7 +252,7 @@ export class ModelPipelines {
     return this.standing.drawLayout;
   }
 
-  /** The casters' group 0, who read nothing of the frame, and the model tiles' group 2, who have no texture. */
+  /** The casters' group 0, who read nothing of the frame, and the group 2 of the model tiles' painted pieces, who have no texture. */
   get emptyGroup(): GPUBindGroup {
     return this.standing.emptyGroup;
   }
@@ -213,16 +293,24 @@ export class ModelPipelines {
     const tileLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, s.drawLayout, s.emptyLayout, this.modelTileLightingLayout] });
     const sceneLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, this.sceneModelDrawLayout, this.sceneModelTextureLayout] });
     const sceneFootprintLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, this.sceneModelDrawLayout] });
+    // The parts read their placements in group 2, in the world pass and in the casters'.
+    const partsLayout = device.createPipelineLayout({ bindGroupLayouts: [s.standingFrameLayout, s.drawLayout, this.modelPartsLayout, this.modelTileLightingLayout] });
     const tileCasterLayout = device.createPipelineLayout({ bindGroupLayouts: [s.emptyLayout, s.drawLayout] });
+    const partsCasterLayout = device.createPipelineLayout({ bindGroupLayouts: [s.emptyLayout, s.drawLayout, this.modelPartsLayout] });
     const sceneCasterLayout = device.createPipelineLayout({ bindGroupLayouts: [s.emptyLayout, this.sceneModelDrawLayout] });
     const multisample = { count: sampleCount };
     // The models are wound counter-clockwise seen from outside.
     const opaque: GPUPrimitiveState = { topology: "triangle-list", frontFace: "ccw", cullMode: "back" };
     const both: GPUPrimitiveState = { topology: "triangle-list", cullMode: "none" };
-    const modelTile = (clips: boolean): GPURenderPipelineDescriptor => ({
-      label: `model tile${clips ? " clipped" : ""}`,
-      layout: tileLayout,
-      vertex: { module: tileModule, ...stageEntry(tileCode, "compactModelTileVertex", { kModelTileClipsBelowGround: clips ? 1 : 0 }), buffers: [modelTileVertexLayout] },
+    // The parts draw through the painted pieces' fragment stage: a placement says what a vertex of a piece does.
+    const modelTile = (clips: boolean, instanced = false): GPURenderPipelineDescriptor => ({
+      label: `model tile${instanced ? " parts" : ""}${clips ? " clipped" : ""}`,
+      layout: instanced ? partsLayout : tileLayout,
+      vertex: {
+        module: tileModule,
+        ...stageEntry(tileCode, instanced ? "instancedModelTileVertex" : "compactModelTileVertex", { kModelTileClipsBelowGround: clips ? 1 : 0 }),
+        buffers: [instanced ? modelPartVertexLayout : modelTileVertexLayout],
+      },
       fragment: {
         module: tileModule,
         ...stageEntry(tileCode, "compactModelTileFragment", {
@@ -265,6 +353,8 @@ export class ModelPipelines {
     return {
       modelTile: modelTile(false),
       modelTileClipped: modelTile(true),
+      modelTileInstanced: modelTile(false, true),
+      modelTileInstancedClipped: modelTile(true, true),
       sceneModel: sceneModel("scene model", false, surfaceMask(depthStencilFormat)),
       sceneModelHoleInside: sceneModel("scene model in its ground hole", false, holeTest(depthStencilFormat)),
       sceneModelHoleOutside: sceneModel("scene model outside its ground hole", true, holeTest(depthStencilFormat)),
@@ -278,6 +368,13 @@ export class ModelPipelines {
         depthStencil: casterDepth,
       },
       modelTileCaster: tileCaster,
+      modelTileInstancedCaster: {
+        label: "model tile parts caster",
+        layout: partsCasterLayout,
+        vertex: { module: tileModule, entryPoint: "instancedModelTileShadowVertex", buffers: [modelPartPositionLayout] },
+        primitive: both,
+        depthStencil: casterDepth,
+      },
     };
   }
 }

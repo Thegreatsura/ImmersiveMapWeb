@@ -5,7 +5,8 @@
 //! ImmersiveMapCore: the shaders (crates/map-shaders) and the assets that are
 //! not code (crates/map-assets: the overview archive of the globe, the label
 //! text atlases with their metrics, the POI sprites with their layout, the tree
-//! models and the table of which trees stand where). This
+//! models and the table of which trees stand where), and the surfaces the
+//! models of the building tiles share (crates/model-tile). This
 //! writes them into packages/immersive-map, the shaders into `src` at the
 //! paths the TypeScript imports them by and the assets into `assets` beside
 //! the package's own, and the schema's table into `src/style-file/schema.ts` (its comments into
@@ -75,9 +76,12 @@ fn read_synced(file: &Path, legacy: &Path) -> BTreeMap<String, u64> {
     fs::read_to_string(legacy).map(|text| parse(&text, "src/")).unwrap_or_default()
 }
 
+/// The file the models' shared surfaces are written as, the core's own name of it.
+const MODEL_SURFACES_NAME: &str = "surfaces-v1.bin";
+
 /// How many shaders and assets the core has, in words.
 fn counted() -> String {
-    let assets = map_assets::ASSETS.len();
+    let assets = map_assets::ASSETS.len() + 1;
     format!("{} shaders, {assets} {} and the .imstyle schema", map_shaders::SHADERS.len(), if assets == 1 { "asset" } else { "assets" })
 }
 
@@ -164,6 +168,8 @@ fn main() -> ExitCode {
     for asset in map_assets::ASSETS {
         core.insert(format!("assets/{}", asset.name), asset.bytes);
     }
+    // The materials the models of every building tile share, never in a tile.
+    core.insert(format!("assets/{MODEL_SURFACES_NAME}"), model_tile::SURFACES);
     for (path, module) in style_file_schema_modules() {
         core.insert(path.into(), Box::leak(module.into_boxed_str()).as_bytes());
     }
@@ -198,7 +204,7 @@ fn main() -> ExitCode {
         for path in &extra {
             eprintln!("not a file of the core: {path}");
         }
-        eprintln!("The shaders, these assets and the .imstyle schema come from ImmersiveMapCore (crates/map-shaders, crates/map-assets, crates/map-style-file). Change one there, with a [patch] in Cargo.toml naming your checkout, then run `npm run core`.");
+        eprintln!("The shaders, these assets and the .imstyle schema come from ImmersiveMapCore (crates/map-shaders, crates/map-assets, crates/model-tile, crates/map-style-file). Change one there, with a [patch] in Cargo.toml naming your checkout, then run `npm run core`.");
         return ExitCode::FAILURE;
     }
 
@@ -211,7 +217,7 @@ fn main() -> ExitCode {
         for path in &kept {
             eprintln!("changed here, not in the core: {path}");
         }
-        eprintln!("Nothing was written: these copies are not what the last sync wrote, and git does not keep them. Make the change in ImmersiveMapCore (crates/map-shaders, crates/map-assets, crates/map-style-file), with a [patch] in Cargo.toml naming your checkout, or run `npm run core -- --force` to discard it.");
+        eprintln!("Nothing was written: these copies are not what the last sync wrote, and git does not keep them. Make the change in ImmersiveMapCore (crates/map-shaders, crates/map-assets, crates/model-tile, crates/map-style-file), with a [patch] in Cargo.toml naming your checkout, or run `npm run core -- --force` to discard it.");
         return ExitCode::FAILURE;
     }
 

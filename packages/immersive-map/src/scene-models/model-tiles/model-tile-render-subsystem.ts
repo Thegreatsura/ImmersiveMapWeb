@@ -18,6 +18,17 @@
  * cells of the quarters still its own, a call for every run of consecutive
  * cells (model-tile-cells.ts).
  *
+ * The parts a tile's generated houses repeat (`ModelTileInstanceMesh`) draw
+ * in place of those houses' painted pieces, a draw for every run of
+ * placements of one shape, under the tile's own record: a house draws its
+ * parts where the runs the frame draws hold its first index, so the cells,
+ * the quarters and the hidden models choose the parts as they choose the
+ * pieces. A frame takes the parts within its limits
+ * (`ModelPartLimits`, `deferredParts`), the tiles in view first and the
+ * nearest first. The houses of a tile past a limit are left out that frame,
+ * and the buildings' boxes stand for them, as they do in a tile of a layered
+ * zoom and in one finer than the camera's zoom.
+ *
  * The models draw where the settings turn them on (`hasModelTiles`), from
  * their zoom on (`ModelArchiveSettings.minimumZoom`), and not past the
  * distance that wants models coarser than any there are
@@ -44,6 +55,8 @@
 
 import { Frustum } from "../../camera/frustum.ts";
 import type { ViewMode } from "../../camera/view-mode.ts";
+import { deepestLayeredBuildingZoom } from "../../buildings/building-tile-zooms.ts";
+import type { ModelPartLimits } from "../../configuration/building-tiles-settings.ts";
 import type { SceneSettings } from "../../configuration/scene-settings.ts";
 import { type Mat4, mat4Multiply } from "../../math/matrix.ts";
 import type { Vec3 } from "../../math/vec.ts";
@@ -61,9 +74,10 @@ import { boxMayShow } from "../../tile/visibility/quarter-frustum.ts";
 import { ExtrusionRise } from "../../utils/extrusion-rise.ts";
 import type { ModelPipelines } from "../pipelines/model-pipelines.ts";
 import { ModelTileFrameLighting } from "./lighting/model-tile-frame-lighting.ts";
-import { type ModelTileRun, quarterCellRuns, runsWithin, visibleCellRuns } from "./model-tile-cells.ts";
+import { type ModelTileRun, quarterCellRuns, runIntersection, runsWithin, visibleCellRuns } from "./model-tile-cells.ts";
 import { type ModelTileCut, ModelTileCuts } from "./model-tile-hiding.ts";
-import type { ModelTileMesh } from "./model-tile-mesh.ts";
+import type { ModelTileInstanceMesh, ModelTileMesh } from "./model-tile-mesh.ts";
+import { deferredParts, type ModelPartBatch, type ModelPartCandidate } from "./model-tile-parts.ts";
 import { modelTilePlacement } from "./model-tile-placement.ts";
 import { modelShadowRuns } from "./model-tile-shadow-runs.ts";
 import { modelTileZooms } from "./model-tile-zooms.ts";
@@ -107,6 +121,8 @@ export interface ModelTileDrawSettings {
   readonly scene: Pick<SceneSettings, "modelLighting" | "light" | "fog">;
   /** How dark it is: the app's darkness, or the style's. */
   readonly darkness: number;
+  /** The limits of a frame's parts (`BuildingTilesSettings.partLimits`). */
+  readonly partLimits: Pick<ModelPartLimits, "frameTriangles" | "framePlacements" | "frameDrawCalls">;
 }
 
 /** The buildings of one square of the ground, and the time they began to rise at. */
@@ -116,6 +132,13 @@ export interface StandingBuildings {
 }
 
 const noModelIDs: ReadonlySet<string> = new Set();
+const noMeshes: ReadonlySet<ModelTileMesh> = new Set();
+
+function sameSet<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
+  if (a.size !== b.size) return false;
+  for (const value of a) if (!b.has(value)) return false;
+  return true;
+}
 
 interface DrawItem {
   readonly mesh: ModelTileMesh;
@@ -127,6 +150,8 @@ interface DrawItem {
   readonly cut: ModelTileCut | undefined;
   /** The world pass's runs of the tile's indices, `undefined` for the whole tile in one draw. */
   readonly runs: readonly ModelTileRun[] | undefined;
+  /** The parts of the tile's houses the frame draws, `undefined` for a tile without any and for one whose parts the frame leaves out. */
+  readonly parts: ModelTileInstanceMesh | undefined;
 }
 
 /** The tile's bounds are in tile space, its vertices relative to the box. */
@@ -135,13 +160,20 @@ interface CasterItem {
   readonly cut: ModelTileCut | undefined;
   readonly tileToWorld: Mat4;
   readonly model: Mat4;
+  /** The parts that cast for some of the tile's models, `undefined` for none. */
+  readonly parts: ModelTileInstanceMesh | undefined;
 }
 
-/** A tile's shadow meshes in the window being rendered: their runs under the draw's record. */
+/**
+ * A tile's shadow meshes in the window being rendered: their runs under the
+ * draw's record, and the draws of the parts that cast in place of some.
+ */
 interface CasterDraw {
   readonly shadow: NonNullable<ModelTileMesh["shadow"]>;
   readonly runs: readonly ModelTileRun[];
   readonly record: number;
+  readonly parts: ModelTileInstanceMesh | undefined;
+  readonly batches: readonly ModelPartBatch[];
 }
 
 export class ModelTileRenderSubsystem implements RenderSubsystem {
@@ -169,7 +201,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
   private shownTiles: VisibleTile[] = [];
   private readonly cuts = new ModelTileCuts();
   /** The models' ids of the meshes last drawn (`modelIDs`). */
-  private namedModels: { readonly meshes: ReadonlySet<ModelTileMesh>; readonly ids: ReadonlySet<string> } = { meshes: new Set(), ids: new Set() };
+  private namedModels: { readonly meshes: ReadonlySet<ModelTileMesh>; readonly deferred: ReadonlySet<ModelTileMesh>; readonly ids: ReadonlySet<string> } = { meshes: new Set(), deferred: noMeshes, ids: new Set() };
 
   constructor(
     private readonly pipelines: ModelPipelines,
@@ -228,7 +260,12 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
         this.shownTiles,
       ).map(visibleTileKey),
     );
-    const drawn = placed.filter((p) => kept.has(visibleTileKey(p.placeIn)));
+    let drawn = placed.filter((p) => kept.has(visibleTileKey(p.placeIn)));
+    const hiddenModelIDs = this.hiddenModelIDs();
+    const deferred = this.deferredParts(drawn, input, context.planningZoom, settings.partLimits, hiddenModelIDs);
+    // A tile of houses with parts alone has nothing left to draw. A mixed
+    // one keeps its other models and their shadows.
+    if (deferred.size > 0) drawn = drawn.filter(({ mesh }) => !(deferred.has(mesh) && mesh.hasOnlyPartOwners));
     const drawnTiles = drawn.map((p) => p.placeIn);
     this.shownTiles = drawnTiles;
     const state = this.sceneModelState;
@@ -249,10 +286,13 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     this.frustum.update(input.projectionView);
     const center: [number, number, number] = [0, 0, 0];
     this.depthBias = settings.depthBias(context.planningZoom);
-    const hiddenModelIDs = this.hiddenModelIDs();
-    this.cuts.update(hiddenModelIDs);
-    // Drawn, in view or not: their buildings go.
-    state.drawnModelIDs = this.modelIDs(drawn.map((p) => p.mesh));
+    this.cuts.update(hiddenModelIDs, deferred);
+    // Drawn, in view or not: their buildings go. The houses whose parts
+    // the frame leaves out keep theirs.
+    state.drawnModelIDs = this.modelIDs(
+      drawn.map((p) => p.mesh),
+      deferred,
+    );
     state.hiddenDrawnModelIDs = hiddenModelIDs.size === 0 ? noModelIDs : new Set([...hiddenModelIDs].filter((id) => state.drawnModelIDs.has(id)));
     for (const { placeIn, quarters, mesh } of drawn) {
       // Without the models the app has hidden, and not at all when those are all it holds.
@@ -279,8 +319,10 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
       // A standing tile's shadow meshes cast, in the camera's view or not: a
       // shadow falls where its model is not. The models without one stand in
       // for buildings, which cast for them (`BuildingExtrusionSubsystem`).
+      // The parts a frame leaves out neither draw nor cast.
+      const parts = deferred.has(mesh) ? undefined : mesh.instances;
       if (!isRising && mesh.shadow !== undefined && (cut?.models ?? mesh.models).some((m) => m.shadow !== undefined)) {
-        this.casterItems.push({ mesh, cut, tileToWorld: placement.modelMatrix, model });
+        this.casterItems.push({ mesh, cut, tileToWorld: placement.modelMatrix, model, parts: parts?.casts === true ? parts : undefined });
         casterKeys.add(`${this.meshIdentity(cut ?? mesh)}|${worldWrap}`);
       }
       if (!this.frustum.isSphereVisible(center, radius)) continue;
@@ -295,19 +337,63 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
       );
       const runs = runsWithin(own, visible);
       if (runs?.length === 0) continue;
-      this.drawItems.push({ mesh, model, isRising, cut, runs });
+      this.drawItems.push({ mesh, model, isRising, cut, runs, parts });
     }
     state.hasDrawnModels ||= this.drawItems.length > 0;
   }
 
-  /** The ids of every model in `meshes`, joined once and kept while the same tiles draw. */
-  private modelIDs(meshes: readonly ModelTileMesh[]): ReadonlySet<string> {
+  /**
+   * The tiles whose houses with parts the frame leaves to the buildings'
+   * boxes (`deferredParts`): the ones of a layered zoom, the ones finer than
+   * the camera's zoom, and the ones past the frame's limits. A finer tile
+   * may stand in for a coarser one on its way while the camera pulls back,
+   * and its parts do not outlast the zoom they are made for.
+   */
+  private deferredParts(
+    drawn: readonly { readonly placeIn: VisibleTile; readonly mesh: ModelTileMesh }[],
+    input: ModelTileFrameInput,
+    cameraZoom: number,
+    limits: ModelTileDrawSettings["partLimits"],
+    hidden: ReadonlySet<string>,
+  ): ReadonlySet<ModelTileMesh> {
+    const candidates: ModelPartCandidate<ModelTileMesh>[] = [];
+    for (const { placeIn, mesh } of drawn) {
+      const load = mesh.partLoad;
+      if (load === undefined) continue;
+      const { tile } = mesh;
+      const square = [placeIn.tile.z, placeIn.tile.x, placeIn.tile.y, placeIn.worldWrap] as const;
+      if (tile.z <= deepestLayeredBuildingZoom || cameraZoom < tile.z) {
+        candidates.push({ key: mesh, load, isEligible: false, isVisible: false, rangeSquared: 0, square });
+        continue;
+      }
+      const { origin, scale } = modelTilePlacement(tile, placeIn.worldWrap, input.flatRenderState);
+      const lo = mesh.boundsMinimum;
+      const hi = mesh.boundsMaximum;
+      const x0 = origin[0] + lo[0] * scale, y0 = origin[1] + lo[1] * scale, z0 = lo[2] * scale;
+      const x1 = origin[0] + hi[0] * scale, y1 = origin[1] + hi[1] * scale, z1 = hi[2] * scale;
+      const dx = (x0 + x1) / 2 - input.cameraEye[0];
+      const dy = (y0 + y1) / 2 - input.cameraEye[1];
+      const dz = (z0 + z1) / 2 - input.cameraEye[2];
+      candidates.push({ key: mesh, load, isEligible: true, isVisible: boxMayShow(input.projectionView, x0, y0, z0, x1, y1, z1), rangeSquared: dx * dx + dy * dy + dz * dz, square });
+    }
+    return candidates.length === 0 ? noMeshes : deferredParts(candidates, limits, hidden);
+  }
+
+  /**
+   * The ids of the models `meshes` draw, joined once and kept while the same
+   * tiles draw with the same ones deferred. Only the houses a frame takes
+   * the parts of leave their buildings out.
+   */
+  private modelIDs(meshes: readonly ModelTileMesh[], deferred: ReadonlySet<ModelTileMesh>): ReadonlySet<string> {
     const unique = new Set(meshes);
     const last = this.namedModels;
-    if (unique.size !== last.meshes.size || [...unique].some((mesh) => !last.meshes.has(mesh))) {
+    if (!sameSet(unique, last.meshes) || !sameSet(deferred, last.deferred)) {
       const ids = new Set<string>();
-      for (const mesh of unique) for (const id of mesh.modelIDs) ids.add(id);
-      this.namedModels = { meshes: unique, ids };
+      for (const mesh of unique) {
+        const owners = deferred.has(mesh) ? mesh.partLoad?.owners : undefined;
+        for (const id of mesh.modelIDs) if (owners?.has(id) !== true) ids.add(id);
+      }
+      this.namedModels = { meshes: unique, deferred, ids };
     }
     return this.namedModels.ids;
   }
@@ -358,25 +444,58 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     const plan = ShadowFrameState.casterPass(shadows, slot);
     if (plan?.added !== undefined && plan.region === undefined) return;
     const culling = plan?.region?.cullingProjectionView ?? lightProjectionView;
-    for (const { mesh, cut, tileToWorld, model } of this.casterItems) {
+    for (const { mesh, cut, tileToWorld, model, parts } of this.casterItems) {
       if (mesh.isDestroyed || mesh.shadow === undefined) continue;
-      const runs = modelShadowRuns(cut?.models ?? mesh.models, mat4Multiply(this.composed, culling, tileToWorld), tileToWorld, plan?.hole);
-      if (runs.length === 0) continue;
+      const casting = modelShadowRuns(cut?.models ?? mesh.models, mat4Multiply(this.composed, culling, tileToWorld), tileToWorld, plan?.hole);
+      if (casting.length === 0) continue;
+      // The models that cast by parts leave their own shadow meshes out.
+      const runs = parts === undefined ? casting : runIntersection(casting, parts.ordinaryShadows);
+      const batches = parts?.batches(casting, true) ?? [];
+      if (runs.length === 0 && batches.length === 0) continue;
       const matrix = mat4Multiply(new Float64Array(16), lightProjectionView, model);
-      this.casterDraws.push({ shadow: mesh.shadow, runs, record: this.writeRecord(context, matrix, 0) });
+      this.casterDraws.push({ shadow: mesh.shadow, runs, record: this.writeRecord(context, matrix, 0), parts, batches });
     }
   }
 
   private drawCasters(pass: GPURenderPassEncoder, context: FrameContext): void {
     if (this.casterDraws.length === 0) return;
-    pass.setPipeline(this.pipelines.pipelines.modelTileCaster);
-    pass.setBindGroup(0, this.pipelines.emptyGroup);
-    pass.setBindGroup(1, context.drawParameters.bindGroup(this.pipelines.standingDrawLayout));
-    for (const { shadow, runs, record } of this.casterDraws) {
-      pass.setVertexBuffer(0, shadow.vertexBuffer);
-      pass.setIndexBuffer(shadow.indexBuffer, "uint32");
-      for (const [start, end] of runs) pass.drawIndexed(end - start, 1, start, 0, record);
+    const p = this.pipelines.pipelines;
+    const draws = context.drawParameters.bindGroup(this.pipelines.standingDrawLayout);
+    if (this.casterDraws.some(({ runs }) => runs.length > 0)) {
+      pass.setPipeline(p.modelTileCaster);
+      pass.setBindGroup(0, this.pipelines.emptyGroup);
+      pass.setBindGroup(1, draws);
+      for (const { shadow, runs, record } of this.casterDraws) {
+        if (runs.length === 0) continue;
+        pass.setVertexBuffer(0, shadow.vertexBuffer);
+        pass.setIndexBuffer(shadow.indexBuffer, "uint32");
+        for (const [start, end] of runs) pass.drawIndexed(end - start, 1, start, 0, record);
+      }
     }
+    if (this.casterDraws.every(({ batches }) => batches.length === 0)) return;
+    pass.setPipeline(p.modelTileInstancedCaster);
+    pass.setBindGroup(0, this.pipelines.emptyGroup);
+    pass.setBindGroup(1, draws);
+    for (const { parts, batches, record } of this.casterDraws) {
+      if (parts !== undefined) this.drawParts(pass, parts, batches, record);
+    }
+  }
+
+  /**
+   * The draws of a tile's parts under the tile's record. An instance's
+   * number says both the record and the placement
+   * (`instancedModelTileVertex`): the record's times the placements the
+   * tile holds, plus the placement's. A draw whose instances would pass
+   * what 32 bits hold is left out.
+   */
+  private drawParts(pass: GPURenderPassEncoder, parts: ModelTileInstanceMesh, batches: readonly ModelPartBatch[], record: number): void {
+    if (batches.length === 0) return;
+    const first = record * parts.placementCount;
+    if (first + parts.placementCount > 0xffff_ffff) return;
+    pass.setBindGroup(2, this.pipelines.modelPartsGroup(parts));
+    pass.setVertexBuffer(0, parts.vertexBuffer);
+    pass.setIndexBuffer(parts.indexBuffer, "uint32");
+    for (const batch of batches) pass.drawIndexed(batch.indexCount, batch.instanceCount, batch.firstIndex, 0, first + batch.firstInstance);
   }
 
   /**
@@ -384,7 +503,9 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
    * the surface mask bit where they land, nearer in depth than they stand by
    * the bias at the camera's zoom, lit by the frame's hour. A tile binds its
    * buffers once and draws in one call, or in one for each of its runs when
-   * only a part of it draws.
+   * only a part of it draws. In a tile with parts the houses that have them
+   * are left out of that draw, and their parts draw after it, by the same
+   * runs.
    */
   private drawModels(pass: GPURenderPassEncoder, context: FrameContext): void {
     if (this.drawItems.length === 0) return;
@@ -394,20 +515,36 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     pass.setBindGroup(1, context.drawParameters.bindGroup(this.pipelines.standingDrawLayout));
     pass.setBindGroup(3, this.pipelines.modelTileLightingGroup);
     pass.setStencilReference(TileSourceStencilPriority.surfaceMaskBit);
-    // The tiles of a pipeline together: the standing ones, then the rising ones with what is below the ground dropped.
-    pass.setBindGroup(2, this.pipelines.emptyGroup);
+    // The tiles of a pipeline together: the standing ones, then the rising
+    // ones with what is below the ground dropped, the painted pieces before
+    // the parts in each.
     for (const rising of [false, true]) {
       let selected = false;
       this.drawItems.forEach(({ mesh, isRising, runs }, i) => {
-        if (isRising !== rising) return;
+        if (isRising !== rising || mesh.vertexBuffer === undefined || mesh.indexBuffer === undefined) return;
+        // Of a tile with parts, the models that draw by their own pieces.
+        const own = mesh.instances === undefined ? runs : runIntersection(runs ?? [[0, mesh.indexCount]], mesh.instances.ordinary);
+        if (own?.length === 0) return;
         if (!selected) {
           pass.setPipeline(rising ? p.modelTileClipped : p.modelTile);
+          pass.setBindGroup(2, this.pipelines.emptyGroup);
           selected = true;
         }
         pass.setVertexBuffer(0, mesh.vertexBuffer);
         pass.setIndexBuffer(mesh.indexBuffer, "uint32");
-        if (runs === undefined) pass.drawIndexed(mesh.indexCount, 1, 0, 0, records[i]!);
-        else for (const [start, end] of runs) pass.drawIndexed(end - start, 1, start, 0, records[i]!);
+        if (own === undefined) pass.drawIndexed(mesh.indexCount, 1, 0, 0, records[i]!);
+        else for (const [start, end] of own) pass.drawIndexed(end - start, 1, start, 0, records[i]!);
+      });
+      selected = false;
+      this.drawItems.forEach(({ isRising, runs, parts }, i) => {
+        if (isRising !== rising || parts === undefined) return;
+        const batches = parts.batches(runs);
+        if (batches.length === 0) return;
+        if (!selected) {
+          pass.setPipeline(rising ? p.modelTileInstancedClipped : p.modelTileInstanced);
+          selected = true;
+        }
+        this.drawParts(pass, parts, batches, records[i]!);
       });
     }
   }

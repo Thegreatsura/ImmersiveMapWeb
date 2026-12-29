@@ -11,26 +11,26 @@ version = "0.1.0"
 # The shared engine code (github.com/artembobkin/ImmersiveMapCore), pinned to a
 # commit. To build against a local checkout of it, add a `[patch]` section
 # naming its crates by path while you work, without committing it.
-pmtiles = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "adf06ad5a1e507f55587303aeb75f909d178f57c" }
-tile-prep = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "adf06ad5a1e507f55587303aeb75f909d178f57c" }
-ground-relief = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "adf06ad5a1e507f55587303aeb75f909d178f57c" }
-layer-mesh = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "adf06ad5a1e507f55587303aeb75f909d178f57c" }
-model-tile = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "adf06ad5a1e507f55587303aeb75f909d178f57c" }
-road-tile = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "adf06ad5a1e507f55587303aeb75f909d178f57c" }
-map-frame = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "adf06ad5a1e507f55587303aeb75f909d178f57c" }
-tile-loading = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "adf06ad5a1e507f55587303aeb75f909d178f57c" }
-map-worker = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "adf06ad5a1e507f55587303aeb75f909d178f57c" }
-map-visibility = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "adf06ad5a1e507f55587303aeb75f909d178f57c" }
-system-glyphs = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "adf06ad5a1e507f55587303aeb75f909d178f57c" }
-text-layout = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "adf06ad5a1e507f55587303aeb75f909d178f57c" }
-map-style = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "adf06ad5a1e507f55587303aeb75f909d178f57c" }
-tile-parse = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "adf06ad5a1e507f55587303aeb75f909d178f57c" }
+pmtiles = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "9fadaf2bf03c6cb578e2849b19288975d6ba8893" }
+tile-prep = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "9fadaf2bf03c6cb578e2849b19288975d6ba8893" }
+ground-relief = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "9fadaf2bf03c6cb578e2849b19288975d6ba8893" }
+layer-mesh = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "9fadaf2bf03c6cb578e2849b19288975d6ba8893" }
+model-tile = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "9fadaf2bf03c6cb578e2849b19288975d6ba8893" }
+road-tile = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "9fadaf2bf03c6cb578e2849b19288975d6ba8893" }
+map-frame = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "9fadaf2bf03c6cb578e2849b19288975d6ba8893" }
+tile-loading = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "9fadaf2bf03c6cb578e2849b19288975d6ba8893" }
+map-worker = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "9fadaf2bf03c6cb578e2849b19288975d6ba8893" }
+map-visibility = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "9fadaf2bf03c6cb578e2849b19288975d6ba8893" }
+system-glyphs = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "9fadaf2bf03c6cb578e2849b19288975d6ba8893" }
+text-layout = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "9fadaf2bf03c6cb578e2849b19288975d6ba8893" }
+map-style = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "9fadaf2bf03c6cb578e2849b19288975d6ba8893" }
+tile-parse = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "9fadaf2bf03c6cb578e2849b19288975d6ba8893" }
 # The map's shaders and the assets the ports share: crates/core-sync writes
 # them into the package's src and assets.
-map-shaders = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "adf06ad5a1e507f55587303aeb75f909d178f57c" }
-map-assets = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "adf06ad5a1e507f55587303aeb75f909d178f57c" }
+map-shaders = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "9fadaf2bf03c6cb578e2849b19288975d6ba8893" }
+map-assets = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "9fadaf2bf03c6cb578e2849b19288975d6ba8893" }
 # The .imstyle schema: crates/core-sync writes its table into the package's src/style-file.
-map-style-file = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "adf06ad5a1e507f55587303aeb75f909d178f57c" }
+map-style-file = { git = "https://github.com/artembobkin/ImmersiveMapCore", rev = "9fadaf2bf03c6cb578e2849b19288975d6ba8893" }
 wasm-bindgen = "=0.2.130"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"

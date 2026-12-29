@@ -8,6 +8,10 @@
 
 The text atlases and their metrics (`atlas.json`, `atlas_thin.json`) are not kept here: `npm run core` writes them from ImmersiveMapCore (`crates/map-assets/labels`), whose README names the fonts and the tools they are baked with and records their digests. They are rendered from Noto Sans, under the [SIL Open Font License 1.1](https://openfontlicense.org), Copyright 2022 The Noto Project Authors. An atlas rendered from the fonts is not itself a font, but the licence travels with it as a courtesy.
 
+## The models' shared surfaces (surfaces-v1.bin)
+
+`surfaces-v1.bin` is not kept here: `npm run core` writes it from ImmersiveMapCore (`crates/model-tile`), the materials the models of every building tile share.
+
 ## POI sprites (poi_sprites.webp)
 
 `poi_sprites.webp` and its layout `poi_sprites.json` are not kept here either: `npm run core` writes them from ImmersiveMapCore (`crates/map-assets/labels`), where they are rasterized from the [Maki](https://github.com/mapbox/maki) icon set (`bake/bake_poi_sprites.mjs`). Maki is by Mapbox and is released under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). The release used is v8.0.1 (commit `9fa4d9df8ba25ce84190ecfb237a14d807e7dfbc`).

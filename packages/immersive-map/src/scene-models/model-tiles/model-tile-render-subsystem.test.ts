@@ -4,7 +4,8 @@
 // The model tiles' subsystem over the building tiles a frame places and a
 // device that draws nothing: a tile in one draw, the cells of it a camera
 // at its edge sees and the quarters a tile standing in for finer ones
-// keeps, and what it draws with some of its models hidden.
+// keeps, what it draws with some of its models hidden, and the parts of its
+// houses within a frame's limits.
 
 import { describe, expect, test } from "vitest";
 import { daySettings } from "../../testing/day-settings.ts";
@@ -19,7 +20,8 @@ import type { Tile } from "../../tile/tile.ts";
 import { quartersAll } from "../../tile/tile-quarters.ts";
 import type { ModelPipelines } from "../pipelines/model-pipelines.ts";
 import { HiddenModelTileModels } from "./model-tile-hiding.ts";
-import { ModelTileMesh } from "./model-tile-mesh.ts";
+import { ModelTileInstanceMesh, ModelTileMesh } from "./model-tile-mesh.ts";
+import { ModelTilePartLoad, type ModelTileParts } from "./model-tile-parts.ts";
 import type { ShadowCasterPassPlan } from "../../shadows/shadow-map-reuse-controller.ts";
 import { ModelTileRenderSubsystem } from "./model-tile-render-subsystem.ts";
 import type { ModelTileCell, ModelTileMeta } from "./model-tile-format.ts";
@@ -66,6 +68,33 @@ function makeMesh(models: readonly TableModel[] = table, grid: readonly ModelTil
   return new ModelTileMesh(meta as unknown as ModelTileMeta, buffer(), buffer(), shadow);
 }
 
+/** A house with parts, a landmark without any, and a house with parts that casts by one, each in a cell of its own. */
+const partTable = [
+  { id: "house/a", firstIndex: 0, indexCount: 6 },
+  { id: "landmark", firstIndex: 6, indexCount: 9 },
+  { id: "house/b", firstIndex: 15, indexCount: 12, firstShadowIndex: 0, shadowIndexCount: 6 },
+];
+const run = (ownerFirst: number, ownerEnd: number, firstIndex: number, indexCount: number, firstInstance: number, instanceEnd: number) => ({ ownerFirst, ownerEnd, firstIndex, indexCount, firstInstance, instanceEnd });
+/** A shape of four triangles on both houses, one of two on the second, and a caster under the second. */
+const tileParts: Pick<ModelTileParts, "runs" | "shadowRuns" | "placementCount"> = {
+  runs: [run(0, 6, 0, 12, 0, 3), run(15, 27, 0, 12, 3, 5), run(15, 27, 12, 6, 5, 6)],
+  shadowRuns: [run(0, 6, 18, 6, 6, 8)],
+  placementCount: 8,
+};
+
+/** A tile with parts: `models` with the runs of `parts`, on the GPU with `uploaded` and painted without. */
+function makePartMesh(models: readonly TableModel[] = partTable, parts = tileParts, uploaded = true, at: Tile = tile): ModelTileMesh {
+  const { device } = makeFakeDevice();
+  const buffer = () => device.createBuffer({ size: 16, usage: 0 });
+  const bounds = { boundsMinimum: [0, 0, 0] as const, boundsMaximum: [4096, 4096, 100] as const };
+  const meta = { zoom: at.z, x: at.x, y: at.y, indexCount: 27, positionMatrix, ...bounds, cellsPerSide: 2, cells, models: models.map((model) => ({ ...model, ...bounds })) } as unknown as ModelTileMeta;
+  const empty = new Uint8Array(0);
+  const load = ModelTilePartLoad.of({ ...parts, vertices: empty, indices: empty, storage: empty }, meta);
+  const shadow = models.some((model) => (model.shadowIndexCount ?? 0) > 0) ? { vertexBuffer: buffer(), indexBuffer: buffer(), indexCount: 6 } : undefined;
+  const instances = uploaded ? new ModelTileInstanceMesh(parts, 27, 6, buffer(), buffer(), buffer()) : undefined;
+  return new ModelTileMesh(meta, buffer(), buffer(), shadow, instances, uploaded ? load : load.painted(meta));
+}
+
 /** A map looking at `tile`, whose building tile is placed with `mesh` for its models. */
 function makeScene(mesh: ModelTileMesh | undefined, options: { tiles?: readonly VisibleTile[]; quarters?: number } = {}) {
   const { device } = makeFakeDevice();
@@ -79,9 +108,19 @@ function makeScene(mesh: ModelTileMesh | undefined, options: { tiles?: readonly 
   let time = 0;
   let isOn = true;
   let quarters = options.quarters ?? quartersAll;
+  let zoom = 14;
+  let partLimits = { frameTriangles: 1e6, framePlacements: 1e6, frameDrawCalls: 1e6 };
   const named = (label: string) => ({ label });
   const pipelines = {
-    pipelines: { modelTile: named("tile"), modelTileClipped: named("rising"), modelTileCaster: named("caster") },
+    pipelines: {
+      modelTile: named("tile"),
+      modelTileClipped: named("rising"),
+      modelTileCaster: named("caster"),
+      modelTileInstanced: named("parts"),
+      modelTileInstancedClipped: named("rising parts"),
+      modelTileInstancedCaster: named("parts caster"),
+    },
+    modelPartsGroup: () => ({}),
     writeModelTileLighting: () => undefined,
   } as unknown as ModelPipelines;
   // The light looks straight down, and the far window's pass runs as `farPass` says.
@@ -91,10 +130,10 @@ function makeScene(mesh: ModelTileMesh | undefined, options: { tiles?: readonly 
   const subsystem = new ModelTileRenderSubsystem(
     pipelines,
     { bindGroup: () => ({}), shadows } as unknown as StandingFrame,
-    () => ({ isOn, minimumZoom: 13, distanceZoomDrop: 0, riseSeconds: 1, depthBias: () => 0, scene: daySettings.scene, darkness: 0 }),
+    () => ({ isOn, minimumZoom: 13, distanceZoomDrop: 0, riseSeconds: 1, depthBias: () => 0, scene: daySettings.scene, darkness: 0, partLimits }),
     () => ({
       renderSurfaceMode: "flat",
-      planningZoom: 14,
+      planningZoom: zoom,
       flatRenderState,
       cameraEye: [0, 0, size],
       projectionView,
@@ -105,20 +144,33 @@ function makeScene(mesh: ModelTileMesh | undefined, options: { tiles?: readonly 
     state,
     () => hidden.modelIDs,
   );
-  const context = { planningZoom: 14, drawWidth: 800, drawHeight: 800, drawParameters: new DrawParameters(device, "test") } as unknown as FrameContext;
-  const counts = (layer: "sceneModels" | "shadowCasters" | "farShadowCasters") => {
+  const context = {
+    get planningZoom() {
+      return zoom;
+    },
+    drawWidth: 800,
+    drawHeight: 800,
+    drawParameters: new DrawParameters(device, "test"),
+  } as unknown as FrameContext;
+  const encoded = (layer: "sceneModels" | "shadowCasters" | "farShadowCasters") => {
     const { pass, draws } = makeFakePass();
     if (layer !== "sceneModels") subsystem.prepareShadowGPU(layer, context);
     subsystem.encode(layer, pass, context);
-    return draws.map((draw) => [draw.pipeline, draw.firstIndex, draw.indexCount]);
+    return draws;
   };
+  const counts = (layer: "sceneModels" | "shadowCasters" | "farShadowCasters") => encoded(layer).map((draw) => [draw.pipeline, draw.firstIndex, draw.indexCount]);
+  /** The draws with the placements each takes. */
+  const placed = (layer: "sceneModels" | "shadowCasters" | "farShadowCasters") => encoded(layer).map((draw) => [draw.pipeline, draw.firstIndex, draw.indexCount, draw.instanceCount]);
   return {
     state,
     hidden,
     subsystem,
     context,
     counts,
+    placed,
     projectionView,
+    setZoom: (value: number) => void (zoom = value),
+    setPartLimits: (limits: Partial<typeof partLimits>) => void (partLimits = { ...partLimits, ...limits }),
     setFarPass: (plan: ShadowCasterPassPlan | undefined) => void (farPass = plan),
     setQuarters: (mask: number) => void (quarters = mask),
     turnOff: () => void (isOn = false),
@@ -326,5 +378,109 @@ describe("models hidden by their ids", () => {
     scene.hidden.setModelIDs(["way/1"]);
     for (const at of [0, 3]) scene.frame(at);
     expect(scene.counts("sceneModels")).toEqual([["tile", 0, 27]]);
+  });
+});
+
+describe("the parts of a tile's houses", () => {
+  test("draw in place of the houses' painted pieces, a draw for every run of placements of a shape", () => {
+    const scene = standing(makePartMesh());
+    expect(scene.placed("sceneModels")).toEqual([
+      ["tile", 6, 9, 1],
+      ["parts", 0, 12, 5],
+      ["parts", 12, 6, 1],
+    ]);
+    expect([...scene.state.drawnModelIDs], "the houses' buildings go").toEqual(["house/a", "landmark", "house/b"]);
+  });
+
+  test("follow the cells in view and the models the app hid", () => {
+    const scene = standing(makePartMesh());
+    // The tile's eastern half, the landmark's, is past the view's edge.
+    scene.projectionView[12] = 1.25;
+    scene.frame(4);
+    expect(scene.placed("sceneModels")).toEqual([
+      ["parts", 0, 12, 5],
+      ["parts", 12, 6, 1],
+    ]);
+    scene.projectionView[12] = 0;
+    scene.hidden.setModelIDs(["house/a"]);
+    scene.frame(5);
+    expect(scene.placed("sceneModels")).toEqual([
+      ["tile", 6, 9, 1],
+      ["parts", 0, 12, 2],
+      ["parts", 12, 6, 1],
+    ]);
+  });
+
+  test("cast in place of the shadow mesh of their house", () => {
+    const scene = standing(makePartMesh());
+    expect(scene.placed("shadowCasters")).toEqual([["parts caster", 18, 6, 2]]);
+    scene.hidden.setModelIDs(["house/b"]);
+    scene.frame(4);
+    expect(scene.placed("shadowCasters")).toEqual([]);
+  });
+
+  test("past a limit of the frame the houses stand as the buildings' boxes, and the landmark stays", () => {
+    const scene = standing(makePartMesh());
+    const casters = scene.subsystem.shadowCasterSignature;
+    scene.setPartLimits({ frameTriangles: 10 });
+    scene.frame(4);
+    expect(scene.placed("sceneModels")).toEqual([["tile", 6, 9, 1]]);
+    expect([...scene.state.drawnModelIDs], "only the landmark leaves its building out").toEqual(["landmark"]);
+    expect(scene.placed("shadowCasters"), "a house left to its box casts by the box").toEqual([]);
+    expect(scene.subsystem.shadowCasterSignature).not.toBe(casters);
+    // The limits are read each frame.
+    scene.setPartLimits({ frameTriangles: 1e6 });
+    scene.frame(5);
+    expect(scene.placed("sceneModels")).toHaveLength(3);
+    expect(scene.state.drawnModelIDs.size).toBe(3);
+  });
+
+  test("each limit of the frame defers by itself", () => {
+    for (const limit of [{ framePlacements: 9 }, { frameDrawCalls: 3 }]) {
+      const scene = standing(makePartMesh());
+      scene.setPartLimits(limit);
+      scene.frame(4);
+      expect(scene.placed("sceneModels"), JSON.stringify(limit)).toEqual([["tile", 6, 9, 1]]);
+    }
+  });
+
+  test("a deferred tile of houses alone draws nothing and hides no building", () => {
+    const houses = [partTable[0]!, { id: "house/c", firstIndex: 6, indexCount: 9 }, partTable[2]!];
+    const parts = { ...tileParts, runs: [...tileParts.runs, run(6, 15, 12, 6, 8, 9)], placementCount: 9 };
+    const scene = standing(makePartMesh(houses, parts));
+    expect(scene.placed("sceneModels").every(([pipeline]) => pipeline === "parts")).toBe(true);
+    expect(scene.state.hasDrawnModels).toBe(true);
+    scene.setPartLimits({ frameTriangles: 0 });
+    scene.frame(4);
+    expect(scene.placed("sceneModels")).toEqual([]);
+    expect(scene.state.drawnModelIDs.size).toBe(0);
+    expect(scene.state.hasDrawnModels).toBe(false);
+  });
+
+  test("a tile finer than the camera's zoom keeps its houses as boxes", () => {
+    const scene = standing(makePartMesh());
+    scene.setZoom(13.5);
+    scene.frame(4);
+    expect(scene.placed("sceneModels")).toEqual([["tile", 6, 9, 1]]);
+    expect([...scene.state.drawnModelIDs]).toEqual(["landmark"]);
+  });
+
+  test("a tile of a layered zoom never draws the parts of its houses", () => {
+    const layered: Tile = { z: 12, x: 2676, y: 1751 };
+    const scene = makeScene(makePartMesh(partTable, tileParts, false, layered), { tiles: [{ tile: layered, worldWrap: 0 }] });
+    for (const at of [0, 3]) scene.frame(at);
+    expect([...scene.state.drawnModelIDs]).toEqual(["landmark"]);
+    expect(scene.placed("sceneModels").every(([pipeline, first]) => pipeline === "tile" && first === 6)).toBe(true);
+  });
+
+  test("a tile over a limit of a tile draws its houses painted, and counts them in the frame", () => {
+    const scene = standing(makePartMesh(partTable, tileParts, false));
+    expect(scene.placed("sceneModels")).toEqual([["tile", 0, 27, 1]]);
+    expect(scene.state.drawnModelIDs.size).toBe(3);
+    // The painted houses are 6 + 12 indices and a shadow mesh of 6, twice: 10 triangles.
+    scene.setPartLimits({ frameTriangles: 9 });
+    scene.frame(4);
+    expect(scene.placed("sceneModels")).toEqual([["tile", 6, 9, 1]]);
+    expect([...scene.state.drawnModelIDs]).toEqual(["landmark"]);
   });
 });

@@ -5,7 +5,7 @@ import { ImmersiveMapAttribution } from "./attribution.ts";
 
 /**
  * The hosted ImmersiveMap tiles: vector tiles built from OpenStreetMap data,
- * under ODbL, the tiles of the buildings from zoom 13 on, and the tiles of
+ * under ODbL, the tiles of the buildings from zoom 11 on, and the tiles of
  * building models, each at an address of its own. A map of the style files
  * the engine ships renders with all three, `.modelArchive(null)` leaves the
  * models out and `.buildingTiles(null)` the buildings. The ground
@@ -45,7 +45,7 @@ export const ImmersiveMapTilesService = Object.freeze({
   maximumTileZoomLevel: 15,
 
   /**
-   * The tiles of the hosted building models by address, at zooms 13 to 16,
+   * The tiles of the hosted building models by address, at zooms 12 to 17,
    * what the style files the engine ships name
    * (`ModelArchiveSettings.tileURLTemplate`). No map reads them: the models
    * come in the building tiles (`buildingTileURLTemplate`), and naming this
@@ -54,7 +54,7 @@ export const ImmersiveMapTilesService = Object.freeze({
   modelTileURLTemplate: "https://tiles.immersivemap.dev/models/{z}/{x}/{y}.tile",
 
   /**
-   * The hosted buildings by address, zooms 13 to 16, each tile with the
+   * The hosted buildings by address, zooms 11 to 17, each tile with the
    * models of its place in it and the ones that stand in for some of its
    * buildings named (`ImmersiveMapBuildingTileSource`). The `2` is the
    * format's version. HTTP 204 is a tile with neither buildings nor models,

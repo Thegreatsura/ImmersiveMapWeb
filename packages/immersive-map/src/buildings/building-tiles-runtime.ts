@@ -11,7 +11,11 @@
  * A tile carries the models of its place, decoded in the tile's own load
  * and kept with it (`BuildingTile.models`), so the models have no store, no
  * request and no planner of their own. Their blocks are written to the GPU a
- * share a frame (`modelUploads`), and the tile lands once they are.
+ * share a frame (`modelUploads`), and the tile lands once they are. The
+ * parts of a tile's houses are taken within the limits of a tile
+ * (`ModelPartLimits`) as the tile loads, so other limits of a tile are
+ * another store, whose tiles load again. The limits of a frame are the
+ * frame's to read (`ModelTileRenderSubsystem`).
  *
  * A tile is kept with its ETag and asked for by it after a refresh
  * (`refresh`), and other request headers alone ask the same source again.
@@ -19,7 +23,7 @@
 
 import { buildingTileSource } from "../configuration/building-tiles-settings.ts";
 import type { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
-import { ModelTileUploader } from "../scene-models/model-tiles/model-tile-mesh.ts";
+import { type ModelPartTileLimits, ModelTileUploader } from "../scene-models/model-tiles/model-tile-mesh.ts";
 import { isLocalTag, type LocalTile, type LocalTilesSource } from "../tile/loading/local-tiles.ts";
 import { type HeldVersionedTile, versionedTileSourceIdentity } from "../tile/loading/versioned/versioned-tile-source.ts";
 import { VersionedTileLoadFailure, type VersionedTileLoad, type VersionedTileRefreshOutcome, VersionedTileStore } from "../tile/loading/versioned/versioned-tile-store.ts";
@@ -64,6 +68,12 @@ function sourceKey(source: BuildingTileWorkerSource | undefined): string {
   return JSON.stringify(named);
 }
 
+/** The limits of a tile's parts in the settings, the ones a store's tiles are loaded by. */
+function partTileLimits(settings: ImmersiveMapSettings): ModelPartTileLimits {
+  const { tileTriangles, tilePlacements, tileShapes, tileBytes } = settings.data.buildingTiles.partLimits;
+  return { tileTriangles, tilePlacements, tileShapes, tileBytes };
+}
+
 export class BuildingTilesRuntime {
   /** Writes the models of the tiles on their way to the GPU, pumped once a frame by the renderer. */
   readonly modelUploads: ModelTileUploader;
@@ -71,6 +81,8 @@ export class BuildingTilesRuntime {
   private workers: BuildingTileWorkers | undefined;
   /** What the workers read the tiles by (`buildingTileWorkerSource`), `undefined` for a map without a source of buildings. */
   private source: BuildingTileWorkerSource | undefined;
+  /** The limits the current store's tiles take their parts within. */
+  private partLimits: ModelPartTileLimits | undefined;
 
   constructor(
     private readonly device: GPUDevice,
@@ -95,13 +107,15 @@ export class BuildingTilesRuntime {
   }
 
   /**
-   * Settings applied to the open map: another source replaces the store,
-   * another budget trims it, and other headers alone ask the same source
-   * again, the tiles drawn staying meanwhile (`refresh`).
+   * Settings applied to the open map: another source or other limits of a
+   * tile's parts replace the store, another budget trims it, and other
+   * headers alone ask the same source again, the tiles drawn staying
+   * meanwhile (`refresh`).
    */
   applySettings(settings: ImmersiveMapSettings): void {
     const source = buildingTileWorkerSource(settings, this.page);
-    if (sourceKey(source) !== sourceKey(this.source)) {
+    const sameLimits = source === undefined || JSON.stringify(partTileLimits(settings)) === JSON.stringify(this.partLimits);
+    if (sourceKey(source) !== sourceKey(this.source) || !sameLimits) {
       this.replaceStore(settings);
       this.requestFrame();
       return;
@@ -145,7 +159,9 @@ export class BuildingTilesRuntime {
     if (workers === undefined) return;
     const source = buildingTileWorkerSource(settings, this.page);
     const predecessor = this.current;
+    const partLimits = partTileLimits(settings);
     this.source = source;
+    this.partLimits = partLimits;
     workers.setBuildingSource(source);
     this.current =
       source === undefined
@@ -155,7 +171,7 @@ export class BuildingTilesRuntime {
             concurrentLoads: concurrentBuildingLoads,
             predecessor,
             invalidate: this.requestFrame,
-            load: (tile, held) => this.load(workers, tile, held),
+            load: (tile, held) => this.load(workers, tile, held, partLimits),
             notice: ({ z, x, y }, { kind, reason }) =>
               kind === "unreadable"
                 ? `ImmersiveMap: building tile ${z}/${x}/${y} cannot be read (${reason}). Its buildings are not drawn.`
@@ -164,7 +180,7 @@ export class BuildingTilesRuntime {
     predecessor?.destroy();
   }
 
-  private async load(workers: BuildingTileWorkers, tile: Tile, held: BuildingTile | undefined): ReturnType<VersionedTileLoad<BuildingTile>> {
+  private async load(workers: BuildingTileWorkers, tile: Tile, held: BuildingTile | undefined, partLimits: ModelPartTileLimits): ReturnType<VersionedTileLoad<BuildingTile>> {
     // A tile the app gave is parsed in place of the source's.
     const local = this.localTiles?.tile(tile);
     if (local !== undefined) {
@@ -177,7 +193,7 @@ export class BuildingTilesRuntime {
     if (answer.kind === "failed") throw new VersionedTileLoadFailure(answer.failure, answer.reason, answer.retryAfter);
     if (answer.kind !== "tile") return answer;
     const { buildings, models: decoded, sourceETag } = answer.tile;
-    const models = decoded === undefined ? undefined : await this.modelUploads.upload(decoded);
+    const models = decoded === undefined ? undefined : await this.modelUploads.upload(decoded, partLimits);
     const contents = BuildingTile.make(this.device, tile, buildings, models, sourceETag);
     if (contents === undefined) {
       models?.destroy();

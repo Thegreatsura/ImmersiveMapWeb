@@ -23,8 +23,8 @@ const stateOf =
   };
 const none = (): Tile[] => [];
 
-test("buildings rise from 13 on for a camera that raises them there, and never from past the deepest zoom", () => {
-  expect([13, 15.9, 16.5, 18].map(coarsestRaisedZoom)).toEqual([13, 15, 16, 16]);
+test("buildings rise from the zoom of a camera that raises them there, and never from past the deepest zoom", () => {
+  expect([11, 13, 15.9, 16.5, 18].map(coarsestRaisedZoom)).toEqual([11, 13, 15, 16, 17]);
 });
 
 describe("placeBuildingTiles", () => {

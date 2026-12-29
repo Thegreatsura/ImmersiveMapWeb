@@ -24,6 +24,7 @@ export function makeFakeDevice(): { device: GPUDevice; buffers: FakeBuffer[]; wr
   const writes: { buffer: FakeBuffer; data: ArrayBuffer }[] = [];
   const named = (descriptor: { label?: string }) => ({ ...descriptor });
   const device = {
+    limits: { maxStorageBufferBindingSize: 134217728 },
     createBuffer({ label = "", size }: GPUBufferDescriptor) {
       const bytes = new ArrayBuffer(size);
       const buffer = { label, size, destroyed: false, getMappedRange: () => bytes, unmap: () => undefined, destroy: () => void (buffer.destroyed = true) };

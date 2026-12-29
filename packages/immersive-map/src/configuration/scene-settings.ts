@@ -86,8 +86,7 @@ export interface ShadowSettings {
   readonly isEnabled: boolean;
   /**
    * How dark the shadows are, 0 to 1, by the camera zoom: nothing up to zoom
-   * 12.5 and 0.22 from zoom 13 on, the buildings' first
-   * (`ExtrusionSettings.buildingsMinimumZoom`), in the day's file, rising
+   * 12.5 and 0.22 from zoom 13 on in the day's file, rising
    * smoothly between the two stops so the shadows never appear at one frame. Where the curve is zero no
    * shadow pass runs. From an overview the shadows of the mountains and the
    * buildings read as stains on the map, and the hillshade carries the
@@ -361,7 +360,7 @@ export interface ExtrusionSettings {
   /**
    * The camera zoom the extruded buildings draw from. Below it the map is
    * flat, and reaching it they rise out of the ground. The buildings' tiles
-   * begin at zoom 13, so a zoom below that raises none sooner. 13 in the
+   * begin at zoom 11, so a zoom below that raises none sooner. 11 in the
    * day's file.
    */
   readonly buildingsMinimumZoom: number;

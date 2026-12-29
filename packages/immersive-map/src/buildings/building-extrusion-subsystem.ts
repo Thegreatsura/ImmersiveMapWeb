@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * The map's buildings from zoom 13 on, a port of the Swift
+ * The map's buildings from zoom 11 on, a port of the Swift
  * `BuildingExtrusionRenderSubsystem` and `BuildingExtrusionDrawer`: opaque
  * geometry straight into the world pass, before the ground, which then fails
  * its depth test under them, and the same geometry depth-only from the

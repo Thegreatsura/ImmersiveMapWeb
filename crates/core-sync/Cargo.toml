@@ -4,9 +4,10 @@ edition.workspace = true
 license.workspace = true
 version.workspace = true
 publish = false
-description = "Writes the map's shaders and assets from the pinned ImmersiveMapCore (crates/map-shaders, crates/map-assets) and the .imstyle schema's table (crates/map-style-file) into packages/immersive-map, or checks the copies there match it."
+description = "Writes the map's shaders and assets from the pinned ImmersiveMapCore (crates/map-shaders, crates/map-assets, the models' shared surfaces of crates/model-tile) and the .imstyle schema's table (crates/map-style-file) into packages/immersive-map, or checks the copies there match it."
 
 [dependencies]
 map-shaders.workspace = true
 map-assets.workspace = true
+model-tile.workspace = true
 map-style-file.workspace = true

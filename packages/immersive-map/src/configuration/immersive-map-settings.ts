@@ -19,8 +19,8 @@ import { deepEqual, deepFreeze, mergeOptions } from "./deep.ts";
 import type { DeepMutable, Options } from "./deep.ts";
 import { LabelLanguage } from "./label-settings.ts";
 import type { LabelSettings } from "./label-settings.ts";
-import { withBuildingTilesOptions, withBuildingTileSource } from "./building-tiles-settings.ts";
-import type { BuildingTilesSettings, ImmersiveMapBuildingTileSource } from "./building-tiles-settings.ts";
+import { withBuildingTilesOptions, withBuildingTileSource, withModelPartLimits } from "./building-tiles-settings.ts";
+import type { BuildingTilesSettings, ImmersiveMapBuildingTileSource, ModelPartLimits } from "./building-tiles-settings.ts";
 import { clampedDistanceZoomDrop, clampedModelDepthBias, withModelArchiveOptions } from "./model-archive-settings.ts";
 import type { ModelArchiveSettings } from "./model-archive-settings.ts";
 import { withRoadArchiveOptions } from "./road-archive-settings.ts";
@@ -92,7 +92,7 @@ export interface ImmersiveMapSettingsData {
    */
   readonly tileGrid: TileGridSettings;
   /**
-   * The tiles the map's buildings come from at zoom 13 and deeper, and how
+   * The tiles the map's buildings come from at zoom 11 and deeper, and how
    * they load. See `BuildingTilesSettings`.
    */
   readonly buildingTiles: BuildingTilesSettings;
@@ -703,7 +703,7 @@ export class ImmersiveMapSettings {
    * building that names no model and reaches a little into it, and a building
    * well in front of it still covers the model. It is zero in the day's file,
    * and it applies live. `minimumZoom` is the camera zoom the models draw
-   * from, 13 in the day's file, and it applies live too. `distanceZoomDrop`
+   * from, 12 in the day's file, and it applies live too. `distanceZoomDrop`
    * is how many zooms coarser the models are for each doubling of their
    * distance from the camera, live as well.
    */
@@ -755,7 +755,7 @@ export class ImmersiveMapSettings {
    * settings.buildingTiles({ archiveURL: "/data/buildings.pmtiles" });
    * ```
    *
-   * The buildings of the map's own tiles are never drawn from zoom 13 on, so
+   * The buildings of the map's own tiles are never drawn from zoom 11 on, so
    * `buildingTiles(null)` is a map without buildings there, and without
    * models. The tiles load apart from the map's, none waiting for another.
    * Each is kept on disk with its ETag, and a session asks the host once
@@ -776,9 +776,29 @@ export class ImmersiveMapSettings {
    * GPU memory the loaded tiles may hold: lower it on a device short of
    * memory. `diskCacheSizeInBytes` is the quota of those kept on disk: raise
    * it for an app whose user comes back to many places without a network.
+   * `partLimits` is replaced whole here: `modelPartLimits` sets its values
+   * one by one.
    */
   buildingTilesSettings(options: Options<BuildingTilesSettings>): ImmersiveMapSettings {
     return this.with({ buildingTiles: withBuildingTilesOptions(this.data.buildingTiles, options) });
+  }
+
+  /**
+   * How much of the modelled parts of the houses the engine takes
+   * (`ModelPartLimits`), an omitted value left as configured and a negative
+   * one taken as zero:
+   *
+   * ```ts
+   * settings.modelPartLimits({ frameTriangles: 160_000, frameDrawCalls: 512 });
+   * ```
+   *
+   * The limits of a frame apply live: the tiles past one of them keep their
+   * houses as the buildings' boxes for that frame. The limits of a tile are
+   * checked when the tile loads, so a change of one loads the building tiles
+   * again, the ones drawn staying until their new contents are in.
+   */
+  modelPartLimits(options: Options<ModelPartLimits>): ImmersiveMapSettings {
+    return this.with({ buildingTiles: withModelPartLimits(this.data.buildingTiles, options) });
   }
 
   // MARK: The tiles

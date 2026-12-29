@@ -11,6 +11,10 @@
  * writes nothing: the frame draws the tile's other ranges, in the world pass
  * and in the shadow map. Only such a tile draws by its models' ranges: every
  * other is one draw.
+ *
+ * The houses whose parts a frame does not take (`deferredParts`) are left
+ * out the same way, in their own tile alone: the buildings' boxes stand for
+ * them that frame.
  */
 
 import { type ModelTileRun, rangeRuns } from "./model-tile-cells.ts";
@@ -54,27 +58,49 @@ export interface ModelTileCut {
   readonly runs: readonly ModelTileRun[];
 }
 
-/** The cuts of the tiles drawn, kept while the hidden ids stay. */
+const noMeshes: ReadonlySet<ModelTileMesh> = new Set();
+
+/** The cuts of the tiles drawn, kept while the hidden ids stay and the same tiles are deferred. */
 export class ModelTileCuts {
   private ids: ReadonlySet<string> = new Set();
-  private cuts = new WeakMap<ModelTileMesh, { readonly ids: ReadonlySet<string>; readonly cut: ModelTileCut | undefined }>();
+  private deferred: ReadonlySet<ModelTileMesh> = noMeshes;
+  private cuts = new WeakMap<ModelTileMesh, { readonly ids: ReadonlySet<string>; readonly isDeferred: boolean; readonly cut: ModelTileCut | undefined }>();
 
-  /** The frame's hidden ids. */
-  update(ids: ReadonlySet<string>): void {
+  /** The frame's hidden ids, and the tiles whose houses with parts the frame leaves to the buildings' boxes. */
+  update(ids: ReadonlySet<string>, deferred: ReadonlySet<ModelTileMesh> = noMeshes): void {
     this.ids = ids;
+    this.deferred = deferred;
+  }
+
+  /** Whether the frame leaves the tile's houses with parts out. */
+  private isDeferred(mesh: ModelTileMesh): boolean {
+    return mesh.partLoad !== undefined && this.deferred.has(mesh);
+  }
+
+  /**
+   * The ids the frame leaves out of this tile: the hidden ones, and the
+   * tile's houses with parts when it is deferred. Those are left out of
+   * this mesh alone: the same id may stand in a tile of another zoom over
+   * the ground beside it.
+   */
+  excludedIDs(mesh: ModelTileMesh): ReadonlySet<string> {
+    if (!this.isDeferred(mesh)) return this.ids;
+    const { owners } = mesh.partLoad!;
+    return this.ids.size === 0 ? owners : new Set([...this.ids, ...owners]);
   }
 
   /** What the frame draws of a tile, `undefined` for the whole of it. A tile whose table does not cut it into models (`tileModels`) draws whole. */
   cut(mesh: ModelTileMesh): ModelTileCut | undefined {
-    const { ids } = this;
-    if (ids.size === 0) return undefined;
+    const isDeferred = this.isDeferred(mesh);
+    if (this.ids.size === 0 && !isDeferred) return undefined;
     const known = this.cuts.get(mesh);
-    if (known?.ids === ids) return known.cut;
+    if (known?.ids === this.ids && known.isDeferred === isDeferred) return known.cut;
+    const ids = this.excludedIDs(mesh);
     const models = mesh.models.filter((model) => !ids.has(model.id));
     const last = known?.cut;
     const isSame = last !== undefined && last.models.length === models.length && last.models.every((model, i) => model === models[i]);
     const cut = models.length === mesh.models.length ? undefined : isSame ? last : { models, runs: rangeRuns(models) };
-    this.cuts.set(mesh, { ids, cut });
+    this.cuts.set(mesh, { ids: this.ids, isDeferred, cut });
     return cut;
   }
 }

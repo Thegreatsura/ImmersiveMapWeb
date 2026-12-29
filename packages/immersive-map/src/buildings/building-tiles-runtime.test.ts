@@ -107,6 +107,57 @@ describe("BuildingTilesRuntime", () => {
     expect(runtime.store!.isKnownEmpty(tile)).toBe(false);
   });
 
+  /** The same tile with a part of two triangles placed three times on its model. */
+  const houses = (tile: { z: number; x: number; y: number }): BuildingTileAnswer => {
+    const instances = { vertexBytes: 24 * 4, indexBytes: 4 * 6, runs: [[0, 6, 0, 6, 0, 3]], shadowRuns: [] } as const;
+    const meta = { ...testModelTileMeta(tile), instances };
+    return { kind: "tile", isConfirmed: true, tile: { buildings: undefined, sourceETag: '"t1"', models: { meta, vertices: new Uint8Array(96), indices: new Uint8Array(24), instances: new Uint8Array(24 * 4 + 4 * 6 + 32 + 64 * 3) } } };
+  };
+  /** The tile's models once they are in, other than `held`: the ones a store took over stand until its own arrive. */
+  const landedModels = async (runtime: BuildingTilesRuntime, tile: { z: number; x: number; y: number }, held?: object) => {
+    runtime.store!.contents([tile]);
+    await vi.waitFor(() => {
+      runtime.modelUploads.pump();
+      const { ready } = runtime.store!.contents([tile]);
+      expect(ready).toHaveLength(1);
+      expect(ready[0]!.models).not.toBe(held);
+    });
+    return runtime.store!.contents([tile]).ready[0]!.models!;
+  };
+
+  test("the parts of a tile's houses go to the GPU within the limits of a tile, and other limits load the tiles again", async () => {
+    const { runtime, workers } = make();
+    const tile = { z: 14, x: 10707, y: 7005 };
+    workers.loadBuilding.mockImplementation(() => Promise.resolve(houses(tile)));
+    runtime.connect(workers, settings);
+    const whole = await landedModels(runtime, tile);
+    expect(whole.instances?.placementCount).toBe(3);
+    expect(whole.vertexBuffer, "a tile of houses with parts alone keeps no painted pieces").toBeUndefined();
+    expect([whole.partLoad?.triangles, whole.partLoad?.placements, whole.partLoad?.shapes]).toEqual([6, 3, 1]);
+    const { store } = runtime;
+
+    runtime.applySettings(settings.modelPartLimits({ frameTriangles: 5, framePlacements: 1, frameDrawCalls: 0 }));
+    expect(runtime.store, "the limits of a frame are the frame's").toBe(store);
+
+    runtime.applySettings(settings.modelPartLimits({ tilePlacements: 2 }));
+    expect(runtime.store, "another limit of a tile is another store").not.toBe(store);
+    const painted = await landedModels(runtime, tile, whole);
+    expect(workers.loadBuilding).toHaveBeenCalledTimes(2);
+    expect(painted.instances).toBeUndefined();
+    expect(painted.vertexBuffer).toBeDefined();
+    expect([painted.partLoad?.triangles, painted.partLoad?.placements], "the painted houses still count in a frame").toEqual([2, 0]);
+  });
+
+  test("a tile of a layered zoom keeps its houses painted", async () => {
+    const { runtime, workers } = make();
+    const tile = { z: 12, x: 2676, y: 1751 };
+    workers.loadBuilding.mockImplementation(() => Promise.resolve(houses(tile)));
+    runtime.connect(workers, settings);
+    const models = await landedModels(runtime, tile);
+    expect(models.instances).toBeUndefined();
+    expect(models.partLoad?.owners.has("way/1")).toBe(true);
+  });
+
   test("a refresh asks the source past what it answered before, by the ETag of each tile held", async () => {
     const { runtime, workers } = make();
     const tile = { z: 14, x: 10707, y: 7005 };
