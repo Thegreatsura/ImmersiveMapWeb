@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { describe, expect, test, vi } from "vitest";
-import { PowerConstraintState, RenderLoopDriver, RenderLoopPacing } from "./render-loop-pacing.ts";
+import { PowerConstraintState, RenderLoopDriver, RenderLoopPacing, renderLoopActivities, usesInteractionFrameRate } from "./render-loop-pacing.ts";
 import { daySettings, renderLoopSettings } from "../testing/day-settings.ts";
 
 /**
@@ -120,6 +120,73 @@ describe("RenderLoopPacing external camera drive", () => {
   });
 });
 
+/** The clouds drifting over a still globe, the Swift `postProcessing` activity. */
+describe("RenderLoopPacing animated post-processing", () => {
+  test("it keeps the frames coming at the label fades' rate, with no headroom", () => {
+    const pacing = new RenderLoopPacing({ forceContinuousRendering: false, interactionFramesPerSecond: 120, labelFadeFramesPerSecond: 30 });
+    expect(pacing.needsFrameRendering).toBe(false);
+    pacing.setRenderingActivity("postProcessing", true);
+    expect(pacing.needsFrameRendering).toBe(true);
+    expect(pacing.targetFramesPerSecond).toBe(30);
+    expect(pacing.allowsFrameRateHeadroom).toBe(false);
+    expect(pacing.renderingReasonDescription).toContain("post-processing");
+    expect(usesInteractionFrameRate("postProcessing")).toBe(false);
+    expect(renderLoopActivities).toContain("postProcessing");
+  });
+
+  test("an interaction over it runs at its own rate, and the loop stops when the clouds go", () => {
+    const pacing = new RenderLoopPacing({ forceContinuousRendering: false, interactionFramesPerSecond: 120, labelFadeFramesPerSecond: 30 });
+    pacing.setRenderingActivity("postProcessing", true);
+    pacing.setRenderingActivity("interaction", true);
+    expect(pacing.targetFramesPerSecond).toBe(120);
+    pacing.setRenderingActivity("interaction", false);
+    expect(pacing.targetFramesPerSecond).toBe(30);
+    pacing.setRenderingActivity("postProcessing", false);
+    expect(pacing.needsFrameRendering).toBe(false);
+    expect(pacing.targetFramesPerSecond).toBe(0);
+  });
+});
+
+/** What a frame owes the scene, the Swift `RenderLoopPacing.sceneDemand`. */
+describe("RenderLoopPacing scene demand", () => {
+  const make = (forceContinuousRendering = false) => new RenderLoopPacing({ forceContinuousRendering, interactionFramesPerSecond: 120, labelFadeFramesPerSecond: 30 });
+
+  test("a tick asked for by the post-processing alone leaves the scene unchanged", () => {
+    const pacing = make();
+    pacing.setRenderingActivity("postProcessing", true);
+    expect(pacing.sceneDemand).toBe("unchanged");
+  });
+
+  test("a one-shot request invalidates the scene, with the post-processing moving or not", () => {
+    const pacing = make();
+    pacing.requestOneFrame("externalStateChanged");
+    expect(pacing.sceneDemand).toBe("invalidated");
+    pacing.setRenderingActivity("postProcessing", true);
+    expect(pacing.sceneDemand).toBe("invalidated");
+    pacing.consumeOneFrameRequest();
+    expect(pacing.sceneDemand).toBe("unchanged");
+  });
+
+  test("any other activity means the scene is updating, and so does continuous rendering", () => {
+    for (const activity of renderLoopActivities) {
+      if (activity === "postProcessing") continue;
+      const pacing = make();
+      pacing.setRenderingActivity("postProcessing", true);
+      pacing.setRenderingActivity(activity, true);
+      expect(pacing.sceneDemand).toBe("updating");
+      pacing.setRenderingActivity(activity, false);
+      expect(pacing.sceneDemand).toBe("unchanged");
+    }
+    const continuous = make(true);
+    continuous.setRenderingActivity("postProcessing", true);
+    expect(continuous.sceneDemand).toBe("updating");
+  });
+
+  test("an idle loop has nothing kept to draw again", () => {
+    expect(make().sceneDemand).toBe("invalidated");
+  });
+});
+
 /** Swift `RenderLoopPacingPowerConstraintStateTests`. */
 describe("RenderLoopPacing power constraints", () => {
   const makePacing = (): RenderLoopPacing =>
@@ -204,6 +271,41 @@ describe("RenderLoopDriver", () => {
     };
     return { driver, refresh, pending: () => callbacks.length };
   }
+
+  test("each frame is told what it owes the scene, read before its request is spent", () => {
+    const callbacks: ((time: number) => void)[] = [];
+    let time = 0;
+    const demands: string[] = [];
+    const driver = new RenderLoopDriver({
+      configuration: renderLoopSettings({ forceContinuousRendering: false, labelFadeFramesPerSecond: 30 }),
+      renderFrame: (_now, sceneDemand) => {
+        demands.push(sceneDemand);
+        return true;
+      },
+      scheduler: { requestAnimationFrame: (callback) => callbacks.push(callback), cancelAnimationFrame: () => undefined },
+      now: () => time,
+    });
+    const refresh = (): void => {
+      time += 0.1;
+      for (const callback of callbacks.splice(0)) callback(time * 1000);
+    };
+    driver.requestFrame();
+    refresh();
+    expect(demands).toEqual(["invalidated"]);
+    // The frame found a moving effect: the ticks that follow are its own.
+    driver.setRenderingActivity("postProcessing", true);
+    refresh();
+    refresh();
+    expect(demands).toEqual(["invalidated", "unchanged", "unchanged"]);
+    // A tile lands, then the camera moves, then all is still again.
+    driver.requestFrame();
+    refresh();
+    driver.setRenderingActivity("interaction", true);
+    refresh();
+    driver.setRenderingActivity("interaction", false);
+    refresh();
+    expect(demands.slice(3)).toEqual(["invalidated", "updating", "unchanged"]);
+  });
 
   test("a one-shot request draws one frame and the loop stops", () => {
     const rendered: number[] = [];
@@ -321,7 +423,7 @@ describe("interactive frames scheduled after the refresh callback", () => {
       } else {
         expect(postTask).not.toHaveBeenCalled();
       }
-      expect(renderFrame).toHaveBeenCalledExactlyOnceWith(0.5);
+      expect(renderFrame).toHaveBeenCalledExactlyOnceWith(0.5, "updating");
     } finally {
       vi.unstubAllGlobals();
     }

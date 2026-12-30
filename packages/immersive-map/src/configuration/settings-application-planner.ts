@@ -6,6 +6,7 @@ import { deepEqual } from "./deep.ts";
 import { ImmersiveMapSettings } from "./immersive-map-settings.ts";
 import type { ImmersiveMapSettingsData } from "./immersive-map-settings.ts";
 import { resolvedMaximumZoomLevel } from "./tile-settings.ts";
+import { defaultAppState } from "./view-settings.ts";
 import { tileParseOptionsConfig } from "../tile/loading/tile-parser-config.ts";
 
 /** The part of the settings a change touches. */
@@ -257,6 +258,13 @@ export function planSettingsApplication(
   }
   // FXAA is a pass-plan flag read per frame. The sample count is baked into
   // every pipeline state, so it rebuilds the renderer.
+  // The app's own state (the master switch, the weather) is read every frame.
+  // Plain data has the state settings start with, as `ImmersiveMapSettings.equals` reads it.
+  const previousAppState = previousSettings instanceof ImmersiveMapSettings ? previousSettings.appState : defaultAppState;
+  const nextAppState = nextSettings instanceof ImmersiveMapSettings ? nextSettings.appState : defaultAppState;
+  if (differ(previousAppState.postProcessing, nextAppState.postProcessing)) {
+    mark("postProcessing", ["liveApply"]);
+  }
   if (differ(previous.postProcessing, next.postProcessing)) {
     if (previous.postProcessing.multisampleCount === next.postProcessing.multisampleCount) {
       mark("postProcessing", ["liveApply"]);

@@ -35,7 +35,10 @@ import { GlobeCapSubsystem, GlobeVectorSurfaceSubsystem } from "../globe/globe-r
 import { GlobeSunDirection } from "../globe/globe-sun-direction.ts";
 import { type Mat4, mat4Multiply } from "../math/matrix.ts";
 import { SphereTilePipelines } from "../tile/pipelines/tile-sphere-pipeline.ts";
+import { CameraPadding } from "../configuration/camera-settings.ts";
 import { ImmersiveMapSettings, type ImmersiveMapSettingsSource } from "../configuration/immersive-map-settings.ts";
+import type { ImmersiveMapCameraState } from "../camera/immersive-map-camera-state.ts";
+import type { ViewMode } from "../camera/view-mode.ts";
 import { type GpuContext, createGpuContext } from "../render/core/gpu-context.ts";
 import { frameClearColor } from "../render/frame-clear-color.ts";
 import { type FrameSetup, FrameEngine, overlayDepthFormat } from "../render/frame-engine.ts";
@@ -68,7 +71,7 @@ import { createImmersiveMapCameraRuntimes, type ImmersiveMapCameraRuntimes } fro
 import { ControlZones } from "./control-zone/control-zones.ts";
 import { MapGestureController } from "./gestures/map-gesture-controller.ts";
 import { cameraPositionFromOption, type FrameEvent, type ImmersiveMapCameraOption, makeFrameEvent, type MapView, viewFromCameraPosition } from "./immersive-map-view.ts";
-import { RenderLoopDriver } from "./render-loop-pacing.ts";
+import { RenderLoopDriver, type RenderSceneDemand } from "./render-loop-pacing.ts";
 import type { CameraFrameState } from "../camera/frame-camera-state-resolver.ts";
 import { LabelGpu } from "../labels/drawers/label-gpu.ts";
 import { SYSTEM_GLYPH_DISTANCE_RANGE, SYSTEM_GLYPH_EM_TEXELS } from "../labels/glyphs/system-glyph.ts";
@@ -79,8 +82,8 @@ import { type LabelDrawFrame, ScreenLabelSubsystem, type SurfaceLabelFrame, Surf
 import { labelOpacityFrame } from "../style/theme.ts";
 import type { PlaceTile } from "../tile/placement/place-tile.ts";
 import type { VisibleContentState } from "../tile/visibility/visible-content-state.ts";
-import { planRenderFrameOutput } from "../render/core/render-frame-output-plan.ts";
-import { PostProcessingSubsystem } from "../render/post-processing/post-processing-subsystem.ts";
+import { canUpdateAnimation, postProcessingFrameSettings, type PostProcessingScene } from "../render/post-processing/post-processing-effect.ts";
+import { type PostProcessingFramePlan, PostProcessingSystem } from "../render/post-processing/post-processing-system.ts";
 import { GroundShadowMaskSubsystem } from "../shadows/ground-shadow-mask-subsystem.ts";
 import { ShadowFrameRuntime } from "../shadows/shadow-frame-runtime.ts";
 import { themeTreePalette } from "../style/theme.ts";
@@ -219,6 +222,8 @@ export interface OffscreenFrameReport {
   readonly pendingLayerMeshes: number;
   readonly pendingSceneModelMeshes: number;
   readonly pendingBuildingTiles: number;
+  /** A picture the post-processing draws with is on its way (the clouds' cover): the frame would have drawn it. */
+  readonly pendingPostProcessing: boolean;
   readonly labelFadeActive: boolean;
   readonly pinAnimationActive: boolean;
   readonly extrusionRiseActive: boolean;
@@ -290,6 +295,46 @@ async function fetchLabelAtlasMetrics(): Promise<LabelAtlasMetrics> {
   return { glyphs: labelAtlasGlyphs([bold!, thin!]), emTexels: { bold: bold!.atlas.size, thin: thin!.atlas.size }, tileGrid: makeTileGridAtlas(bold!) };
 }
 
+/** The scene of a frame kept under its moving effects, with what it was drawn by (`ImmersiveMapRenderer.settledScene`). */
+interface SettledScene {
+  readonly plan: PostProcessingFramePlan;
+  readonly camera: ImmersiveMapCameraState;
+  readonly padding: CameraPadding;
+  /** The globe's unroll and the surface drawn: a debug switch of the surface moves them with the camera still. */
+  readonly transition: number;
+  readonly surface: ViewMode;
+  readonly pixelsPerPoint: number;
+}
+
+/**
+ * Whether a kept scene is still the one a tick would draw: the camera, its
+ * padding, the surface, the display's scale and the frame's size are all
+ * as they were. The plan's input has the size of the frame it was made for.
+ */
+function settledSceneFits(
+  settled: SettledScene,
+  camera: ImmersiveMapCameraState,
+  padding: CameraPadding,
+  presentation: ResolvedPresentationState,
+  pixelsPerPoint: number,
+  width: number,
+  height: number,
+): boolean {
+  return (
+    settled.camera.centerWorldMercator[0] === camera.centerWorldMercator[0] &&
+    settled.camera.centerWorldMercator[1] === camera.centerWorldMercator[1] &&
+    settled.camera.zoom === camera.zoom &&
+    settled.camera.bearing === camera.bearing &&
+    settled.camera.pitch === camera.pitch &&
+    CameraPadding.equals(settled.padding, padding) &&
+    settled.transition === presentation.presentationState.transition &&
+    settled.surface === presentation.renderSurfaceMode &&
+    settled.pixelsPerPoint === pixelsPerPoint &&
+    settled.plan.input.width === width &&
+    settled.plan.input.height === height
+  );
+}
+
 const defaultWorkerCount = (): number => Math.max(2, Math.min(8, (navigator.hardwareConcurrency || 4) - 1));
 
 /** The pins' pipelines and their shape. */
@@ -349,7 +394,15 @@ export class ImmersiveMapRenderer {
   private readonly buildingTiles: BuildingTilesRuntime;
   private readonly trees: TreeSubsystem;
   private readonly treeModels: TreeModelStore;
-  private readonly postProcessing: PostProcessingSubsystem;
+  private readonly postProcessing: PostProcessingSystem;
+  /**
+   * The scene of the last frame, kept while an effect moves over it (the
+   * Swift `RenderFrameEngine.settledScene`): its post-processing plan, whose
+   * output alone draws it again at a later time, and what it was drawn by.
+   * It holds textures and draws, and nothing of the frame they came from.
+   * Any frame that is not such a tick lets it go.
+   */
+  private settledScene: SettledScene | undefined;
   /** What the buildings and the trees read of the frame being drawn. */
   private standingState: StandingFrameState;
   private readonly cameraStaging = new Float32Array(CAMERA_UNIFORM_BYTE_LENGTH / 4);
@@ -534,7 +587,7 @@ export class ImmersiveMapRenderer {
     try {
       // All a first frame needs: the device and the frame Wasm module (the planner).
       const [gpu] = await Promise.all([gpuLoading, initFrameWasm()]);
-      const sampleCount = settings.postProcessing.multisampleCount > 1 ? 4 : 1;
+      const sampleCount = settings.data.postProcessing.multisampleCount > 1 ? 4 : 1;
       const pipelineContext = { device: gpu.device, colorFormat: gpu.colorFormat, depthStencilFormat: gpu.depthStencilFormat, sampleCount };
       const pipelines = new FlatTilePipelines(pipelineContext);
       const spherePipelines = new SphereTilePipelines(pipelineContext, pipelines, gpu.capabilities.clipDistances);
@@ -821,8 +874,10 @@ export class ImmersiveMapRenderer {
       },
     });
     this.engine.register(this.tileGridRuntime.subsystem);
-    this.postProcessing = new PostProcessingSubsystem(device, gpu.colorFormat, overlayDepthFormat, () => this.engine.postProcessingInput);
-    this.engine.register(this.postProcessing);
+    // The effects over the finished world. A picture one of them waits for asks for the frame it lands in.
+    this.postProcessing = PostProcessingSystem.standard({ device, colorFormat: gpu.colorFormat, overlayDepthFormat }, () => {
+      if (!this.destroyed) this.loop.requestFrame("externalStateChanged");
+    });
     this.frameSetup = {
       availability: {
         renderSurfaceMode: "flat",
@@ -837,13 +892,12 @@ export class ImmersiveMapRenderer {
       clearColor: { r: 0, g: 0, b: 0, a: 0 },
       sampleCount,
     };
-    this.applyPostProcessing(settings);
 
     // The render loop, the camera and the gestures (the Swift view's runtime graph).
     const offscreen = options.offscreen;
     this.loop = new RenderLoopDriver({
       configuration: settings.renderLoop,
-      renderFrame: (now) => this.drawFrame(now),
+      renderFrame: (now, sceneDemand) => this.drawFrame(now, sceneDemand),
       // An export's map draws when the export asks: its loop is told of the
       // requests and never scheduled.
       ...(offscreen === undefined
@@ -1051,6 +1105,7 @@ export class ImmersiveMapRenderer {
    * The terrain stays: the style does not change it.
    */
   rebuildTiles(settings: ImmersiveMapSettings): void {
+    this.settledScene = undefined;
     this.currentSettings = settings;
     const previous = this.rebuilding ?? Promise.resolve();
     this.rebuilding = previous.then(async () => {
@@ -1084,29 +1139,34 @@ export class ImmersiveMapRenderer {
     });
   }
 
-  /** The frame's post-processing by the settings: FXAA, the glow with its passes, or neither. */
-  private applyPostProcessing(settings: ImmersiveMapSettings): void {
-    // A glow of no intensity adds nothing, so its passes are not run.
-    const glows = settings.postProcessing.bloomEnabled && settings.postProcessing.bloomIntensity > 0;
-    const plan = planRenderFrameOutput(settings.postProcessing.fxaaEnabled, glows, this.frameSetup.sampleCount);
-    this.frameSetup.fxaa = plan.appliesFXAA;
-    const bloom = this.postProcessing.apply(plan, settings.postProcessing);
-    if (bloom) this.frameSetup.bloom = bloom;
-    else delete this.frameSetup.bloom;
-  }
-
   /**
    * @internal Settings the plan applies in place (`resolveSettingsRebuild`
    * said `live`), the Swift `RenderFrameEngine.applySettings` with the
    * host's runtimes: the camera and its animations, the render loop, the
    * control zones and the camera panel, the frame's pass plan (the
-   * starfield behind a transparent space, FXAA, the glow), and the next frame reads
+   * starfield behind a transparent space), and the next frame reads
    * everything else off the settings.
+   *
+   * A slider that drives a moving effect over a kept scene (the clouds'
+   * coverage, the weather, its intensity and its wind) needs neither a new
+   * frame nor the scene let go: the tick already on its way reads it (the
+   * Swift `RenderFrameEngine.updatePostProcessingAnimation`).
    */
   applyLiveSettings(settings: ImmersiveMapSettings): void {
     if (this.destroyed) return;
-    this.currentSettings = settings;
     const { cameraRuntime, cameraAnimationRuntime } = this.cameraRuntimes;
+    const previous = this.currentSettings;
+    if (
+      this.settledScene !== undefined &&
+      canUpdateAnimation(postProcessingFrameSettings(previous), postProcessingFrameSettings(settings)) &&
+      // Nothing but the post-processing differs.
+      previous.withData({ ...settings.data, postProcessing: previous.data.postProcessing }).equals(previous)
+    ) {
+      this.currentSettings = settings;
+      return;
+    }
+    this.settledScene = undefined;
+    this.currentSettings = settings;
     cameraRuntime.updateSettings(settings);
     cameraAnimationRuntime.updateSettings();
     this.loop.applyConfiguration(settings.renderLoop);
@@ -1114,7 +1174,6 @@ export class ImmersiveMapRenderer {
     this.cameraControlPanel?.setEnabled(!settings.controls.isHidden);
     this.frameSetup.availability.starfieldEnabled = !settings.scene.space.isTransparent;
     this.engine.setTransparent(settings.scene.space.isTransparent);
-    this.applyPostProcessing(settings);
     this.relief?.applySettings(settings);
     this.labelPrepare?.adopt(settings.data.labels);
     this.adoptPinSettings(settings);
@@ -1470,6 +1529,7 @@ export class ImmersiveMapRenderer {
     this.glyphAtlas?.destroy();
     this.layerRuntime.destroy();
     this.tileGridRuntime.destroy();
+    this.settledScene = undefined;
     this.postProcessing.destroy();
     this.models.destroy();
     this.roads.destroy();
@@ -1491,8 +1551,15 @@ export class ImmersiveMapRenderer {
    * frame's camera from the presentation's transition, then the coverage,
    * the working set (the demand, the loads, the placements), the frame
    * uniforms, and the engine encodes and submits the passes.
+   *
+   * `sceneDemand` is what the frame owes the scene (`RenderLoopPacing.sceneDemand`).
+   * A tick asked for by the post-processing alone (`unchanged`) draws the
+   * kept scene again under its moving effects, if one is kept and the
+   * camera has not moved: nothing below runs for it. Any other frame, an
+   * export's among them (`updating`), is drawn whole, and a frame of a
+   * scene at rest (`invalidated`, `unchanged`) keeps it for the ticks to come.
    */
-  private drawFrame(now: number): boolean {
+  private drawFrame(now: number, sceneDemand: RenderSceneDemand = "updating"): boolean {
     if (this.destroyed) return false;
     const cpuStart = performance.now();
     const { width, height } = this.canvas;
@@ -1506,9 +1573,18 @@ export class ImmersiveMapRenderer {
     // The presentation depends on the camera state alone, and the camera's
     // pose on the presentation's phase (the globe proximity), so the
     // presentation resolves first.
-    const presentation = cameraRuntime.presentationStateResolver.resolve(renderCamera.currentCameraState());
+    const cameraState = renderCamera.currentCameraState();
+    const presentation = cameraRuntime.presentationStateResolver.resolve(cameraState);
     const transition = presentation.presentationState.transition;
     const pixelsPerPoint = this.offscreen?.pixelsPerPoint ?? devicePixelRatio;
+    const settled = this.settledScene;
+    if (sceneDemand === "unchanged" && settled !== undefined && settledSceneFits(settled, cameraState, renderCamera.cameraPadding, presentation, pixelsPerPoint, width, height)) {
+      // The time still passes for the frame that follows.
+      this.lastFrameTime = now;
+      this.engine.animationFrame(settled.plan, { time: now, settings: postProcessingFrameSettings(this.settings) });
+      return true;
+    }
+    this.settledScene = undefined;
     const cameraFrame = renderCamera.makeFrameState(width, height, transition, pixelsPerPoint);
     if (cameraFrame === null) return false;
     this.frameNumber += 1;
@@ -1656,6 +1732,20 @@ export class ImmersiveMapRenderer {
       timeSeconds: now,
     };
     this.prepareLabelFrame(now, cameraFrame, presentation, placement.placeTilesContext.tilePlacements, visibleContent, pixelsPerPoint);
+    // What the effects tied to the camera read of the frame: the light's
+    // transition and zoom are the ones the tiles' light reads (`writeGlobeUniform`).
+    const postProcessingScene: PostProcessingScene = {
+      surface: presentation.renderSurfaceMode,
+      globe: presentation.globeRenderState.globeUniform,
+      flat: presentation.flatRenderState,
+      eye: cameraFrame.cameraEye,
+      projectionView,
+      light: settings.scene.globeLight,
+      zoom: presentation.semanticWorldState.cameraState.zoom,
+      lightTransition: presentation.presentationState.transition,
+      presentation: settings.presentation,
+    };
+    const postProcessingSettings = postProcessingFrameSettings(settings);
 
     const setup: FrameSetup = {
       ...this.frameSetup,
@@ -1716,8 +1806,21 @@ export class ImmersiveMapRenderer {
         drawWidth: width,
         drawHeight: height,
       });
+    // The post-processing of the frame. A scene at rest is kept for the
+    // ticks its moving effects ask for, the overlay with it when there is
+    // one. A scene that moves, and an export's, takes the direct path.
+    setup.postProcessingTick = { time: now, settings: postProcessingSettings };
+    setup.planPostProcessing = (hasOverlay) =>
+      this.postProcessing.plan({
+        settings: postProcessingSettings,
+        drawWidth: width,
+        drawHeight: height,
+        pixelsPerPoint,
+        scene: postProcessingScene,
+        cache: sceneDemand === "updating" ? "none" : hasOverlay ? "worldAndOverlay" : "world",
+      });
     const frameBindGroup = this.tileFrameBindGroup();
-    this.engine.frame(setup, width, height, (frameNumber) => ({
+    const postProcessingPlan = this.engine.frame(setup, width, height, (frameNumber) => ({
       frameNumber,
       drawWidth: width,
       drawHeight: height,
@@ -1729,6 +1832,16 @@ export class ImmersiveMapRenderer {
       drawParameters: this.engine.drawParameters,
       sceneDepth: this.engine.sceneDepth,
     }));
+    if (postProcessingPlan?.canReplay === true) {
+      this.settledScene = {
+        plan: postProcessingPlan,
+        camera: { centerWorldMercator: [cameraState.centerWorldMercator[0], cameraState.centerWorldMercator[1]], zoom: cameraState.zoom, bearing: cameraState.bearing, pitch: cameraState.pitch },
+        padding: renderCamera.cameraPadding,
+        transition,
+        surface: presentation.renderSurfaceMode,
+        pixelsPerPoint,
+      };
+    }
     // A window whose casters changed may be drawn a frame late: an idle map has that frame to come.
     if (this.shadows.isRenderDeferred) this.loop.requestFrame("externalStateChanged");
     this.destroyReleasedTiles();
@@ -1749,6 +1862,8 @@ export class ImmersiveMapRenderer {
     if (this.labelPrepare !== undefined) this.loop.setRenderingActivity("labelFade", this.labelPrepare.hasActiveFadeAnimations);
     // A pin that moves, breathes, fades, is pushed or waits for its picture keeps the frames coming.
     this.loop.setRenderingActivity("pinAnimation", this.pinsRenderer?.hasActiveAnimations ?? false);
+    // An effect that moves while the world stands still (the clouds, the rain, the snow) keeps the frames coming, at the label fades' cadence.
+    this.loop.setRenderingActivity("postProcessing", postProcessingPlan?.isAnimated === true);
     // The flights that ended reach the app's controller, and a model moving or a tile's models rising keeps the frames coming.
     this.models.frameDrawn();
     this.loop.setRenderingActivity("sceneModelAnimation", this.models.isAnimating);
@@ -1769,6 +1884,7 @@ export class ImmersiveMapRenderer {
         pendingLayerMeshes: this.layerRuntime.subsystem.pendingCount,
         pendingSceneModelMeshes: this.models.pendingCount + this.roads.pendingCount,
         pendingBuildingTiles: this.buildings.pendingCount,
+        pendingPostProcessing: this.postProcessing.isLoading,
         labelFadeActive: this.labelPrepare?.hasActiveFadeAnimations ?? false,
         pinAnimationActive: this.pinsRenderer?.hasActiveAnimations ?? false,
         extrusionRiseActive: this.buildings.isRising || this.trees.isRising,

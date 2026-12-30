@@ -19,11 +19,28 @@ const invalidationReasonDescriptions: Readonly<Record<RenderInvalidationReason, 
 };
 
 /**
+ * What a frame has to draw (Swift `RenderSceneDemand`): only a tick asked
+ * for by the post-processing alone can draw the scene of the last frame
+ * again under its moving effects.
+ *
+ * - `updating`: a gesture, an animation of the scene or continuous
+ *   rendering needs the whole frame, and the next one will too.
+ * - `invalidated`: something changed. A new scene is drawn, and kept if an
+ *   effect moves over it.
+ * - `unchanged`: the scene of the last frame is drawn again where it was
+ *   kept, and made anew where it was not.
+ */
+export type RenderSceneDemand = "updating" | "invalidated" | "unchanged";
+
+/**
  * A reason the render loop keeps running from frame to frame, as long as it
  * is set.
  *
  * - `interaction`: a gesture on the map or a control zone.
  * - `labelFade`: the labels fading in and out.
+ * - `postProcessing`: an effect over the finished world that moves while the
+ *   world stands still (the clouds drifting over the globe), at the label
+ *   fades' frame rate.
  * - `cameraAnimation`: a flight, a path follow, the pan inertia, an angle
  *   follow, the bounds or upright pull.
  * - `pinAnimation`, `sceneModelAnimation`: the pins and the models moving.
@@ -51,6 +68,7 @@ const invalidationReasonDescriptions: Readonly<Record<RenderInvalidationReason, 
 export type RenderLoopActivity =
   | "interaction"
   | "labelFade"
+  | "postProcessing"
   | "cameraAnimation"
   | "pinAnimation"
   | "sceneModelAnimation"
@@ -64,6 +82,7 @@ export type RenderLoopActivity =
 export const renderLoopActivities: readonly RenderLoopActivity[] = Object.freeze([
   "interaction",
   "labelFade",
+  "postProcessing",
   "cameraAnimation",
   "pinAnimation",
   "sceneModelAnimation",
@@ -77,6 +96,7 @@ export const renderLoopActivities: readonly RenderLoopActivity[] = Object.freeze
 const activityDescriptions: Readonly<Record<RenderLoopActivity, string>> = {
   interaction: "interaction",
   labelFade: "label fade",
+  postProcessing: "post-processing",
   cameraAnimation: "camera animation",
   pinAnimation: "pin animation",
   sceneModelAnimation: "scene model animation",
@@ -87,9 +107,9 @@ const activityDescriptions: Readonly<Record<RenderLoopActivity, string>> = {
   touchDown: "touch down",
 };
 
-/** Whether an activity runs at the interaction frame rate (all but the label fade). */
+/** Whether an activity runs at the interaction frame rate (all but the label fade and the animated post-processing). */
 export function usesInteractionFrameRate(activity: RenderLoopActivity): boolean {
-  return activity !== "labelFade";
+  return activity !== "labelFade" && activity !== "postProcessing";
 }
 
 /** How hot the device runs, as Swift's `ProcessInfo.ThermalState` names it. */
@@ -202,12 +222,26 @@ export class RenderLoopPacing {
     return !this.needsFrameRendering;
   }
 
+  /**
+   * What the frame about to be drawn owes the scene. Only a tick asked for
+   * by an animated effect alone can replay the last scene: every one-shot
+   * request (a tile arriving too) and every other activity wins. Read
+   * before the frame's request is spent.
+   */
+  get sceneDemand(): RenderSceneDemand {
+    if (this.configuration.forceContinuousRendering) return "updating";
+    for (const activity of this.activeRenderingActivities) {
+      if (activity !== "postProcessing") return "updating";
+    }
+    return this.requestedFrameReason === null && this.activeRenderingActivities.has("postProcessing") ? "unchanged" : "invalidated";
+  }
+
   /** The frame rate the loop runs at now, 0 when only one-shot frames are due. */
   get targetFramesPerSecond(): number {
     if (this.configuration.forceContinuousRendering || this.hasInteractionClassActivity()) {
       return this.powerConstrained(this.configuration.interactionFramesPerSecond);
     }
-    if (this.activeRenderingActivities.has("labelFade")) {
+    if (this.activeRenderingActivities.has("labelFade") || this.activeRenderingActivities.has("postProcessing")) {
       return this.powerConstrained(this.configuration.labelFadeFramesPerSecond);
     }
     return 0;
@@ -217,8 +251,8 @@ export class RenderLoopPacing {
    * True when the current target rate comes from an interaction-class
    * activity (or forced continuous rendering): the configured rate is a floor
    * there and the loop may ride up to the display's maximum on a
-   * high-refresh display. The label fade keeps its deliberately low cadence
-   * and gets no headroom, and power constraints revoke it globally.
+   * high-refresh display. The label fade and the animated post-processing
+   * keep their deliberately low cadence and get no headroom, and power constraints revoke it globally.
    */
   get allowsFrameRateHeadroom(): boolean {
     if (!this.powerConstraints.allowsProMotionHeadroom) {
@@ -371,7 +405,7 @@ export interface RenderLoopDriverOptions {
    * survives), and handed back when nothing was submitted, as the Swift
    * driver consumes it once the renderer scheduled the drawable.
    */
-  readonly renderFrame: (now: number) => boolean;
+  readonly renderFrame: (now: number, sceneDemand: RenderSceneDemand) => boolean;
   /** `requestAnimationFrame` by default. */
   readonly scheduler?: AnimationFrameScheduler;
   /** Seconds on a monotonic clock, `performance.now() / 1000` by default. */
@@ -450,7 +484,7 @@ class FrameTaskPacing {
  */
 export class RenderLoopDriver implements CameraRenderRequests {
   readonly pacing: RenderLoopPacing;
-  private readonly renderFrame: (now: number) => boolean;
+  private readonly renderFrame: (now: number, sceneDemand: RenderSceneDemand) => boolean;
   private readonly scheduler: AnimationFrameScheduler;
   private readonly clock: () => number;
   /** With the default clock, a frame's time is the browser's frame timestamp (see `tick`). */
@@ -599,8 +633,10 @@ export class RenderLoopDriver implements CameraRenderRequests {
       // synchronously, say) must survive into the next one instead of
       // being spent here. When nothing was actually drawn, hand the
       // request back unless the frame asked for one of its own.
+      // What the frame owes the scene is read first: the request is part of it.
+      const sceneDemand = this.pacing.sceneDemand;
       const consumed = this.pacing.consumeOneFrameRequest();
-      if (!this.renderFrame(now) && consumed !== null && !this.pacing.hasOneFrameRequest) {
+      if (!this.renderFrame(now, sceneDemand) && consumed !== null && !this.pacing.hasOneFrameRequest) {
         this.pacing.requestOneFrame(consumed);
       }
     }

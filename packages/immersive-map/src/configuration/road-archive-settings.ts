@@ -96,13 +96,6 @@ export interface RoadArchiveSettings {
   readonly isEnabled: boolean;
   /** The camera zoom the roads draw from. There are no road tiles under zoom 13. Applies live. */
   readonly minimumZoom: number;
-  /**
-   * How many zooms coarser the roads' tiles are for each doubling of their
-   * distance from the camera's eye, as the models'
-   * (`ModelArchiveSettings.distanceZoomDrop`). The coarsest is zoom 13.
-   * Applies live.
-   */
-  readonly distanceZoomDrop: number;
   /** The colour of each material a road tile names. Applies live. */
   readonly materials: RoadMaterialColors;
   /** The colour of each paint a marking names. Applies live. */

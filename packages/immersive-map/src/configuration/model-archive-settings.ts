@@ -32,8 +32,7 @@ export function clampedModelDepthBias(curve: ZoomCurveInput): ImmersiveMapZoomCu
  * disk quota. They stay for the style files that hold them.
  *
  * The models follow the buildings' tiles, at zooms 12 to 17 and lighter in
- * the coarser ones, and end at the distance from the camera that wants
- * models coarser than any there are (`distanceZoomDrop`).
+ * the coarser ones.
  */
 export interface ModelArchiveSettings {
   /**
@@ -79,16 +78,6 @@ export interface ModelArchiveSettings {
    * 12. 12 in the day's file, a zoom over the buildings' first. Applies live.
    */
   readonly minimumZoom: number;
-  /**
-   * How many zooms coarser the models' tiles are for each doubling of their
-   * distance from the camera's eye, counted from the camera's zoom at the
-   * point it looks at. 1, as in the day's file, keeps the detail the same
-   * size on the screen. More drops it sooner, where far models shimmer or
-   * cost too much, less keeps it farther, and 0 leaves the zooms of the map's
-   * rings. No tile is finer than the rings', and the coarsest is zoom 12.
-   * Kept within 0...8. Applies live.
-   */
-  readonly distanceZoomDrop: number;
 }
 
 /**
@@ -100,17 +89,12 @@ export function hasModelTiles(settings: ModelArchiveSettings): boolean {
   return settings.archiveURL !== null || settings.tileURLTemplate !== null;
 }
 
-/** The zooms a doubling of the distance takes, within the settings' range. */
-export function clampedDistanceZoomDrop(value: number): number {
-  return Math.min(Math.max(value, 0), 8);
-}
-
 /** `base` with the fields given set in place, the depth bias kept within its range. */
 export function withModelArchiveOptions(
   base: ModelArchiveSettings,
   options: Options<ModelArchiveSettings, "depthBias">,
 ): ModelArchiveSettings {
-  return deepFreeze(mergeOptions(base, options.distanceZoomDrop === undefined ? options : { ...options, distanceZoomDrop: clampedDistanceZoomDrop(options.distanceZoomDrop) }, { depthBias: clampedModelDepthBias }));
+  return deepFreeze(mergeOptions(base, options, { depthBias: clampedModelDepthBias }));
 }
 
 /** The bias at a camera zoom, within its range. */

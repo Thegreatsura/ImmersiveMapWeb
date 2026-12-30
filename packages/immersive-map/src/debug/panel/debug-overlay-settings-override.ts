@@ -88,7 +88,7 @@ export const DebugOverlaySettingsOverride = {
     }
     let modelArchive = data.modelArchive;
     if (override.modelDepthBias !== undefined) modelArchive = { ...modelArchive, depthBias: override.modelDepthBias };
-    return new ImmersiveMapSettings({ ...data, scene, tiles, modelArchive });
+    return settings.withData({ ...data, scene, tiles, modelArchive });
   },
 
   /** The override the panel keeps for incoming settings: everything while the panel is on, nothing once it is off. */
@@ -122,6 +122,6 @@ export const DebugOverlaySettingsOverride = {
     const cleared = { ...override, groundFog: undefined, mountainGroundFog: undefined };
     if (app === undefined) return { override: cleared, settings };
     const scene = { ...settings.scene, groundFog: app.groundFog, mountainGroundFog: app.mountainGroundFog };
-    return { override: cleared, settings: new ImmersiveMapSettings({ ...settings.data, scene }) };
+    return { override: cleared, settings: settings.withData({ ...settings.data, scene }) };
   },
 } as const;

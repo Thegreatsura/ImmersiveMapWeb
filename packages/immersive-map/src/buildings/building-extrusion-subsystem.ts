@@ -8,7 +8,7 @@
  * its depth test under them, and the same geometry depth-only from the
  * light's camera into each window of the shadow map whose pass runs. Each
  * frame it names the building tiles in view, each of the zoom the map's rings
- * and the distance from the eye give its ground (`pyramidSquares`), takes the ones the store has on the GPU
+ * give its ground (`pyramidSquares`), takes the ones the store has on the GPU
  * and what stands in for the rest (`placeBuildingTiles`): each tile in its
  * own square and never two over one ground, so nothing keeps tiles apart per
  * pixel, and a building casts once a window. A map without a source of
@@ -134,8 +134,6 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
   private drawn: DrawnTile[] = [];
   /** The squares the last frame drew, for what stands in for a tile on its way (`placeBuildingTiles`). */
   private shown: VisibleTile[] = [];
-  /** The squares the last frame wanted (`pyramidSquares`). */
-  private wantedSquares: VisibleTile[] = [];
   private standingTiles: StandingBuildings[] = [];
   private planned: PlacedBuildingTile[] = [];
   private tiles = 0;
@@ -305,12 +303,8 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
       this.shown = [];
       return [];
     }
-    const { visibleTiles, tileZoomLevel, centerWorldMercator, renderSurfaceMode, flatRenderState, cameraEye, modelNeighbours } = this.state();
-    const { buildingsMinimumZoom, buildingsDistanceZoomDrop } = this.extrusion();
-    // Far buildings come from coarser tiles, but none so coarse that they would lie flat.
-    const distance = { eye: cameraEye, flatRenderState, zoomDrop: buildingsDistanceZoomDrop, coarsest: coarsestRaisedZoom(buildingsMinimumZoom) };
-    const squares = renderSurfaceMode === "flat" ? pyramidSquares(visibleTiles, tileZoomLevel, cameraZoom, buildingTileZooms, distance, this.wantedSquares) : [];
-    this.wantedSquares = squares;
+    const { visibleTiles, tileZoomLevel, centerWorldMercator, renderSurfaceMode, modelNeighbours } = this.state();
+    const squares = renderSurfaceMode === "flat" ? pyramidSquares(visibleTiles, tileZoomLevel, cameraZoom, buildingTileZooms) : [];
     // The tiles next to those in view as well, where the models draw. They
     // end with the last ring that has building tiles.
     const neighbours = modelNeighbours === undefined ? [] : pyramidFrameNeighbours(squares, { visibleTiles, tileZoomLevel, ...modelNeighbours }, buildingTileZooms);

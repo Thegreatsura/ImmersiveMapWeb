@@ -199,6 +199,11 @@ export class FrameCameraStateResolver {
     return frame;
   }
 
+  /** The padding the next frame draws by. */
+  get cameraPadding(): CameraPadding {
+    return this.padding;
+  }
+
   /** The part of the view the camera leaves out when it centres: the next frame draws by it. */
   setCameraPadding(padding: CameraPadding): void {
     this.padding = padding;

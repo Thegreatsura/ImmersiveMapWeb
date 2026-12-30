@@ -128,6 +128,27 @@ describe("the .imstyle file", () => {
     }
   });
 
+  it("holds the clouds' switch and coverage, and gives back the ones it was written of", () => {
+    for (const file of [dayStyleFile, nightStyleFile]) {
+      const { postProcessing } = decodeStyleFile(file).settings as { postProcessing: Record<string, unknown> };
+      expect(postProcessing.cloudsEnabled).toBe(true);
+      expect(postProcessing.cloudCoverage).toBe(0.5);
+    }
+    const cleared = daySettings.clouds({ isEnabled: false, coverage: 0.85 });
+    const back = ImmersiveMapSettings.fromStyleFile(cleared.toStyleFile());
+    expect(back.data.postProcessing.cloudsEnabled).toBe(false);
+    expect(back.data.postProcessing.cloudCoverage).toBe(0.85);
+    expect(back.equals(cleared)).toBe(true);
+  });
+
+  it("refuses a file without the clouds' settings, and a coverage out of its range", () => {
+    expect(problemsOf(dayWith(["postProcessing", "cloudsEnabled"], undefined))).toEqual(["postProcessing.cloudsEnabled: missing: a file holds every setting"]);
+    expect(problemsOf(dayWith(["postProcessing", "cloudCoverage"], undefined))).toEqual(["postProcessing.cloudCoverage: missing: a file holds every setting"]);
+    expect(problemsOf(dayWith(["postProcessing", "cloudCoverage"], 1.5))).toEqual(["postProcessing.cloudCoverage: 1.5 is out of its range 0…1"]);
+    expect(problemsOf(dayWith(["postProcessing", "cloudCoverage"], -0.1))).toEqual(["postProcessing.cloudCoverage: -0.1 is out of its range 0…1"]);
+    expect(() => daySettings.clouds({ coverage: 2 }).toStyleFile()).toThrow(StyleFileError);
+  });
+
   it("refuses what is not a style file, and a later layout", () => {
     expect(() => decodeStyleFile(new TextEncoder().encode('{"scene":{}}'))).toThrow("not an .imstyle file");
     const later = daySettings.toStyleFile().slice();

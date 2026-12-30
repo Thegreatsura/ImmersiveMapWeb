@@ -8,6 +8,7 @@
 // modifier of `NightThemeTests`.
 
 import { describe, expect, test } from "vitest";
+import { ImmersiveMapSettings } from "./immersive-map-settings.ts";
 import { zoomCurve } from "./zoom-curve.ts";
 import { cameraBounds, daySettings, fogSettings, nightSettings } from "../testing/day-settings.ts";
 
@@ -37,6 +38,86 @@ describe("the shadows modifier", () => {
   test("an option left undefined keeps its value", () => {
     const strength: number | undefined = undefined;
     expect(settings.shadows({ strength }).scene.shadows.strength).toEqual(settings.scene.shadows.strength);
+  });
+});
+
+describe("the post-processing's master switch and the weather, the app's own state", () => {
+  test("a map starts with the post-processing on, under clear skies, as the Swift settings do", () => {
+    for (const style of [daySettings, nightSettings]) {
+      expect(style.appState).toEqual({ postProcessing: { isEnabled: true, weather: "clear", weatherIntensity: 0.7, weatherWind: 0.25 } });
+    }
+  });
+
+  test("the switch turns the whole of it off and on, and no setting of the style file moves", () => {
+    const off = settings.postProcessing({ isEnabled: false });
+    expect(off.appState.postProcessing.isEnabled).toBe(false);
+    expect(off.data).toEqual(settings.data);
+    expect(off.equals(settings)).toBe(false);
+    expect(off.postProcessing({ isEnabled: true }).equals(settings)).toBe(true);
+  });
+
+  test("the weather with its intensity and its wind, the ones left out as they were", () => {
+    const rain = settings.weather("rain");
+    expect(rain.appState.postProcessing).toEqual({ isEnabled: true, weather: "rain", weatherIntensity: 0.7, weatherWind: 0.25 });
+    const snow = rain.weather("snow", { intensity: 0.3, wind: -0.5 });
+    expect(snow.appState.postProcessing).toEqual({ isEnabled: true, weather: "snow", weatherIntensity: 0.3, weatherWind: -0.5 });
+    expect(snow.weather("rain", { wind: 1 }).appState.postProcessing).toEqual({ isEnabled: true, weather: "rain", weatherIntensity: 0.3, weatherWind: 1 });
+    expect(snow.weather("clear").appState.postProcessing).toEqual({ isEnabled: true, weather: "clear", weatherIntensity: 0.3, weatherWind: -0.5 });
+    expect(rain.equals(settings)).toBe(false);
+    expect(rain.weather("clear").equals(settings)).toBe(true);
+    expect(settings.weather("rain").equals(settings.weather("rain"))).toBe(true);
+    expect(settings.weather("rain").equals(settings.weather("snow"))).toBe(false);
+  });
+
+  test("it is in no style file and no data: a file read back starts clear again", () => {
+    const stormy = settings.weather("snow", { intensity: 1, wind: 1 }).postProcessing({ isEnabled: false });
+    expect(stormy.data).toEqual(settings.data);
+    expect(stormy.toData()).toEqual(settings.toData());
+    expect(JSON.stringify(stormy)).toBe(JSON.stringify(settings));
+    expect(ImmersiveMapSettings.fromStyleFile(stormy.toStyleFile()).appState).toEqual(settings.appState);
+    expect(Object.keys(stormy.data.postProcessing)).not.toContain("weather");
+    expect(Object.keys(stormy.data.postProcessing)).not.toContain("isEnabled");
+  });
+
+  test("every other modifier carries it along, and the state is frozen", () => {
+    const rain = settings.weather("rain", { intensity: 0.9 });
+    const changed = rain.clouds({ coverage: 0.2 }).fxaa({ isEnabled: false }).edit((draft) => void (draft.postProcessing.bloomEnabled = true));
+    expect(changed.appState).toEqual(rain.appState);
+    expect(rain.withData(settings.data).appState).toEqual(rain.appState);
+    expect(Object.isFrozen(rain.appState.postProcessing)).toBe(true);
+  });
+});
+
+describe("the clouds modifier", () => {
+  test("the style files hold the switch and the coverage, on in the day and the night", () => {
+    for (const style of [daySettings, nightSettings]) {
+      expect(style.data.postProcessing.cloudsEnabled).toBe(true);
+      expect(style.data.postProcessing.cloudCoverage).toBe(0.5);
+    }
+  });
+
+  test("a value given is set, and the one left out stays as configured", () => {
+    const off = settings.clouds({ isEnabled: false }).data.postProcessing;
+    expect(off.cloudsEnabled).toBe(false);
+    expect(off.cloudCoverage).toBe(settings.data.postProcessing.cloudCoverage);
+    const thick = settings.clouds({ isEnabled: false }).clouds({ coverage: 0.9 }).data.postProcessing;
+    expect(thick.cloudsEnabled).toBe(false);
+    expect(thick.cloudCoverage).toBe(0.9);
+    expect(settings.clouds({ isEnabled: false }).clouds({ isEnabled: true, coverage: 0.2 }).data.postProcessing).toEqual({ ...settings.data.postProcessing, cloudsEnabled: true, cloudCoverage: 0.2 });
+  });
+
+  test("an option left undefined keeps its value, and the rest of the post-processing is untouched", () => {
+    const coverage: number | undefined = undefined;
+    const isEnabled: boolean | undefined = undefined;
+    expect(settings.clouds({ isEnabled, coverage }).equals(settings)).toBe(true);
+    const glowing = settings.bloom({ isEnabled: true, scatter: 0.3 }).clouds({ coverage: 0.7 }).data.postProcessing;
+    expect(glowing.bloomEnabled).toBe(true);
+    expect(glowing.bloomScatter).toBe(0.3);
+    expect(glowing.cloudCoverage).toBe(0.7);
+  });
+
+  test("the group's own modifier sets them too", () => {
+    expect(settings.postProcessingSettings({ cloudsEnabled: false, cloudCoverage: 1 }).data.postProcessing).toEqual({ ...settings.data.postProcessing, cloudsEnabled: false, cloudCoverage: 1 });
   });
 });
 
@@ -139,14 +220,6 @@ describe("the extrusion's rise", () => {
       .extrusion;
     expect(extrusion.buildingsMinimumZoom).toBe(16);
     expect(extrusion.riseSeconds).toBe(0.25);
-    expect(extrusion.buildingsDistanceZoomDrop).toBe(settings.scene.extrusion.buildingsDistanceZoomDrop);
-  });
-
-  test("the fall of the detail with the distance is set apart for the buildings and the models, within its range", () => {
-    expect(settings.buildingExtrusion({ buildingsDistanceZoomDrop: 1.5 }).scene.extrusion.buildingsDistanceZoomDrop).toBe(1.5);
-    expect(settings.buildingExtrusion({ buildingsDistanceZoomDrop: -1 }).scene.extrusion.buildingsDistanceZoomDrop).toBe(0);
-    expect(settings.modelArchiveSettings({ distanceZoomDrop: 2 }).data.modelArchive.distanceZoomDrop).toBe(2);
-    expect(settings.modelArchiveSettings({ distanceZoomDrop: 99 }).data.modelArchive.distanceZoomDrop).toBe(8);
   });
 
   test("the rise is held to zero and up", () => {

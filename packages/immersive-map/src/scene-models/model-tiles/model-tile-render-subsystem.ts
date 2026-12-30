@@ -30,12 +30,10 @@
  * zoom and in one finer than the camera's zoom.
  *
  * The models draw where the settings turn them on (`hasModelTiles`), from
- * their zoom on (`ModelArchiveSettings.minimumZoom`), and not past the
- * distance that wants models coarser than any there are
- * (`zoomsPastCoarsestDrawn`): the buildings stand there as plain boxes. A
- * tile comes up out of the ground whole (`ExtrusionRise`), and one taking
- * over the ground of standing models, another zoom's, or of standing
- * buildings keeps their height. The ids of the models of a drawn tile go
+ * their zoom on (`ModelArchiveSettings.minimumZoom`). A tile comes up out of
+ * the ground whole (`ExtrusionRise`), and one taking over the ground of
+ * standing models, another zoom's, or of standing buildings keeps their
+ * height. The ids of the models of a drawn tile go
  * into the frame (`SceneModelFrameState.drawnModelIDs`), and the buildings'
  * drawer leaves out the buildings that name them, in the same frame.
  *
@@ -68,7 +66,6 @@ import { ShadowCascadeAtlas } from "../../shadows/shadow-cascade-atlas.ts";
 import { ShadowFrameState } from "../../shadows/shadow-frame-state.ts";
 import { TileSourceStencilPriority } from "../../tile/drawers/depth-rank.ts";
 import { type VisibleTile, visibleTileKey } from "../../tile/placement/place-tile.ts";
-import { pyramidWithoutPastCoarsest, zoomsPastCoarsestDrawn } from "../../tile/placement/pyramid-coverage.ts";
 import { squaresOverlap, type StandingFrame } from "../../tile/subsystems/standing-frame.ts";
 import { boxMayShow } from "../../tile/visibility/quarter-frustum.ts";
 import { ExtrusionRise } from "../../utils/extrusion-rise.ts";
@@ -95,7 +92,7 @@ export interface ModelTileFrameInput {
   readonly renderSurfaceMode: ViewMode;
   readonly planningZoom: number;
   readonly flatRenderState: FlatRenderState;
-  /** The eye in the flat render world: past a distance from it no model draws. */
+  /** The eye in the flat render world. */
   readonly cameraEye: Vec3;
   readonly projectionView: Mat4;
   readonly timeSeconds: number;
@@ -111,8 +108,6 @@ export interface ModelTileDrawSettings {
   readonly isOn: boolean;
   /** The camera zoom the models draw from (`ModelArchiveSettings.minimumZoom`). */
   readonly minimumZoom: number;
-  /** `ModelArchiveSettings.distanceZoomDrop`. */
-  readonly distanceZoomDrop: number;
   /** `ExtrusionSettings.riseSeconds`. */
   readonly riseSeconds: number;
   /** `modelDepthBias` at a camera zoom. */
@@ -197,8 +192,6 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
   private depthBias = 0;
   /** The frame's hour as the shader takes it, written in `prepareGPU`. */
   private readonly lighting = new Float32Array(ModelTileFrameLighting.byteLength / 4);
-  /** The squares the last frame drew models in: at the distance the models end at, those stay a little longer. */
-  private shownTiles: VisibleTile[] = [];
   private readonly cuts = new ModelTileCuts();
   /** The models' ids of the meshes last drawn (`modelIDs`). */
   private namedModels: { readonly meshes: ReadonlySet<ModelTileMesh>; readonly deferred: ReadonlySet<ModelTileMesh>; readonly ids: ReadonlySet<string> } = { meshes: new Set(), deferred: noMeshes, ids: new Set() };
@@ -248,26 +241,13 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     // and stand in for no building: the buildings stay whole.
     const isRaised = settings.isOn && input.renderSurfaceMode === "flat" && context.planningZoom >= settings.minimumZoom;
     const placed = isRaised ? input.placements.flatMap(({ placeIn, quarters, tile }) => (tile.models === undefined || tile.models.isDestroyed ? [] : [{ placeIn, quarters, mesh: tile.models }])) : [];
-    // Past the distance that wants models coarser than any there are, none
-    // is drawn, and the buildings stand there as plain boxes.
-    const distance = { eye: input.cameraEye, flatRenderState: input.flatRenderState, zoomDrop: settings.distanceZoomDrop, coarsest: modelTileZooms.coarsest };
-    const kept = new Set(
-      pyramidWithoutPastCoarsest(
-        placed.map((p) => p.placeIn),
-        zoomsPastCoarsestDrawn,
-        context.planningZoom,
-        distance,
-        this.shownTiles,
-      ).map(visibleTileKey),
-    );
-    let drawn = placed.filter((p) => kept.has(visibleTileKey(p.placeIn)));
+    let drawn = placed;
     const hiddenModelIDs = this.hiddenModelIDs();
     const deferred = this.deferredParts(drawn, input, context.planningZoom, settings.partLimits, hiddenModelIDs);
     // A tile of houses with parts alone has nothing left to draw. A mixed
     // one keeps its other models and their shadows.
     if (deferred.size > 0) drawn = drawn.filter(({ mesh }) => !(deferred.has(mesh) && mesh.hasOnlyPartOwners));
     const drawnTiles = drawn.map((p) => p.placeIn);
-    this.shownTiles = drawnTiles;
     const state = this.sceneModelState;
     const time = input.timeSeconds;
     // A tile takes the height of the tiles of another zoom it comes in over. A

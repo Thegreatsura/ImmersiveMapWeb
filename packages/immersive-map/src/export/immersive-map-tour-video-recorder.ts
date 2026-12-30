@@ -364,7 +364,7 @@ async function preroll(session: OffscreenExportSession, configuration: Immersive
     // through the video. The building tiles too, which bring the models
     // with them, and the road tiles. Swift's video waits for the tiles and
     // the layers alone, and only its still waits for the model meshes.
-    const hasPendingTiles = report.requestedTiles > 0 || report.pendingLayerMeshes > 0 || report.pendingSceneModelMeshes > 0 || report.pendingBuildingTiles > 0;
+    const hasPendingTiles = report.requestedTiles > 0 || report.pendingLayerMeshes > 0 || report.pendingSceneModelMeshes > 0 || report.pendingBuildingTiles > 0 || report.pendingPostProcessing;
     if (!hasPendingTiles && !report.labelFadeActive && !report.pinAnimationActive && !report.extrusionRiseActive) break;
     if (hasPendingTiles && !session.consumeInvalidation()) await session.waitForInvalidation(100, signal);
     else await yieldToEventLoop();

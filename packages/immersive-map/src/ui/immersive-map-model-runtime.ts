@@ -105,7 +105,6 @@ export class ImmersiveMapModelRuntime {
         return {
           isOn: hasModelTiles(modelArchive),
           minimumZoom: modelArchive.minimumZoom,
-          distanceZoomDrop: modelArchive.distanceZoomDrop,
           riseSeconds: settings.scene.extrusion.riseSeconds,
           depthBias: (zoom) => modelDepthBias(modelArchive, zoom),
           scene: settings.scene,

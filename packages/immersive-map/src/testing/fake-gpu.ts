@@ -18,9 +18,19 @@ export interface FakeBuffer {
   destroyed: boolean;
 }
 
-export function makeFakeDevice(): { device: GPUDevice; buffers: FakeBuffer[]; writes: { buffer: FakeBuffer; data: ArrayBuffer }[] } {
+/** A texture as the device was asked for it, with whether it has been let go. */
+export interface FakeTexture {
+  readonly label: string;
+  readonly width: number;
+  readonly height: number;
+  readonly format: GPUTextureFormat;
+  destroyed: boolean;
+}
+
+export function makeFakeDevice(): { device: GPUDevice; buffers: FakeBuffer[]; textures: FakeTexture[]; writes: { buffer: FakeBuffer; data: ArrayBuffer }[] } {
   for (const [name, value] of Object.entries(flags)) (globalThis as Record<string, unknown>)[name] ??= value;
   const buffers: FakeBuffer[] = [];
+  const textures: FakeTexture[] = [];
   const writes: { buffer: FakeBuffer; data: ArrayBuffer }[] = [];
   const named = (descriptor: { label?: string }) => ({ ...descriptor });
   const device = {
@@ -38,9 +48,11 @@ export function makeFakeDevice(): { device: GPUDevice; buffers: FakeBuffer[]; wr
     createRenderPipeline: named,
     createComputePipeline: named,
     createSampler: named,
-    createTexture({ label = "", size }: GPUTextureDescriptor) {
+    createTexture({ label = "", size, format }: GPUTextureDescriptor) {
       const [width = 1, height = 1] = size as number[];
-      return { label, width, height, createView: () => ({ label }), destroy: () => undefined };
+      const texture = { label, width, height, format, destroyed: false, createView: () => ({ label }), destroy: () => void (texture.destroyed = true) };
+      textures.push(texture);
+      return texture;
     },
     queue: {
       writeTexture: () => undefined,
@@ -52,7 +64,7 @@ export function makeFakeDevice(): { device: GPUDevice; buffers: FakeBuffer[]; wr
       },
     },
   };
-  return { device: device as unknown as GPUDevice, buffers, writes };
+  return { device: device as unknown as GPUDevice, buffers, textures, writes };
 }
 
 /** One indexed draw as a pass was told it. */

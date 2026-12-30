@@ -7,6 +7,7 @@
 
 import { describe, expect, test } from "vitest";
 import { applyTheme, protomapsBasemapMapStyle } from "../style/theme.ts";
+import { ImmersiveMapSettings } from "./immersive-map-settings.ts";
 import { maximumModelDepthBias, modelDepthBias } from "./model-archive-settings.ts";
 import { planSettingsApplication } from "./settings-application-planner.ts";
 import type { ImmersiveMapSettingsApplyAction, ImmersiveMapSettingsChangeDomain } from "./settings-application-planner.ts";
@@ -120,6 +121,28 @@ describe("planSettingsApplication", () => {
     expect(plan.requiresRendererRecreation).toBe(false);
   });
 
+  /** The app's own state of the post-processing is read every frame. */
+  test("the weather and the master switch are live applied", () => {
+    const current = ImmersiveMapSettings.from(settings);
+    for (const next of [current.weather("rain"), current.weather("snow", { intensity: 0.2, wind: -1 }), current.postProcessing({ isEnabled: false })]) {
+      const plan = planSettingsApplication(current, next);
+      expect(plan.changedDomains).toEqual(domains("postProcessing"));
+      expect(plan.actions).toEqual(actions("liveApply"));
+      expect(plan.requiresRendererRecreation).toBe(false);
+    }
+    expect(planSettingsApplication(current.weather("rain"), current.weather("rain")).changedDomains).toEqual(domains());
+  });
+
+  /** The clouds' switch and coverage are read every frame. */
+  test("a change of the clouds is live applied", () => {
+    for (const next of [settings.clouds({ isEnabled: !settings.data.postProcessing.cloudsEnabled }), settings.clouds({ coverage: 0.9 })]) {
+      const plan = planSettingsApplication(settings, next);
+      expect(plan.changedDomains).toEqual(domains("postProcessing"));
+      expect(plan.actions).toEqual(actions("liveApply"));
+      expect(plan.requiresRendererRecreation).toBe(false);
+    }
+  });
+
   /** The web map attaches the debug panel's tile status in place. */
   test("a debug panel switch applies live", () => {
     const plan = planSettingsApplication(settings, settings.debugPanel(true));
@@ -150,8 +173,8 @@ describe("planSettingsApplication", () => {
     expect(plan.changedDomains).toEqual(domains("postProcessing"));
     expect(plan.actions).toEqual(actions("rebuildGPUResources", "recreateRenderer"));
     expect(plan.requiresRendererRecreation).toBe(true);
-    expect(next.postProcessing.multisampleCount).toBe(4);
-    expect(next.msaa({ isEnabled: false }).postProcessing.multisampleCount).toBe(1);
+    expect(next.data.postProcessing.multisampleCount).toBe(4);
+    expect(next.msaa({ isEnabled: false }).data.postProcessing.multisampleCount).toBe(1);
   });
 
   /** The globe switch is a per-frame input of the presentation resolver, so it applies live. */

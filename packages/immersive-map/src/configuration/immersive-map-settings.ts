@@ -21,7 +21,7 @@ import { LabelLanguage } from "./label-settings.ts";
 import type { LabelSettings } from "./label-settings.ts";
 import { withBuildingTilesOptions, withBuildingTileSource, withModelPartLimits } from "./building-tiles-settings.ts";
 import type { BuildingTilesSettings, ImmersiveMapBuildingTileSource, ModelPartLimits } from "./building-tiles-settings.ts";
-import { clampedDistanceZoomDrop, clampedModelDepthBias, withModelArchiveOptions } from "./model-archive-settings.ts";
+import { clampedModelDepthBias, withModelArchiveOptions } from "./model-archive-settings.ts";
 import type { ModelArchiveSettings } from "./model-archive-settings.ts";
 import { withRoadArchiveOptions } from "./road-archive-settings.ts";
 import type { RoadArchiveSettings } from "./road-archive-settings.ts";
@@ -47,7 +47,8 @@ import type { CacheSettings, GroundReliefSettings, TerrainSurroundingsSettings, 
 import { tileGridSettings } from "./tile-grid-settings.ts";
 import type { TileGridSettings } from "./tile-grid-settings.ts";
 import { ImmersiveMapTilesService } from "./tiles-service.ts";
-import type { ControlsSettings, DebugSettings, PostProcessingSettings, RenderLoopSettings, ViewReuseSettings } from "./view-settings.ts";
+import { defaultAppState } from "./view-settings.ts";
+import type { ControlsSettings, DebugSettings, ImmersiveMapAppState, PostProcessingAppState, PostProcessingSettings, RenderLoopSettings, ViewReuseSettings, Weather } from "./view-settings.ts";
 import { zoomCurve } from "./zoom-curve.ts";
 import { decodeStyleFile, encodeStyleFile } from "../style-file/codec.ts";
 import type { StyleFileAsset } from "../style-file/codec.ts";
@@ -180,26 +181,44 @@ export type ImmersiveMapSettingsSource = ImmersiveMapSettings | Uint8Array | Arr
  * changes the strength and nothing else. The camera position, the markers
  * and the controllers are not settings: they stay on the map.
  *
+ * Beside the file's values the settings carry what the app alone sets and
+ * no file holds (`appState`): whether the post-processing runs at all
+ * (`postProcessing`) and the weather (`weather`). It follows the settings
+ * through every modifier, and is not part of `data`.
+ *
  * The value itself is plain data (`settings.data`: no class instance
  * inside, no function), structured-cloneable and JSON-serializable: it is
  * sent to the workers as it is, `JSON.stringify(settings)` writes it, and
  * `ImmersiveMapSettings.from(data)` takes it back. The groups are read on
  * the data, and through getters of the same names on the settings, but for
- * the five whose names are modifiers too (`mapStyle`, `labels`, `viewReuse`,
- * `modelArchive`, `buildingTiles`), which are read on `settings.data` alone.
+ * the six whose names are modifiers too (`mapStyle`, `labels`, `viewReuse`,
+ * `modelArchive`, `buildingTiles`, `postProcessing`), which are read on
+ * `settings.data` alone.
  */
 export class ImmersiveMapSettings {
   /**
    * The settings as plain data: what is sent to a worker (`postMessage(settings.data)`)
    * and written as JSON. The groups whose names are also modifiers
-   * (`mapStyle`, `labels`, `viewReuse`, `modelArchive`, `buildingTiles`) are
-   * read here, the others also through the getters below.
+   * (`mapStyle`, `labels`, `viewReuse`, `modelArchive`, `buildingTiles`,
+   * `postProcessing`) are read here, the others also through the getters below.
    */
   readonly data: ImmersiveMapSettingsData;
 
-  /** The settings of plain data, as `data` gives it or a worker received it. */
-  constructor(data: ImmersiveMapSettingsData) {
+  /**
+   * What the app set on these settings and no style file holds: the
+   * post-processing's master switch and the weather. Not in `data`, so it
+   * is neither written to a style file nor to JSON.
+   */
+  readonly appState: ImmersiveMapAppState;
+
+  /**
+   * The settings of plain data, as `data` gives it or a worker received it,
+   * with the app state given (`appState` of other settings), the one
+   * settings start with when left out.
+   */
+  constructor(data: ImmersiveMapSettingsData, appState: ImmersiveMapAppState = defaultAppState) {
     this.data = normalized(data);
+    this.appState = appState === defaultAppState ? defaultAppState : deepFreeze(structuredClone(appState));
     Object.freeze(this);
   }
 
@@ -229,10 +248,6 @@ export class ImmersiveMapSettings {
 
   get attribution(): AttributionSettings {
     return this.data.attribution;
-  }
-
-  get postProcessing(): PostProcessingSettings {
-    return this.data.postProcessing;
   }
 
   get debug(): DebugSettings {
@@ -303,9 +318,10 @@ export class ImmersiveMapSettings {
     return this.data;
   }
 
-  /** Whether the two settings are equal in every value. */
+  /** Whether the two settings are equal in every value, the app state included (plain data has the one settings start with). */
   equals(other: ImmersiveMapSettingsData | ImmersiveMapSettings): boolean {
-    return deepEqual(this.data, other instanceof ImmersiveMapSettings ? other.data : other);
+    const isSettings = other instanceof ImmersiveMapSettings;
+    return deepEqual(this.data, isSettings ? other.data : other) && deepEqual(this.appState, isSettings ? other.appState : defaultAppState);
   }
 
   /**
@@ -317,11 +333,20 @@ export class ImmersiveMapSettings {
   edit(change: (draft: DeepMutable<ImmersiveMapSettingsData>) => void): ImmersiveMapSettings {
     const draft = structuredClone(this.data) as DeepMutable<ImmersiveMapSettingsData>;
     change(draft);
-    return new ImmersiveMapSettings(draft as ImmersiveMapSettingsData);
+    return new ImmersiveMapSettings(draft as ImmersiveMapSettingsData, this.appState);
+  }
+
+  /** The settings of other data with this app state: for code that rebuilds the data whole. */
+  withData(data: ImmersiveMapSettingsData): ImmersiveMapSettings {
+    return new ImmersiveMapSettings(data, this.appState);
   }
 
   private with(patch: Partial<ImmersiveMapSettingsData>): ImmersiveMapSettings {
-    return new ImmersiveMapSettings({ ...this.data, ...patch });
+    return new ImmersiveMapSettings({ ...this.data, ...patch }, this.appState);
+  }
+
+  private withPostProcessingState(patch: Partial<PostProcessingAppState>): ImmersiveMapSettings {
+    return new ImmersiveMapSettings(this.data, { ...this.appState, postProcessing: { ...this.appState.postProcessing, ...patch } });
   }
 
   private withCamera(patch: Partial<CameraSettings>): ImmersiveMapSettings {
@@ -703,9 +728,7 @@ export class ImmersiveMapSettings {
    * building that names no model and reaches a little into it, and a building
    * well in front of it still covers the model. It is zero in the day's file,
    * and it applies live. `minimumZoom` is the camera zoom the models draw
-   * from, 12 in the day's file, and it applies live too. `distanceZoomDrop`
-   * is how many zooms coarser the models are for each doubling of their
-   * distance from the camera, live as well.
+   * from, 12 in the day's file, and it applies live too.
    */
   modelArchiveSettings(options: Options<ModelArchiveSettings, "depthBias">): ImmersiveMapSettings {
     return this.with({ modelArchive: withModelArchiveOptions(this.data.modelArchive, options) });
@@ -1184,8 +1207,6 @@ export class ImmersiveMapSettings {
    * zoom the buildings draw from, and how long a layer takes to rise out of
    * the ground when the camera reaches its zoom, held to zero and up
    * (`ExtrusionSettings`). At zero a layer stands up at once.
-   * `buildingsDistanceZoomDrop` is how many zooms coarser the buildings are
-   * for each doubling of their distance from the camera, held to 0...8.
    * `buildingHeightColors` colours the extruded buildings by the height of
    * their roofs in metres, and an empty list keeps the theme's fill. An
    * omitted value is left as configured. Applies live.
@@ -1196,7 +1217,6 @@ export class ImmersiveMapSettings {
       extrusion: {
         buildingsMinimumZoom: options.buildingsMinimumZoom ?? extrusion.buildingsMinimumZoom,
         riseSeconds: options.riseSeconds === undefined ? extrusion.riseSeconds : Math.max(options.riseSeconds, 0),
-        buildingsDistanceZoomDrop: clampedDistanceZoomDrop(options.buildingsDistanceZoomDrop ?? extrusion.buildingsDistanceZoomDrop),
         buildingHeightColors: options.buildingHeightColors ?? extrusion.buildingHeightColors,
       },
     });
@@ -1408,6 +1428,32 @@ export class ImmersiveMapSettings {
 
   // MARK: Post-processing, debugging and the controls
 
+  /**
+   * The master switch of the post-processing: off, no effect runs whatever
+   * its own switch says (FXAA, the glow, the clouds, the weather), and the
+   * world is drawn straight into the frame. The app's own state, on until
+   * it is turned off, and in no style file. See
+   * `PostProcessingAppState.isEnabled`. The group itself is read on
+   * `settings.data.postProcessing`.
+   */
+  postProcessing(options: { readonly isEnabled: boolean }): ImmersiveMapSettings {
+    return this.withPostProcessingState({ isEnabled: options.isEnabled });
+  }
+
+  /**
+   * The weather over the map: `"rain"`, `"snow"`, or `"clear"` to stop it,
+   * with the intensity (0 to 1) and the wind (-1, west, to 1, east) given
+   * and the ones left out as they were. The rain and the snow fall over the
+   * flat map, under the labels and the pins, fading in over one zoom after
+   * the globe has unrolled, and at every zoom with the globe disabled. The
+   * camera projects the fall and the wind. The app's own state, in no
+   * style file: a map starts under clear skies.
+   */
+  weather(weather: Weather, options: { readonly intensity?: number | undefined; readonly wind?: number | undefined } = {}): ImmersiveMapSettings {
+    const state = this.appState.postProcessing;
+    return this.withPostProcessingState({ weather, weatherIntensity: options.intensity ?? state.weatherIntensity, weatherWind: options.wind ?? state.weatherWind });
+  }
+
   /** The post-processing's values given, the rest as configured. A full `PostProcessingSettings` replaces the group. */
   postProcessingSettings(postProcessing: Options<PostProcessingSettings>): ImmersiveMapSettings {
     return this.with({ postProcessing: mergeOptions(this.data.postProcessing, postProcessing) });
@@ -1439,6 +1485,24 @@ export class ImmersiveMapSettings {
         bloomThreshold: options.threshold ?? postProcessing.bloomThreshold,
         bloomIntensity: options.intensity ?? postProcessing.bloomIntensity,
         bloomScatter: options.scatter ?? postProcessing.bloomScatter,
+      },
+    });
+  }
+
+  /**
+   * The clouds drifting over the globe, with the values given and the rest
+   * as configured: `isEnabled` turns them on or off, `coverage` is how much
+   * of the sky they cover, 0 (clear) to 1 (the densest). They show on the
+   * globe alone, under the labels and the pins. See
+   * `PostProcessingSettings.cloudsEnabled` for what they cost.
+   */
+  clouds(options: { readonly isEnabled?: boolean | undefined; readonly coverage?: number | undefined }): ImmersiveMapSettings {
+    const postProcessing = this.data.postProcessing;
+    return this.with({
+      postProcessing: {
+        ...postProcessing,
+        cloudsEnabled: options.isEnabled ?? postProcessing.cloudsEnabled,
+        cloudCoverage: options.coverage ?? postProcessing.cloudCoverage,
       },
     });
   }

@@ -38,7 +38,6 @@ import type { ModelLightingSettings } from "../configuration/model-lighting-sett
 import type { RoadArchiveSettings } from "../configuration/road-archive-settings.ts";
 import { ImmersiveMapProjection } from "../geo/immersive-map-projection.ts";
 import { type Mat4, mat4Multiply } from "../math/matrix.ts";
-import type { Vec3 } from "../math/vec.ts";
 import type { FlatRenderState } from "../presentation/resolved-presentation-state.ts";
 import type { RenderLayer } from "../render/core/render-layer.ts";
 import type { SceneModelFrameState } from "../render/core/scene-model-frame-state.ts";
@@ -64,8 +63,6 @@ export interface RoadTileFrameInput {
   /** The frame's coverage, what the road tiles are asked for by. */
   readonly visibleContent: PyramidCoverageView;
   readonly flatRenderState: FlatRenderState;
-  /** The eye in the flat render world: the roads far from it come from coarser tiles. */
-  readonly cameraEye: Vec3;
   readonly projectionView: Mat4;
 }
 
@@ -119,8 +116,7 @@ export class RoadTileRenderSubsystem implements RenderSubsystem {
   readonly layers: readonly RenderLayer[] = ["sceneModels", "shadowCasters", "farShadowCasters"];
   private drawItems: DrawItem[] = [];
   private drawn: readonly VisibleTile[] = noTiles;
-  /** The tiles the last frame wanted and the ones it drew, which stay on screen while the tiles in their place load. */
-  private wantedTiles: VisibleTile[] = [];
+  /** The tiles the last frame drew, which stay on screen while the tiles in their place load. */
   private shownTiles: VisibleTile[] = [];
   private readonly frustum = new Frustum();
   private readonly composed: Mat4 = new Float64Array(16);
@@ -183,9 +179,7 @@ export class RoadTileRenderSubsystem implements RenderSubsystem {
     const input = this.input();
     const { roads } = this.settings();
     const draws = roads.isEnabled && input.renderSurfaceMode === "flat" && context.planningZoom >= roads.minimumZoom;
-    const distance = { eye: input.cameraEye, flatRenderState: input.flatRenderState, zoomDrop: roads.distanceZoomDrop };
-    const wanted = draws ? pyramidWantedTiles(input.visibleContent, context.planningZoom, distance, this.wantedTiles, roadTileZooms) : [];
-    this.wantedTiles = wanted;
+    const wanted = draws ? pyramidWantedTiles(input.visibleContent, context.planningZoom, roadTileZooms) : [];
     const plan = planStoredTiles(store, wanted, this.shownTiles, roadTileZooms);
     this.pendingCount = plan.pendingCount;
     this.shownTiles = plan.drawn;
@@ -333,7 +327,6 @@ export class RoadTileRenderSubsystem implements RenderSubsystem {
     this.drawItems = [];
     this.drawn = noTiles;
     this.shownTiles = [];
-    this.wantedTiles = [];
   }
 
   destroy(): void {

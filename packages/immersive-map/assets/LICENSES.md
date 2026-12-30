@@ -12,6 +12,10 @@ The text atlases and their metrics (`atlas.json`, `atlas_thin.json`) are not kep
 
 `surfaces-v1.bin` is not kept here: `npm run core` writes it from ImmersiveMapCore (`crates/model-tile`), the materials the models of every building tile share.
 
+## The clouds of the globe (blue_marble_clouds.ktx)
+
+`blue_marble_clouds.ktx` is not kept here: `npm run core` writes it from ImmersiveMapCore (`crates/map-assets/clouds`), whose README says how it is made and records its digest. It is made of the [Blue Marble cloud composite](https://science.nasa.gov/earth/earth-observatory/the-blue-marble-true-color-global-imagery-at-1km-resolution/) by Reto Stöckli, NASA Goddard Space Flight Center, which is in the public domain. The map animates the archived picture. It is not the weather of today.
+
 ## POI sprites (poi_sprites.webp)
 
 `poi_sprites.webp` and its layout `poi_sprites.json` are not kept here either: `npm run core` writes them from ImmersiveMapCore (`crates/map-assets/labels`), where they are rasterized from the [Maki](https://github.com/mapbox/maki) icon set (`bake/bake_poi_sprites.mjs`). Maki is by Mapbox and is released under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). The release used is v8.0.1 (commit `9fa4d9df8ba25ce84190ecfb237a14d807e7dfbc`).

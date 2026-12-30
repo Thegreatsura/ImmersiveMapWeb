@@ -6,9 +6,8 @@
  * on their way, a port of the Swift `RoadTilePlanner`, which plans the
  * road tiles alone since the models came into the building tiles.
  *
- * The wanted tiles are of the zooms the map's rings and the distance from
- * the eye give their ground (`pyramidSquares`), and a wanted tile that is
- * loaded draws itself. Until it is, the ground keeps the roads it had: the
+ * The wanted tiles are of the zooms the map's rings give their ground
+ * (`pyramidSquares`), and a wanted tile that is loaded draws itself. Until it is, the ground keeps the roads it had: the
  * tile is drawn as the loaded coarser tile it lies in, or as the loaded
  * finer tiles that lie in it, and the swap is one frame, with no frame of
  * bare ground and none of a road drawn twice. What the last frame showed

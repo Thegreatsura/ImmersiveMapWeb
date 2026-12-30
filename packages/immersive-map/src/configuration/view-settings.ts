@@ -119,5 +119,66 @@ export interface PostProcessingSettings {
    * light, 1 only the widest haze.
    */
   readonly bloomScatter: number;
+  /**
+   * Clouds drifting over the globe, from the archived NASA Blue Marble
+   * composite (not the weather of today). On in the day's file and the
+   * night's. They lie over the finished world and under the labels and the
+   * pins, and fade out as the camera nears the surface and before the globe
+   * unrolls into the plane. While they show, the map keeps drawing at the
+   * label fades' frame rate (`RenderLoopSettings.labelFadeFramesPerSecond`):
+   * over a map at rest each of those frames is the kept picture of the
+   * world, the clouds and the kept labels and pins, three draws.
+   */
+  readonly cloudsEnabled: boolean;
+  /** How much of the sky the clouds cover, 0 (clear, and nothing is drawn) to 1 (the densest). */
+  readonly cloudCoverage: number;
 }
+
+/** What falls over the flat map, under the labels and the pins (`ImmersiveMapSettings.weather`). */
+export type Weather = "clear" | "rain" | "snow";
+
+/** Every weather, in the order an app lists them. */
+export const weathers: readonly Weather[] = Object.freeze(["clear", "rain", "snow"]);
+
+/**
+ * The post-processing as the app sets it on a map: what no style file
+ * holds (`ImmersiveMapAppState`). A style says which effects a map has, and
+ * the app says whether they run at all and what the weather is.
+ */
+export interface PostProcessingAppState {
+  /**
+   * The master switch of the post-processing: the effects applied to the
+   * finished world before the labels and the pins are drawn over it (FXAA,
+   * the glow, the clouds and the weather). Off, the world is drawn straight
+   * into the frame whatever the effects' own switches say, and the
+   * post-processing holds no texture and runs no pass. On, as it is until
+   * the app turns it off, each effect runs by its own switch. It does not
+   * touch `PostProcessingSettings.multisampleCount`, which is part of the
+   * world pass.
+   */
+  readonly isEnabled: boolean;
+  /** The weather the app has chosen. A map starts under clear skies. */
+  readonly weather: Weather;
+  /** How dense the rain or the snow is, 0 to 1. Zero also stops the animation. */
+  readonly weatherIntensity: number;
+  /**
+   * The drift along the map's east-west axis, from -1 (west) to 1 (east).
+   * At zero the rain falls straight and the snow drifts gently.
+   */
+  readonly weatherWind: number;
+}
+
+/**
+ * What an app sets on a map's settings and no style file holds: it is not
+ * in `ImmersiveMapSettings.data`, is not written to a file or to JSON, and
+ * settings made of a file or of plain data start with `defaultAppState`.
+ */
+export interface ImmersiveMapAppState {
+  readonly postProcessing: PostProcessingAppState;
+}
+
+/** The app state of settings just made: the post-processing on, clear skies, and the intensity and the wind a weather starts with. */
+export const defaultAppState: ImmersiveMapAppState = Object.freeze({
+  postProcessing: Object.freeze({ isEnabled: true, weather: "clear" as const, weatherIntensity: 0.7, weatherWind: 0.25 }),
+});
 

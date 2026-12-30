@@ -41,7 +41,7 @@ export interface StandingFrameState {
   readonly treeStyles?: TreeStyles;
   readonly renderSurfaceMode: ViewMode;
   readonly flatRenderState: FlatRenderState;
-  /** The eye in the flat render world: the buildings far from it come from coarser tiles. */
+  /** The eye in the flat render world. */
   readonly cameraEye: Vec3;
   /** The city's daylight on the buildings this frame, `undefined` with none: every strength zero, or the relief. */
   readonly buildingLighting?: BuildingLighting | undefined;

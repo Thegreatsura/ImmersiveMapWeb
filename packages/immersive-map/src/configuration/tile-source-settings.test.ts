@@ -299,7 +299,7 @@ describe("the tile source settings", () => {
     expect(value.scene).toEqual(settings.scene);
     expect(value.pins).toEqual(settings.pins);
     expect(value.attribution).toEqual(attribution);
-    expect(value.postProcessing).toEqual(postProcessing);
+    expect(value.data.postProcessing).toEqual(postProcessing);
     expect(value.debug).toEqual(debug);
   });
 

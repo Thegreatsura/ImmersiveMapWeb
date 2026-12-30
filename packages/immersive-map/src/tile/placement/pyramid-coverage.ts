@@ -10,14 +10,10 @@
  * The pyramid follows the map's rings: the ground of a target is shown by the
  * pyramid's tile of the target's own zoom and by no other zoom's, and the
  * frame's finest targets stand for the camera's zoom, which the map draws
- * stretched past its tileset. Inside the rings the detail falls with the
- * distance from the eye (`PyramidDistance`). Each piece of ground is in one
- * tile.
+ * stretched past its tileset. Each piece of ground is in one tile.
  */
 
-import { pyramidNeighbours as neighbours, pyramidSquares as squares, pyramidWithoutPastCoarsest as withoutPastCoarsest } from "../../wasm/frame_wasm/frame_wasm.js";
-import type { Vec3 } from "../../math/vec.ts";
-import type { FlatRenderState } from "../../presentation/resolved-presentation-state.ts";
+import { pyramidNeighbours as neighbours, pyramidSquares as squares } from "../../wasm/frame_wasm/frame_wasm.js";
 import type { VisibleContentState } from "../visibility/visible-content-state.ts";
 import type { VisibleTile } from "./place-tile.ts";
 
@@ -25,17 +21,6 @@ import type { VisibleTile } from "./place-tile.ts";
 export interface PyramidZooms {
   readonly coarsest: number;
   readonly deepest: number;
-}
-
-/** How the detail falls with the distance from the eye (the core's `pyramid::Distance`). */
-export interface PyramidDistance {
-  /** The eye in the flat render world, whose origin is the point the camera looks at. */
-  readonly eye: Vec3;
-  readonly flatRenderState: FlatRenderState;
-  /** How many zooms coarser the ground is shown for each doubling of its distance, 0 for the rings' zooms. */
-  readonly zoomDrop: number;
-  /** The zoom the distance takes no tile under. */
-  readonly coarsest: number;
 }
 
 /** Ints per square of the flat arrays: z, x, y and the copy of the world. */
@@ -60,29 +45,11 @@ function readSquares(values: Int32Array): VisibleTile[] {
 /**
  * The tiles over the frame's targets, in the targets' order, each once and no
  * two on the same ground. `baseZoom` is the zoom of the frame's finest
- * targets (`VisibleContentState.tileZoomLevel`), and `last` what this gave
- * for the last frame: a camera trembling where the detail changes keeps it.
+ * targets (`VisibleContentState.tileZoomLevel`).
  */
-export function pyramidSquares(targets: readonly VisibleTile[], baseZoom: number, cameraZoom: number, zooms: PyramidZooms, distance: PyramidDistance, last: readonly VisibleTile[]): VisibleTile[] {
+export function pyramidSquares(targets: readonly VisibleTile[], baseZoom: number, cameraZoom: number, zooms: PyramidZooms): VisibleTile[] {
   if (targets.length === 0) return [];
-  return readSquares(squares(flatSquares(targets), baseZoom, cameraZoom, zooms.coarsest, zooms.deepest, viewOf(distance), distance.zoomDrop, distance.coarsest, flatSquares(last)));
-}
-
-/**
- * `tiles` without the ones so far that their distance wants a tile more than
- * `zooms` coarser than the coarsest the pyramid has: detail that far is finer
- * than the screen shows it. The ones among `last`, the tiles of the last
- * frame, stay a little longer, so a camera trembling at the distance does not
- * flick them on and off.
- */
-export function pyramidWithoutPastCoarsest(tiles: readonly VisibleTile[], zooms: number, cameraZoom: number, distance: PyramidDistance, last: readonly VisibleTile[]): VisibleTile[] {
-  if (tiles.length === 0) return [];
-  return readSquares(withoutPastCoarsest(flatSquares(tiles), zooms, cameraZoom, viewOf(distance), distance.zoomDrop, distance.coarsest, flatSquares(last)));
-}
-
-/** The eye and the flat world as they cross to the Wasm. */
-function viewOf({ eye, flatRenderState }: PyramidDistance): Float64Array {
-  return Float64Array.of(...eye, ...flatRenderState.pan, flatRenderState.renderMapSize);
+  return readSquares(squares(flatSquares(targets), baseZoom, cameraZoom, zooms.coarsest, zooms.deepest));
 }
 
 /**
@@ -95,14 +62,6 @@ export function pyramidNeighbours(tiles: readonly VisibleTile[], baseZoom: numbe
   if (tiles.length === 0) return [];
   return readSquares(neighbours(flatSquares(tiles), baseZoom, center[0], center[1], reach ?? -1));
 }
-
-/**
- * How many zooms past the coarsest tiles of a pyramid the distance may want
- * before what the pyramid draws gives way: the coarsest tiles still draw
- * where they are up to twice too fine for the screen
- * (`pyramidWithoutPastCoarsest`).
- */
-export const zoomsPastCoarsestDrawn = 1;
 
 /** What a frame's tiles of a pyramid are found by, the frame's coverage. */
 export type PyramidCoverageView = Pick<VisibleContentState, "visibleTiles" | "tileZoomLevel" | "center" | "flatRingBands">;
@@ -120,13 +79,9 @@ export function pyramidFrameNeighbours(squares: readonly VisibleTile[], { tileZo
  * The tiles a frame wants of a pyramid whose objects reach over their tiles'
  * edges (the road tiles'): the ones over the ground in view, in the
  * coverage's own order (finest first, which is nearest first), and after
- * them the ones next to those. `last` are the tiles the last frame wanted.
- * Past the distance that wants tiles coarser than any there are
- * (`zoomsPastCoarsestDrawn`), none is wanted.
+ * them the ones next to those.
  */
-export function pyramidWantedTiles(view: PyramidCoverageView, cameraZoom: number, distance: Omit<PyramidDistance, "coarsest">, last: readonly VisibleTile[], zooms: PyramidZooms): VisibleTile[] {
-  const pyramidDistance = { ...distance, coarsest: zooms.coarsest };
-  const squares = pyramidSquares(view.visibleTiles, view.tileZoomLevel, cameraZoom, zooms, pyramidDistance, last);
-  const wanted = [...squares, ...pyramidFrameNeighbours(squares, view, zooms)];
-  return pyramidWithoutPastCoarsest(wanted, zoomsPastCoarsestDrawn, cameraZoom, pyramidDistance, last);
+export function pyramidWantedTiles(view: PyramidCoverageView, cameraZoom: number, zooms: PyramidZooms): VisibleTile[] {
+  const squares = pyramidSquares(view.visibleTiles, view.tileZoomLevel, cameraZoom, zooms);
+  return [...squares, ...pyramidFrameNeighbours(squares, view, zooms)];
 }

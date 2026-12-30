@@ -130,7 +130,7 @@ function makeScene(mesh: ModelTileMesh | undefined, options: { tiles?: readonly 
   const subsystem = new ModelTileRenderSubsystem(
     pipelines,
     { bindGroup: () => ({}), shadows } as unknown as StandingFrame,
-    () => ({ isOn, minimumZoom: 13, distanceZoomDrop: 0, riseSeconds: 1, depthBias: () => 0, scene: daySettings.scene, darkness: 0, partLimits }),
+    () => ({ isOn, minimumZoom: 13, riseSeconds: 1, depthBias: () => 0, scene: daySettings.scene, darkness: 0, partLimits }),
     () => ({
       renderSurfaceMode: "flat",
       planningZoom: zoom,

@@ -12,15 +12,13 @@ import { type Tile, tilesShareGround } from "../tile.ts";
 import { quarterChild } from "../tile-quarters.ts";
 import { type VisibleTile, visibleTileKey } from "./place-tile.ts";
 import { type FlatRingBand, flatRingBand } from "../visibility/flat-ring-rules.ts";
-import { type PyramidCoverageView, type PyramidDistance, pyramidFrameNeighbours, pyramidNeighbours, pyramidSquares, pyramidWantedTiles, pyramidWithoutPastCoarsest } from "./pyramid-coverage.ts";
+import { type PyramidCoverageView, pyramidFrameNeighbours, pyramidNeighbours, pyramidSquares, pyramidWantedTiles } from "./pyramid-coverage.ts";
 
 const cell: Tile = { z: 14, x: 9908, y: 5140 };
 const near: Tile = { z: 15, x: 19900, y: 10300 };
 const children = (tile: Tile): Tile[] => [0, 1, 2, 3].map((quarter) => quarterChild(tile, quarter));
 const visible = (tiles: readonly Tile[], worldWrap = 0): VisibleTile[] => tiles.map((tile) => ({ tile, worldWrap }));
-/** The rings' own zooms, the distance taking nothing. */
-const ringsAlone: PyramidDistance = { eye: [0, 0, 1], flatRenderState: { pan: [0, 0], renderMapSize: 65536 }, zoomDrop: 0, coarsest: 13 };
-const squares = (targets: readonly VisibleTile[], base: number, camera: number) => pyramidSquares(targets, base, camera, buildingTileZooms, ringsAlone, []);
+const squares = (targets: readonly VisibleTile[], base: number, camera: number) => pyramidSquares(targets, base, camera, buildingTileZooms);
 const keys = (tiles: readonly VisibleTile[]) => new Set(tiles.map(visibleTileKey));
 
 function expectNoSharedGround(tiles: readonly VisibleTile[]): void {
@@ -85,31 +83,6 @@ describe("pyramidSquares", () => {
   });
 });
 
-describe("the distance from the eye", () => {
-  /** Zoom 15 tiles 2 units wide round the point looked at, the eye 2 units from it. */
-  test("takes far ground down to coarser tiles and no ground twice", () => {
-    const ground: Tile[] = [];
-    for (let y = -16; y < 16; y++) for (let x = -16; x < 16; x++) ground.push({ z: 15, x: 16384 + x, y: 16384 + y });
-    const tilted: PyramidDistance = { ...ringsAlone, eye: [0, -1.6, 1.2], zoomDrop: 1 };
-    const result = pyramidSquares(visible(ground), 15, 16.5, buildingTileZooms, tilted, []);
-    expectNoSharedGround(result);
-    expect(new Set(result.map(({ tile }) => tile.z))).toEqual(new Set([13, 14, 15, 16]));
-    expect(pyramidSquares(visible(ground), 15, 16.5, buildingTileZooms, { ...tilted, coarsest: 15 }, []).every(({ tile }) => tile.z >= 15)).toBe(true);
-  });
-});
-
-describe("pyramidWithoutPastCoarsest", () => {
-  test("leaves out only the ground too far for the coarsest tile", () => {
-    const row = visible([0, 8, 64, 512].map((away) => ({ z: 15, x: 16384, y: 16384 - away })));
-    const tilted: PyramidDistance = { ...ringsAlone, eye: [0, -1.6, 1.2], zoomDrop: 1 };
-    const kept = pyramidWithoutPastCoarsest(row, 1, 16.5, tilted, []);
-    expect(keys(kept)).toContain(visibleTileKey(row[0]!));
-    expect(keys(kept)).not.toContain(visibleTileKey(row[3]!));
-    expect(pyramidWithoutPastCoarsest(row, 1, 16.5, ringsAlone, []), "the distance taking nothing").toEqual(row);
-    expect(pyramidWithoutPastCoarsest([], 1, 16.5, tilted, [])).toEqual([]);
-  });
-});
-
 describe("pyramidNeighbours", () => {
   test("are the ring around the squares, and end at the reach", () => {
     const alone = visible([cell]);
@@ -139,7 +112,6 @@ describe("pyramidWantedTiles", () => {
     center: { tileX: center[0] + 0.5, tileY: center[1] + 0.5 },
     flatRingBands: bands,
   });
-  const distance = { eye: [0, 0, 1], flatRenderState: { pan: [0, 0], renderMapSize: 1 }, zoomDrop: 0 } as const;
 
   /** The near ring's tiles in zoom 16, the far ring's in zoom 14, the ones in view first, and none past the last ring with tiles. */
   test("follows the rings", () => {
@@ -147,7 +119,7 @@ describe("pyramidWantedTiles", () => {
     const far = at(14, 9905, 5120);
     const beyond = at(11, 1240, 640);
     const frame = view([nearRing, far, beyond], [19808, 10240], [flatRingBand(15, 1, 1), flatRingBand(14, 3, 1), flatRingBand(11, 13, 1)]);
-    const tiles = pyramidWantedTiles(frame, 16.2, distance, [], modelTileZooms);
+    const tiles = pyramidWantedTiles(frame, 16.2, modelTileZooms);
 
     expect(tiles.slice(0, 5)).toEqual([...visible(children(nearRing.tile)), far]);
     expect(tiles.length).toBeGreaterThan(5);
@@ -159,6 +131,6 @@ describe("pyramidWantedTiles", () => {
   });
 
   test("wants nothing where every ring is coarser than the pyramid", () => {
-    expect(pyramidWantedTiles(view([at(11, 1238, 640)], [1238, 640], [flatRingBand(11, 1, 1)]), 11.5, distance, [], modelTileZooms)).toEqual([]);
+    expect(pyramidWantedTiles(view([at(11, 1238, 640)], [1238, 640], [flatRingBand(11, 1, 1)]), 11.5, modelTileZooms)).toEqual([]);
   });
 });

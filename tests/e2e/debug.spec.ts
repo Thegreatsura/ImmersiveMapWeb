@@ -60,7 +60,7 @@ test("the debug panel opens, draws its overlays and applies live settings with n
   await page.evaluate(() => (window as any).map.setSettings((s: any) => s.fog({ isEnabled: false })));
   await page.evaluate(() => (window as any).map.setSettings(() => (window as any).settingsFromStyleFile((window as any).nightStyleFile).debugPanel(true)));
   await page.evaluate(() => (window as any).map.setSettings((s: any) => s.msaa({ isEnabled: true })));
-  await page.waitForFunction(() => (window as any).map.settings.postProcessing.multisampleCount === 4, null, { timeout: 30_000 });
+  await page.waitForFunction(() => (window as any).map.settings.data.postProcessing.multisampleCount === 4, null, { timeout: 30_000 });
   // The renderer built again keeps the panel's drag and draws tiles.
   expect(await page.evaluate(() => (window as any).map.settings.scene.shadows.isEnabled)).toBe(false);
   await expect.poll(async () => (await nextFrame(page)).renderedTiles, { timeout: 30_000 }).toBeGreaterThan(0);
