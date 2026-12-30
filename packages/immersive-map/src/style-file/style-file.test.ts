@@ -131,14 +131,14 @@ describe("the .imstyle file", () => {
   it("holds the clouds' switch and coverage, and gives back the ones it was written of", () => {
     for (const file of [dayStyleFile, nightStyleFile]) {
       const { postProcessing } = decodeStyleFile(file).settings as { postProcessing: Record<string, unknown> };
-      expect(postProcessing.cloudsEnabled).toBe(true);
+      expect(postProcessing.cloudsEnabled).toBe(false);
       expect(postProcessing.cloudCoverage).toBe(0.5);
     }
-    const cleared = daySettings.clouds({ isEnabled: false, coverage: 0.85 });
-    const back = ImmersiveMapSettings.fromStyleFile(cleared.toStyleFile());
-    expect(back.data.postProcessing.cloudsEnabled).toBe(false);
+    const clouded = daySettings.clouds({ isEnabled: true, coverage: 0.85 });
+    const back = ImmersiveMapSettings.fromStyleFile(clouded.toStyleFile());
+    expect(back.data.postProcessing.cloudsEnabled).toBe(true);
     expect(back.data.postProcessing.cloudCoverage).toBe(0.85);
-    expect(back.equals(cleared)).toBe(true);
+    expect(back.equals(clouded)).toBe(true);
   });
 
   it("refuses a file without the clouds' settings, and a coverage out of its range", () => {

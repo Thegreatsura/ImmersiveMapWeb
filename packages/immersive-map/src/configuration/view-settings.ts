@@ -76,7 +76,7 @@ export interface DebugSettings {
 
 export interface PostProcessingSettings {
   /**
-   * FXAA over the finished frame, off in the day's file: the engine renders at one
+   * FXAA over the finished frame, off in the day's file and the night's: the engine renders at one
    * sample per pixel with the ground lines antialiased analytically in the
    * tile shaders, and FXAA is the optional extra smoothing of geometry
    * silhouettes (building edges most visibly), at the price of one
@@ -121,7 +121,7 @@ export interface PostProcessingSettings {
   readonly bloomScatter: number;
   /**
    * Clouds drifting over the globe, from the archived NASA Blue Marble
-   * composite (not the weather of today). On in the day's file and the
+   * composite (not the weather of today). Off in the day's file and the
    * night's. They lie over the finished world and under the labels and the
    * pins, and fade out as the camera nears the surface and before the globe
    * unrolls into the plane. While they show, the map keeps drawing at the

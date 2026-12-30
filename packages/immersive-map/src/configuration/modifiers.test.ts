@@ -90,9 +90,9 @@ describe("the post-processing's master switch and the weather, the app's own sta
 });
 
 describe("the clouds modifier", () => {
-  test("the style files hold the switch and the coverage, on in the day and the night", () => {
+  test("the style files hold the switch and the coverage, off in the day and the night", () => {
     for (const style of [daySettings, nightSettings]) {
-      expect(style.data.postProcessing.cloudsEnabled).toBe(true);
+      expect(style.data.postProcessing.cloudsEnabled).toBe(false);
       expect(style.data.postProcessing.cloudCoverage).toBe(0.5);
     }
   });
