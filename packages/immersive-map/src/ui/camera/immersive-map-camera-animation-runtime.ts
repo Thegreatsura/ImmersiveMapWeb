@@ -159,31 +159,38 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
   }
 
   /**
-   * Accepts a target bearing. The actual bearing is eased toward the goal per
-   * frame along the shortest angular path. If the follow is disabled,
-   * applies instantly.
-   */
-  /**
    * A turn by a mouse drag, eased by the bearing follow. A mouse is read at
    * its own rate, so the distance it reports per frame wanders by a tenth to
    * a quarter under a steady hand, and a turn applied straight to the camera
    * (as the Swift Mac gesture applies it) shows that as a slipping speed. The
    * step is added to the target the follow is still heading to, so none of
-   * the drag is lost, and the follow's half-life smooths the uneven steps.
+   * the drag is lost, and the follow's half-life smooths the uneven steps. It
+   * may pass what the globe's upright pull allows: the pull draws the target
+   * back.
    */
   rotateByGesture(delta: number, currentTime: number = this.now()): void {
     const base = this.cameraBearingFollow.pendingTarget ?? this.cameraRuntime.currentBearing;
     if (base === null) {
       return;
     }
-    this.setBearingTarget(CameraBearingFollowMath.normalized(base + delta), currentTime);
+    this.easeBearing(CameraBearingFollowMath.normalized(base + delta), this.cameraRuntime.currentMaximumAbsoluteBearing(), currentTime);
   }
 
+  /**
+   * Accepts a target bearing. The actual bearing is eased toward the goal per
+   * frame along the shortest angular path. If the follow is disabled,
+   * applies instantly. An absolute target past what the globe's upright pull
+   * allows would only be pulled back, so it stops there.
+   */
   setBearingTarget(bearing: number, currentTime: number = this.now()): void {
     const maximumAbsoluteBearing = Math.min(
       this.cameraRuntime.currentMaximumAbsoluteBearing(),
       this.cameraRuntime.currentGlobeUprightWindow()?.maximumAbsoluteBearing ?? Math.PI,
     );
+    this.easeBearing(bearing, maximumAbsoluteBearing, currentTime);
+  }
+
+  private easeBearing(bearing: number, maximumAbsoluteBearing: number, currentTime: number): void {
     const clampedTarget = Math.min(Math.max(bearing, -maximumAbsoluteBearing), maximumAbsoluteBearing);
     if (!this.cameraBearingFollow.retarget(clampedTarget, currentTime)) {
       this.cameraBearingFollowIsActive = false;
@@ -504,16 +511,19 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
     const last = this.globeUprightPullLastTickTime;
     const deltaTime = last === null ? 0 : GlobeCameraPanInertiaMath.clampedDeltaTime(currentTime - last);
     const halfLife = this.cameraRuntime.currentSettings.camera.globeUprightPull?.halfLife ?? 0;
-    // A tilt under way is pulled by its target, and the camera eases to where
-    // the pull has drawn it: the drag's steps add up on the target.
+    // A turn or a tilt under way is pulled by its target, and the camera eases
+    // to where the pull has drawn it: the drag's steps add up on the target.
+    const bearingTarget = this.cameraBearingFollow.pendingTarget;
+    const pulledBearing = bearingTarget ?? bearing;
     const pitchTarget = this.cameraPitchFollow.pendingTarget;
     const pulledPitch = pitchTarget ?? pitch;
-    const step = GlobeUprightPull.step(bearing, pulledPitch, window, deltaTime, halfLife);
-    // A turn whose target was set under a wider window would hold the bearing
-    // against the pull for good, so the pull takes it over.
-    if (step.bearing !== bearing) {
-      this.cancelCameraBearingFollow();
-      this.cameraRuntime.setCameraBearing(step.bearing);
+    const step = GlobeUprightPull.step(pulledBearing, pulledPitch, window, deltaTime, halfLife);
+    if (step.bearing !== pulledBearing) {
+      if (bearingTarget !== null) {
+        this.cameraBearingFollow.retarget(step.bearing, currentTime);
+      } else {
+        this.cameraRuntime.setCameraBearing(step.bearing);
+      }
     }
     if (step.pitch !== pulledPitch) {
       if (pitchTarget !== null) {

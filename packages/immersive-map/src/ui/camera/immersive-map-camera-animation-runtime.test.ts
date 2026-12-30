@@ -110,6 +110,17 @@ describe("ImmersiveMapCameraAnimationRuntime", () => {
     expect(map.render.pacing.isCameraAnimationRenderingActive).toBe(false);
   });
 
+  test("a mouse turn past the upright pull's window springs back", () => {
+    const settings = daySettings.cameraSettings({ ...daySettings.camera, globeUprightPull: globeUprightPull() });
+    const map = makeMap(ImmersiveMapCameraPosition.make(20, 10, 1), settings);
+    map.cameraAnimationRuntime.rotateByGesture(0.6);
+    map.run(0.1);
+    expect(map.cameraRuntime.currentCameraState()!.bearing).toBeGreaterThan(0.1);
+    map.run(4);
+    expect(map.cameraRuntime.currentCameraState()!.bearing).toBeCloseTo(0, 6);
+    expect(map.render.pacing.isCameraAnimationRenderingActive).toBe(false);
+  });
+
   test("the elastic bounds pull the center back into the region", () => {
     const settings = daySettings.cameraSettings({
       ...daySettings.camera,
