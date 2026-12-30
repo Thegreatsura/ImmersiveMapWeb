@@ -9,8 +9,9 @@
 
 import { describe, expect, test } from "vitest";
 import { ImmersiveMapSettings } from "./immersive-map-settings.ts";
-import { zoomCurve } from "./zoom-curve.ts";
-import { cameraBounds, daySettings, fogSettings, nightSettings } from "../testing/day-settings.ts";
+import { colorCurveValue, zoomCurve } from "./zoom-curve.ts";
+import type { RgbCurve } from "./zoom-curve.ts";
+import { cameraBounds, daySettings, nightSettings } from "../testing/day-settings.ts";
 
 const settings = daySettings;
 
@@ -244,9 +245,11 @@ describe("the ground fog modifiers", () => {
     expect(settings.groundFog({ veilsBuildings: false }).groundFog({ densityPerKilometer: 2 }).scene.groundFog.veilsBuildings).toBe(false);
   });
 
-  test("the colour is the horizon's in the day's file and the fog's own when given", () => {
-    expect(settings.scene.groundFog.color).toBeNull();
-    expect(settings.groundFog({ color: [0.9, 0.8, 0.7] }).scene.groundFog.color).toEqual([0.9, 0.8, 0.7]);
+  test("the colour is the fog's own when given, and none again for the horizon's", () => {
+    const own = settings.groundFog({ color: [0.9, 0.8, 0.7] });
+    expect(own.scene.groundFog.color).toEqual([0.9, 0.8, 0.7]);
+    expect(own.groundFog({ densityPerKilometer: 2 }).scene.groundFog.color, "another value leaves it").toEqual([0.9, 0.8, 0.7]);
+    expect(own.groundFog({ color: null }).scene.groundFog.color).toBeNull();
   });
 
   test("the mountain air starts from the one set so far, or from the plain's", () => {
@@ -267,16 +270,24 @@ describe("the raster tiles' modifier", () => {
 });
 
 describe("the night", () => {
-  /** The night's file is the day's in everything but the palette, the air and the models' darkness. */
-  test("the night's file differs from the day's in the palette, the air and the models' darkness", () => {
+  /** The night's file is the day's in everything but the palette, the air, the city's daylight on the buildings and the models' darkness. */
+  test("the night's file differs from the day's in the palette, the air, the buildings' daylight and the models' darkness", () => {
     const night = nightSettings;
+    const brightness = (color: RgbCurve) => colorCurveValue(color, 14).reduce((sum, value) => sum + value, 0);
+    const fogColor = ({ scene }: ImmersiveMapSettings) => scene.groundFog.color ?? scene.fog.horizonColor;
     expect(night.data.mapStyle).not.toEqual(daySettings.data.mapStyle);
-    expect(night.scene.fog).toEqual(fogSettings({ skyColor: [0.03, 0.05, 0.11], horizonColor: [0.09, 0.12, 0.22] }));
-    expect(night.scene.groundFog.color).toBeNull();
-    expect(night.data.mapStyle.theme.layers.trees.palette.trunkColor).toEqual([0.14, 0.12, 0.11]);
+    expect(brightness(night.scene.fog.skyColor)).toBeLessThan(brightness(settings.scene.fog.skyColor) / 2);
+    expect(brightness(night.scene.fog.horizonColor)).toBeLessThan(brightness(settings.scene.fog.horizonColor) / 2);
+    expect(brightness(fogColor(night)), "the ground's fog is as dark").toBeLessThan(brightness(fogColor(settings)) / 2);
+    const trunk = (value: ImmersiveMapSettings) => value.data.mapStyle.theme.layers.trees.palette.trunkColor;
+    expect(brightness(trunk(night))).toBeLessThan(brightness(trunk(settings)));
+    expect(night.scene.modelLighting.darkness).toBeGreaterThan(settings.scene.modelLighting.darkness);
     const rest = night.edit((draft) => {
       draft.mapStyle = structuredClone(settings.data.mapStyle) as typeof draft.mapStyle;
       draft.scene.fog = structuredClone(settings.data.scene.fog) as typeof draft.scene.fog;
+      draft.scene.groundFog = structuredClone(settings.data.scene.groundFog) as typeof draft.scene.groundFog;
+      draft.scene.cityLighting = structuredClone(settings.data.scene.cityLighting) as typeof draft.scene.cityLighting;
+      draft.scene.extrusion.buildingHeightColors = structuredClone(settings.data.scene.extrusion.buildingHeightColors) as typeof draft.scene.extrusion.buildingHeightColors;
       draft.scene.modelLighting.darkness = settings.scene.modelLighting.darkness;
     });
     expect(rest.equals(settings), "and nothing else").toBe(true);

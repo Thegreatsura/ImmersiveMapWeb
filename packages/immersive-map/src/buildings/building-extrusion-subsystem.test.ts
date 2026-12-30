@@ -66,7 +66,8 @@ function makeScene(tiles: readonly Tile[], options: Partial<ExtrusionSettings> =
     get lightProjectionView() { return state.projectionView; },
     get farLightProjectionView() { return state.projectionView; },
   };
-  const frame = { bindGroup: () => ({}), shadows: { frameState: shadowState } } as unknown as StandingFrame;
+  // The look's values go to a buffer no test reads: no scale of the height colours comes back.
+  const frame = { bindGroup: () => ({}), writeBuildingLook: () => 0, shadows: { frameState: shadowState } } as unknown as StandingFrame;
   const subsystem = new BuildingExtrusionSubsystem(device, pipelines, frame, () => extrusion, () => state, () => source, models);
   const context = { planningZoom: 0, drawParameters: new DrawParameters(device, "test") } as unknown as FrameContext;
   return {

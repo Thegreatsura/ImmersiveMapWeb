@@ -11,7 +11,7 @@ import type { GroundFogCurveField } from "../../configuration/scene-settings.ts"
 import { zoomCurve, zoomCurveStops, zoomCurveValue } from "../../configuration/zoom-curve.ts";
 import { DebugOverlayGroundFogSettingsPlanner as Planner } from "./debug-overlay-ground-fog-settings-planner.ts";
 import type { DebugOverlayAirs } from "./debug-overlay-ground-fog-settings-planner.ts";
-import { daySettings } from "../../testing/day-settings.ts";
+import { daySettings, groundFogSettings } from "../../testing/day-settings.ts";
 
 const contains = (range: { readonly lowerBound: number; readonly upperBound: number }, value: number) =>
   value >= range.lowerBound && value <= range.upperBound;
@@ -42,7 +42,10 @@ describe("the Air group's graphs and titles", () => {
 
   /** The mountain air preset replaces the overview's stops and keeps the street zooms' as the app has them. */
   test("the mountain air preset keeps the street zooms", () => {
-    const fog = daySettings.data.scene.groundFog;
+    const fog = groundFogSettings({
+      densityPerKilometer: { 5: 0.001, 12: 0.06, 13: 0.15, 16: 1.4, 22: 6, interpolation: "geometric" },
+      startDistanceMeters: { 7: 1_280_000, 13: 5000, 16: 400, 22: 250, interpolation: "geometric" },
+    });
     const preset = Planner.mountainAirPreset(fog);
     expect(preset.densityPerKilometer).toEqual(zoomCurve({ 7: 0.02, 12: 0.02, 16: 1.4, 22: 6, interpolation: "geometric" }));
     expect(preset.startDistanceMeters).toEqual(zoomCurve({ 7: 10, 12: 10, 16: 400, 22: 250, interpolation: "geometric" }));

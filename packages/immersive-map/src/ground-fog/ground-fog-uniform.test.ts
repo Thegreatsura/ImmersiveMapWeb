@@ -7,7 +7,6 @@
 import { describe, expect, test } from "vitest";
 import type { ViewMode } from "../camera/view-mode.ts";
 import { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
-import { colorCurveValue } from "../configuration/zoom-curve.ts";
 import type { Vec3 } from "../math/vec.ts";
 import { GroundFogUniform } from "./ground-fog-uniform.ts";
 import groundFogSource from "./shaders/ground-fog.wgsl?raw";
@@ -89,10 +88,10 @@ describe("GroundFogUniform", () => {
 
   test("above the line the fog is the sky", () => {
     expect(uniform(base).skyColorAndGradient[3]).toBe(0);
-    const settings = base.groundFog({ takesSkyColor: true });
+    const horizon: Vec3 = [0.9, 0.8, 0.7];
+    const sky: Vec3 = [0.2, 0.4, 1];
+    const settings = base.groundFog({ takesSkyColor: true, color: null }).fogSettings({ horizonColor: horizon, skyColor: sky });
     const fog = uniform(settings);
-    const horizon = colorCurveValue(settings.scene.fog.horizonColor, 12);
-    const sky = colorCurveValue(settings.scene.fog.skyColor, 12);
     expect(fog.skyColorAndGradient[3]).toBeCloseTo((2.5 * Math.PI) / 180, 12);
     expect(GroundFogUniform.color(fog, -0.1)).toEqual([...horizon]);
     expect(GroundFogUniform.color(fog, 0)).toEqual([...horizon]);
@@ -102,8 +101,8 @@ describe("GroundFogUniform", () => {
     expect(GroundFogUniform.color(uniform(settings.fog({ isEnabled: false })), Math.PI / 4)).toEqual([...horizon]);
   });
 
-  test("the colour is the horizon's in the day's file", () => {
-    const settings = base.fogSettings({ horizonColor: [0.1, 0.2, 0.3] });
+  test("the colour is the horizon's unless the fog has its own", () => {
+    const settings = base.groundFog({ color: null }).fogSettings({ horizonColor: [0.1, 0.2, 0.3] });
     expect(uniform(settings).colorAndDensity.slice(0, 3)).toEqual([0.1, 0.2, 0.3]);
     expect(uniform(settings.groundFog({ color: [0.9, 0.8, 0.7] })).colorAndDensity.slice(0, 3)).toEqual([0.9, 0.8, 0.7]);
   });

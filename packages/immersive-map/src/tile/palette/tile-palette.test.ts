@@ -5,7 +5,7 @@ import { describe, expect, test } from "vitest";
 import { applyTheme, protomapsBasemapMapStyle, type ProtomapsBasemapMapStyle, themesPrepareAlike } from "../../style/theme.ts";
 import { stylesPrepareAlike, tilePaletteOf } from "./tile-palette.ts";
 import { takeColors, writePaletteRgb } from "./tile-palette-layout.ts";
-import { daySettings, nightSettings } from "../../testing/day-settings.ts";
+import { daySettings, nightSettings, withBuildingTones } from "../../testing/day-settings.ts";
 
 /** The style and the theme of the night the engine ships, a style file (`nightStyleFile`). */
 const nightMapStyle = nightSettings.data.mapStyle;
@@ -80,9 +80,20 @@ describe("the frame's palette", () => {
 });
 
 describe("stylesPrepareAlike", () => {
-  test("the night draws from the day's tiles: it is colours alone", () => {
-    expect(themesPrepareAlike(daySettings.data.mapStyle.theme, nightTheme)).toBe(true);
-    expect(stylesPrepareAlike(daySettings.data.mapStyle.theme, nightTheme)).toBe(true);
+  test("the night of the day's building tones draws from the day's tiles: it is colours alone", () => {
+    for (const buildingTones of [false, true]) {
+      const day = withBuildingTones(daySettings.data.mapStyle.theme, buildingTones);
+      const night = withBuildingTones(nightTheme, buildingTones);
+      expect(themesPrepareAlike(day, night)).toBe(true);
+      expect(stylesPrepareAlike(day, night)).toBe(true);
+    }
+  });
+
+  test("the buildings' tones are prepared into the tiles: another value of them alone is other tiles", () => {
+    for (const theme of [daySettings.data.mapStyle.theme, nightTheme]) {
+      expect(themesPrepareAlike(withBuildingTones(theme, false), withBuildingTones(theme, true))).toBe(false);
+      expect(stylesPrepareAlike(withBuildingTones(theme, false), withBuildingTones(theme, true))).toBe(false);
+    }
   });
 
   test("a recolour keeps the tiles, and a change of what they are prepared by does not", () => {

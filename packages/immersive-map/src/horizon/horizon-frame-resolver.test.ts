@@ -18,7 +18,8 @@ import { daySettings } from "../testing/day-settings.ts";
 
 const R = HorizonFrameResolver;
 const mapColor = themeBaseColors(daySettings.data.mapStyle.theme, 3).map;
-const defaults = daySettings;
+/** The day with a sky the same at every zoom: how it follows the zoom has a test of its own. */
+const defaults = daySettings.fogSettings({ skyColor: [0.4, 0.66, 1], horizonColor: [0.97, 0.97, 0.98] });
 
 interface ResolveOptions {
   transition: number;

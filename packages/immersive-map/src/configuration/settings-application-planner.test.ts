@@ -13,7 +13,7 @@ import { planSettingsApplication } from "./settings-application-planner.ts";
 import type { ImmersiveMapSettingsApplyAction, ImmersiveMapSettingsChangeDomain } from "./settings-application-planner.ts";
 import { ImmersiveMapTilesService } from "./tiles-service.ts";
 import { zoomCurve } from "./zoom-curve.ts";
-import { daySettings, modelArchiveSettings, nightSettings } from "../testing/day-settings.ts";
+import { daySettings, modelArchiveSettings, nightSettings, withBuildingTones } from "../testing/day-settings.ts";
 
 const settings = daySettings;
 const domains = (...values: ImmersiveMapSettingsChangeDomain[]) => new Set(values);
@@ -296,9 +296,14 @@ describe("planSettingsApplication", () => {
 
   /** The change of palette is read by the frame, and the air applies live with it. */
   test("the night is a style change", () => {
-    const plan = planSettingsApplication(settings, nightSettings);
+    const toned = (value: ImmersiveMapSettings, buildingTones: boolean) => value.mapStyle(protomapsBasemapMapStyle(withBuildingTones(value.data.mapStyle.theme, buildingTones)));
+    const plan = planSettingsApplication(toned(settings, true), toned(nightSettings, true));
     expect(plan.changedDomains.has("style")).toBe(true);
-    expect(plan.actions.has("rebuildPreparedData"), "colours alone: the tiles are the day's").toBe(false);
+    expect(plan.actions, "colours alone: the tiles are the day's").toEqual(actions("liveApply"));
+    // The buildings' tones are prepared into the tiles.
+    const retoned = planSettingsApplication(toned(settings, true), toned(nightSettings, false));
+    expect(retoned.actions.has("rebuildPreparedData")).toBe(true);
+    expect(retoned.requiresRendererRecreation).toBe(false);
   });
 
   /** The stars are made again and the pins drawn by a new renderer in place. */

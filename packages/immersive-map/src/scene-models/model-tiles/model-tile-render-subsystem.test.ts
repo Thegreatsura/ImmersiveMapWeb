@@ -107,6 +107,7 @@ function makeScene(mesh: ModelTileMesh | undefined, options: { tiles?: readonly 
   const state = new SceneModelFrameState();
   let time = 0;
   let isOn = true;
+  let isPlaced = true;
   let quarters = options.quarters ?? quartersAll;
   let zoom = 14;
   let partLimits = { frameTriangles: 1e6, framePlacements: 1e6, frameDrawCalls: 1e6 };
@@ -138,7 +139,7 @@ function makeScene(mesh: ModelTileMesh | undefined, options: { tiles?: readonly 
       cameraEye: [0, 0, size],
       projectionView,
       timeSeconds: time,
-      placements: visibleTiles.map((placeIn) => ({ placeIn, quarters, tile: { models: mesh } })),
+      placements: !isPlaced ? [] : visibleTiles.map((placeIn) => ({ placeIn, quarters, tile: { models: mesh } })),
       standingBuildings: [],
     }),
     state,
@@ -174,6 +175,8 @@ function makeScene(mesh: ModelTileMesh | undefined, options: { tiles?: readonly 
     setFarPass: (plan: ShadowCasterPassPlan | undefined) => void (farPass = plan),
     setQuarters: (mask: number) => void (quarters = mask),
     turnOff: () => void (isOn = false),
+    /** Whether the building tile is in: a map opens without it. */
+    setPlaced: (value: boolean) => void (isPlaced = value),
     frames: () => frames,
     frame(at: number): void {
       time = at;
@@ -184,7 +187,18 @@ function makeScene(mesh: ModelTileMesh | undefined, options: { tiles?: readonly 
   };
 }
 
-/** Two frames: the tile coming up, and drawn standing. */
+/** A map that opens without the tile, half way through the rise of it: a tile of the map's first frame stands at once. */
+function rising(mesh: ModelTileMesh) {
+  const scene = makeScene(mesh);
+  scene.setPlaced(false);
+  scene.frame(-1);
+  scene.setPlaced(true);
+  scene.frame(0);
+  scene.frame(0.5);
+  return scene;
+}
+
+/** Two frames of a map with the tile, standing from the first. */
 function standing(mesh: ModelTileMesh | undefined, options: { tiles?: readonly VisibleTile[]; quarters?: number } = {}) {
   const scene = makeScene(mesh, options);
   scene.frame(0);
@@ -194,9 +208,7 @@ function standing(mesh: ModelTileMesh | undefined, options: { tiles?: readonly V
 
 describe("a tile's models", () => {
   test("are one draw of 32-bit indices from the tile's first vertex, rising and standing", () => {
-    const scene = makeScene(makeMesh(table, cells));
-    scene.frame(0);
-    scene.frame(0.5);
+    const scene = rising(makeMesh(table, cells));
     expect(scene.counts("sceneModels")).toEqual([["rising", 0, 27]]);
     expect(scene.subsystem.isActive).toBe(true);
     scene.frame(3);
@@ -262,9 +274,7 @@ describe("the models that stand in for no building", () => {
   const objects = () => makeMesh(objectTable);
 
   test("cast once by their shadow meshes while the house casts nothing of its own", () => {
-    const scene = makeScene(objects());
-    scene.frame(0);
-    scene.frame(0.5);
+    const scene = rising(objects());
     expect(scene.counts("shadowCasters"), "a rising tile casts nothing").toEqual([]);
     expect(scene.subsystem.shadowCasterSignature).toBe(0);
     scene.frame(3);

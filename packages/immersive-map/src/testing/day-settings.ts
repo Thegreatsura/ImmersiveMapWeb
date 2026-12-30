@@ -34,7 +34,8 @@ import type { RgbaCurve, ZoomCurveInput } from "../configuration/zoom-curve.ts";
 import type { GeoCoordinate } from "../geo/geo-coordinate.ts";
 import type { ClosedRange } from "../math/closed-range.ts";
 import type { Rgb, Rgba } from "../configuration/color.ts";
-import type { ImmersiveMapHillshade, LabelAppearance, LabelFontWeight } from "../style/theme.ts";
+import { applyTheme } from "../style/theme.ts";
+import type { ImmersiveMapHillshade, LabelAppearance, LabelFontWeight, ProtomapsBasemapTheme } from "../style/theme.ts";
 import { dayStyleFile } from "../style-file/presets/day.ts";
 import { nightStyleFile } from "../style-file/presets/night.ts";
 
@@ -185,6 +186,15 @@ export function labelAppearance(options: {
     opacity: options.opacity ?? 1,
     haloSoftness: options.haloSoftness ?? 0,
   });
+}
+
+/**
+ * `theme` with the buildings' tones on or off. The tones are prepared into
+ * the tiles, and each style file sets them for itself: with the same tones
+ * the night is the day recoloured.
+ */
+export function withBuildingTones(theme: ProtomapsBasemapTheme, buildingTones: boolean): ProtomapsBasemapTheme {
+  return applyTheme(theme, (draft) => void (draft.features.buildingTones = buildingTones));
 }
 
 /** The day's hillshade with the values given. */

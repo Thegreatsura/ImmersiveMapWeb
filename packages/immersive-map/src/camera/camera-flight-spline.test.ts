@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { expect, test } from "vitest";
+import { CameraPadding } from "../configuration/camera-settings.ts";
 import { daySettings } from "../testing/day-settings.ts";
 import { CameraFlightAnimator } from "./camera-flight-animator.ts";
 import { CameraFlightSpline } from "./camera-flight-spline.ts";
@@ -39,7 +40,7 @@ test("a right angle at an uneven time carries velocity across the waypoint", () 
     expect(Math.abs(incoming)).toBeGreaterThan(0.001);
     expect(Math.abs(incoming - outgoing)).toBeLessThan(1e-5);
   }
-  expect(animator.advance(104.1)).toEqual({ cameraState: end, didFinish: true });
+  expect(animator.advance(104.1)).toEqual({ cameraState: end, padding: CameraPadding.zero, didFinish: true });
   expect(animator.isActive).toBe(false);
 });
 

@@ -7,7 +7,7 @@
 import { describe, expect, test } from "vitest";
 import type { ModelLight, ModelLightingSettings } from "../../../configuration/model-lighting-settings.ts";
 import { ImmersiveMapProjection } from "../../../geo/immersive-map-projection.ts";
-import { daySettings, nightSettings } from "../../../testing/day-settings.ts";
+import { daySettings, fogSettings, nightSettings } from "../../../testing/day-settings.ts";
 import { ModelTileFrameLighting } from "./model-tile-frame-lighting.ts";
 import { ModelTileDarkness } from "./model-tile-darkness.ts";
 import { ModelTileLightingUniform } from "./model-tile-lighting-uniform.ts";
@@ -37,11 +37,12 @@ describe("the models' lighting", () => {
   test("the Web block keeps the shared lighting and adds the live sun, daylight and sky", () => {
     const data = new Float32Array(ModelTileFrameLighting.byteLength / 4).fill(7);
     const offset = ModelTileLightingUniform.byteLength / 4;
-    const scene = { ...daySettings.scene, light: { direction: [0, -3, 4] as const } };
+    const fog = fogSettings({ skyColor: [0.4, 0.66, 1], horizonColor: { 12: [1, 1, 1], 16: [0.97, 0.96, 0.98] } });
+    const scene = { ...daySettings.scene, fog, light: { direction: [0, -3, 4] as const } };
     const flat = { pan: [0, 0] as const, renderMapSize: ImmersiveMapProjection.earthCircumferenceMeters };
     ModelTileFrameLighting.write(data, scene, 0.25, 16, flat);
     expect([...data.slice(0, offset)]).toEqual(uniform(0.25).flat());
-    expectClose([...data.slice(offset)], [0, -0.6, 0.8, 0.75, 0.4, 0.66, 1, 1, 0.97, 0.97, 0.98, day.glassReflection]);
+    expectClose([...data.slice(offset)], [0, -0.6, 0.8, 0.75, 0.4, 0.66, 1, 1, 0.97, 0.96, 0.98, day.glassReflection]);
     // This slot follows the active style, even after a frame with different reflection.
     ModelTileFrameLighting.write(data, { ...scene, modelLighting: { ...day, glassReflection: 0.375 } }, 0.25, 16, flat);
     expect(data[offset + 11]).toBe(0.375);
