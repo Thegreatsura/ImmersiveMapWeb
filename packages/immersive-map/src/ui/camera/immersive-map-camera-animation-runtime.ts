@@ -117,27 +117,35 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
   }
 
   /**
-   * Accepts a target pitch. Instead of applying instantly, it sets a goal
-   * toward which the actual pitch is eased per frame. If the follow is
-   * disabled, applies instantly.
-   */
-  /**
-   * The pitch a tilt gesture adds its step to: the target the follow is
-   * still heading to, else the camera's pitch. Swift adds the step to the
+   * A tilt gesture tilts the camera by `delta` more. The step is added to the
+   * target the follow is still heading to, else to the camera's pitch. Swift adds the step to the
    * camera's current pitch, which lags the target by the follow, so every
    * step lost what the follow had not yet covered: a drag tilted about a
    * third of what `tiltGestureSensitivity` asks, and the tilt stopped as soon
    * as the pointer did. From the target the whole drag counts and the camera
-   * eases into its end.
+   * eases into its end. It may pass what the globe's upright pull allows: the
+   * pull draws the target back.
    */
-  pitchGestureBase(): number | null {
-    return this.cameraPitchFollow.pendingTarget ?? this.cameraRuntime.currentPitch;
+  movePitchTarget(delta: number, currentTime: number = this.now()): void {
+    const base = this.cameraPitchFollow.pendingTarget ?? this.cameraRuntime.currentPitch;
+    if (base === null) {
+      return;
+    }
+    this.easePitch(base + delta, this.cameraRuntime.currentMaximumPitch(), currentTime);
   }
 
+  /**
+   * Accepts a target pitch. Instead of applying instantly, it sets a goal
+   * toward which the actual pitch is eased per frame. If the follow is
+   * disabled, applies instantly. An absolute target above what the globe's
+   * upright pull allows would only be pulled back, so it stops there.
+   */
   setPitchTarget(pitch: number, currentTime: number = this.now()): void {
-    // A target above what the globe's upright pull allows would only be
-    // pulled back, so the tilt stops there.
     const maximumPitch = Math.min(this.cameraRuntime.currentMaximumPitch(), this.cameraRuntime.currentGlobeUprightWindow()?.maximumPitch ?? Number.POSITIVE_INFINITY);
+    this.easePitch(pitch, maximumPitch, currentTime);
+  }
+
+  private easePitch(pitch: number, maximumPitch: number, currentTime: number): void {
     const clampedTarget = Math.min(Math.max(this.cameraRuntime.currentMinimumPitch(), pitch), maximumPitch);
     if (!this.cameraPitchFollow.retarget(clampedTarget, currentTime)) {
       this.cameraPitchFollowIsActive = false;
@@ -480,8 +488,8 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
   /**
    * The globe's upright pull on every frame, gestures included, the way the
    * bounds pull runs: zooming out straightens the globe while the pinch is
-   * still under way, and a rotation works against the pull and springs back
-   * when it ends. A flight or a path follow owns the angles outright, and the
+   * still under way, and a rotation or a tilt works against the pull and
+   * springs back when it ends. A flight or a path follow owns the angles outright, and the
    * pull waits for it to finish.
    */
   private advanceGlobeUprightPullIfNeeded(currentTime: number): void {
@@ -496,16 +504,23 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
     const last = this.globeUprightPullLastTickTime;
     const deltaTime = last === null ? 0 : GlobeCameraPanInertiaMath.clampedDeltaTime(currentTime - last);
     const halfLife = this.cameraRuntime.currentSettings.camera.globeUprightPull?.halfLife ?? 0;
-    const step = GlobeUprightPull.step(bearing, pitch, window, deltaTime, halfLife);
-    // A follow whose target was set under a wider window would hold the
-    // angle against the pull for good, so the pull takes the angle over.
+    // A tilt under way is pulled by its target, and the camera eases to where
+    // the pull has drawn it: the drag's steps add up on the target.
+    const pitchTarget = this.cameraPitchFollow.pendingTarget;
+    const pulledPitch = pitchTarget ?? pitch;
+    const step = GlobeUprightPull.step(bearing, pulledPitch, window, deltaTime, halfLife);
+    // A turn whose target was set under a wider window would hold the bearing
+    // against the pull for good, so the pull takes it over.
     if (step.bearing !== bearing) {
       this.cancelCameraBearingFollow();
       this.cameraRuntime.setCameraBearing(step.bearing);
     }
-    if (step.pitch !== pitch) {
-      this.cancelCameraPitchFollow();
-      this.cameraRuntime.setCameraPitch(step.pitch);
+    if (step.pitch !== pulledPitch) {
+      if (pitchTarget !== null) {
+        this.cameraPitchFollow.retarget(step.pitch, currentTime);
+      } else {
+        this.cameraRuntime.setCameraPitch(step.pitch);
+      }
     }
     this.globeUprightPullLastTickTime = step.isPulling ? currentTime : null;
     this.setGlobeUprightPullActive(step.isPulling);

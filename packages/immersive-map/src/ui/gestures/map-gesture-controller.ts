@@ -468,11 +468,10 @@ export class MapGestureController {
       return;
     }
     const cameraRuntime = this.host.cameraRuntime;
-    const currentPitch = this.host.cameraAnimationRuntime.pitchGestureBase();
-    if (deltaY !== 0 && currentPitch !== null) {
+    if (deltaY !== 0) {
       const sensitivity = cameraRuntime.currentSettings.camera.tiltGestureSensitivity;
       const pitchDelta = TwoFingerTiltGestureMath.pitchDelta(deltaY, height, cameraRuntime.currentMaximumPitch(), sensitivity);
-      this.host.cameraAnimationRuntime.setPitchTarget(currentPitch + pitchDelta);
+      this.host.cameraAnimationRuntime.movePitchTarget(pitchDelta);
     }
     if (deltaX !== 0) {
       this.host.cameraAnimationRuntime.rotateByGesture((deltaX / width) * Math.PI);
@@ -599,13 +598,9 @@ export class MapGestureController {
     const translationY = state.tiltTranslation[1];
     state.tiltTranslation = [0, 0];
     const cameraRuntime = this.host.cameraRuntime;
-    const currentPitch = this.host.cameraAnimationRuntime.pitchGestureBase();
-    if (currentPitch === null) {
-      return;
-    }
     const sensitivity = cameraRuntime.currentSettings.camera.tiltGestureSensitivity;
     const pitchDelta = TwoFingerTiltGestureMath.pitchDelta(translationY, this.rect.height, cameraRuntime.currentMaximumPitch(), sensitivity);
-    this.host.cameraAnimationRuntime.setPitchTarget(currentPitch + pitchDelta);
+    this.host.cameraAnimationRuntime.movePitchTarget(pitchDelta);
   }
 
   /** The first finger of a pinch is up: the zoom glides on at the speed the two were parting at along their line. */

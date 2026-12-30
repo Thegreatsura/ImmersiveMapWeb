@@ -127,7 +127,7 @@ export function buildingTilesSettings(options: Options<BuildingTilesSettings> = 
   return withBuildingTilesOptions(day.buildingTiles, options);
 }
 
-/** An upright pull over zooms 3 to 6 with a half-life of 0.2 s, with the values given. The day's file has none. */
+/** An upright pull over zooms 3 to 6 with a half-life of 0.2 s, with the values given. The day's file has the same. */
 export function globeUprightPull(options: Options<GlobeUprightPull> = {}): GlobeUprightPull {
   const pull: GlobeUprightPull = { zoomRange: { lowerBound: 3, upperBound: 6 }, halfLife: 0.2 };
   return deepFreeze(mergeOptions(pull, options));

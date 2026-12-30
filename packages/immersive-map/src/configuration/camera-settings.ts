@@ -42,10 +42,9 @@ export function globeBearingLimit(minimum: number, unlockZoom: number): GlobeBea
  *
  * It is a pull, not a wall. A camera outside what its zoom allows is eased
  * back on every frame, during a gesture too, so zooming out of a turned and
- * tilted view straightens the globe on the way, and a rotation past the
- * allowed bearing springs back when the fingers let go. A tilt stops at the
- * allowed pitch. A flight or a path follow owns the camera, and the pull
- * waits for it to finish. The globe only: the flat map is never pulled.
+ * tilted view straightens the globe on the way, and a rotation or a tilt
+ * past what is allowed springs back when the fingers let go. A flight or a
+ * path follow owns the camera, and the pull waits for it to finish. The globe only: the flat map is never pulled.
  */
 export interface GlobeUprightPull {
   /** The zooms over which the globe is straightened: upright at the lower bound and below it, free from the upper bound on. */
@@ -234,7 +233,7 @@ export interface CameraSettings {
   /** The globe's zoom-dependent rotation window, null for none: the globe then turns as freely as the flat map. */
   readonly globeBearingLimit: GlobeBearingLimit | null;
   /**
-   * The pull that keeps a zoomed-out globe upright, off (null) in the day's file. Null
+   * The pull that keeps a zoomed-out globe upright, over zooms 3 to 6 in the day's file. Null
    * turns it off: the globe then keeps any bearing and pitch at every zoom.
    */
   readonly globeUprightPull: GlobeUprightPull | null;

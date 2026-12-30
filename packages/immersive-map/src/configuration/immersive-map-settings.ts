@@ -448,8 +448,8 @@ export class ImmersiveMapSettings {
    * camera may rest at close in, from the camera's own limits at the upper
    * bound to upright at the lower bound and below it. A camera outside that
    * is eased back, halving what is left every `halfLife` seconds: zooming
-   * out straightens the globe on the way, and a rotation past the allowed
-   * bearing springs back when the fingers let go. An omitted value is left
+   * out straightens the globe on the way, and a rotation or a tilt past what
+   * is allowed springs back when the fingers let go. An omitted value is left
    * as configured, and where the settings have no pull both are given. Null
    * turns it off: the globe then keeps any bearing and pitch at every zoom.
    *
