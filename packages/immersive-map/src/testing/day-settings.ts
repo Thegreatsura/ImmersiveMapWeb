@@ -190,8 +190,7 @@ export function labelAppearance(options: {
 
 /**
  * `theme` with the buildings' tones on or off. The tones are prepared into
- * the tiles, and each style file sets them for itself: with the same tones
- * the night is the day recoloured.
+ * the tiles, so the day and the night hold one value of them.
  */
 export function withBuildingTones(theme: ProtomapsBasemapTheme, buildingTones: boolean): ProtomapsBasemapTheme {
   return applyTheme(theme, (draft) => void (draft.features.buildingTones = buildingTones));

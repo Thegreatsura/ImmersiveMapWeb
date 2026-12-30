@@ -12,7 +12,7 @@ import { applyTheme, labelOpacityFrame, themeBaseColors, themesPrepareAlike } fr
 import type { Rgb, Rgba } from "../configuration/color.ts";
 import { colorCurveValue, zoomCurve, zoomCurveStops } from "../configuration/zoom-curve.ts";
 import type { RgbaCurve, RgbCurve, ZoomCurveStops } from "../configuration/zoom-curve.ts";
-import { daySettings, nightSettings, withBuildingTones } from "../testing/day-settings.ts";
+import { daySettings, nightSettings } from "../testing/day-settings.ts";
 
 /** The theme of the night the engine ships, a style file (`nightStyleFile`). */
 const nightTheme = nightSettings.data.mapStyle.theme;
@@ -30,7 +30,7 @@ describe("the night palette", () => {
   test("the night palette is dark over the day's tiles", () => {
     const day = daySettings.data.mapStyle.theme;
     const night = nightTheme;
-    expect(themesPrepareAlike(withBuildingTones(night, true), withBuildingTones(day, true)), "the buildings' tones aside, the tiles are the day's").toBe(true);
+    expect(themesPrepareAlike(night, day), "the tiles are the day's").toBe(true);
     expect(rgb(night.layers.land)[0] + rgb(night.layers.land)[1] + rgb(night.layers.land)[2]).toBeLessThan(0.5);
     expect(rgb(night.layers.water)[1]).toBeLessThan(rgb(day.layers.water)[1]);
     expect(rgb(night.labels.city.fillColor)[0]).toBeGreaterThan(0.75);

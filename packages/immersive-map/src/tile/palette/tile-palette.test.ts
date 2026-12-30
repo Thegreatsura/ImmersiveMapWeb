@@ -80,13 +80,10 @@ describe("the frame's palette", () => {
 });
 
 describe("stylesPrepareAlike", () => {
-  test("the night of the day's building tones draws from the day's tiles: it is colours alone", () => {
-    for (const buildingTones of [false, true]) {
-      const day = withBuildingTones(daySettings.data.mapStyle.theme, buildingTones);
-      const night = withBuildingTones(nightTheme, buildingTones);
-      expect(themesPrepareAlike(day, night)).toBe(true);
-      expect(stylesPrepareAlike(day, night)).toBe(true);
-    }
+  test("the night draws from the day's tiles: it is colours alone", () => {
+    const day = daySettings.data.mapStyle.theme;
+    expect(themesPrepareAlike(day, nightTheme)).toBe(true);
+    expect(stylesPrepareAlike(day, nightTheme)).toBe(true);
   });
 
   test("the buildings' tones are prepared into the tiles: another value of them alone is other tiles", () => {

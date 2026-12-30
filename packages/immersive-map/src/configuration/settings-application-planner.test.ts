@@ -297,10 +297,10 @@ describe("planSettingsApplication", () => {
   /** The change of palette is read by the frame, and the air applies live with it. */
   test("the night is a style change", () => {
     const toned = (value: ImmersiveMapSettings, buildingTones: boolean) => value.mapStyle(protomapsBasemapMapStyle(withBuildingTones(value.data.mapStyle.theme, buildingTones)));
-    const plan = planSettingsApplication(toned(settings, true), toned(nightSettings, true));
+    const plan = planSettingsApplication(settings, nightSettings);
     expect(plan.changedDomains.has("style")).toBe(true);
     expect(plan.actions, "colours alone: the tiles are the day's").toEqual(actions("liveApply"));
-    // The buildings' tones are prepared into the tiles.
+    // The buildings' tones are prepared into the tiles, so the two files hold one value of them.
     const retoned = planSettingsApplication(toned(settings, true), toned(nightSettings, false));
     expect(retoned.actions.has("rebuildPreparedData")).toBe(true);
     expect(retoned.requiresRendererRecreation).toBe(false);
