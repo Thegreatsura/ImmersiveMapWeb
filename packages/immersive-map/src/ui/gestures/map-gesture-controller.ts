@@ -471,7 +471,7 @@ export class MapGestureController {
     if (deltaY !== 0) {
       const sensitivity = cameraRuntime.currentSettings.camera.tiltGestureSensitivity;
       const pitchDelta = TwoFingerTiltGestureMath.pitchDelta(deltaY, height, cameraRuntime.currentMaximumPitch(), sensitivity);
-      this.host.cameraAnimationRuntime.movePitchTarget(pitchDelta);
+      this.host.cameraAnimationRuntime.tiltByGesture(pitchDelta);
     }
     if (deltaX !== 0) {
       this.host.cameraAnimationRuntime.rotateByGesture((deltaX / width) * Math.PI);
@@ -600,7 +600,7 @@ export class MapGestureController {
     const cameraRuntime = this.host.cameraRuntime;
     const sensitivity = cameraRuntime.currentSettings.camera.tiltGestureSensitivity;
     const pitchDelta = TwoFingerTiltGestureMath.pitchDelta(translationY, this.rect.height, cameraRuntime.currentMaximumPitch(), sensitivity);
-    this.host.cameraAnimationRuntime.movePitchTarget(pitchDelta);
+    this.host.cameraAnimationRuntime.tiltByGesture(pitchDelta);
   }
 
   /** The first finger of a pinch is up: the zoom glides on at the speed the two were parting at along their line. */

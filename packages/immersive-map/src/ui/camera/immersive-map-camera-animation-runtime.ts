@@ -117,21 +117,21 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
   }
 
   /**
-   * A tilt gesture tilts the camera by `delta` more. The step is added to the
-   * target the follow is still heading to, else to the camera's pitch. Swift adds the step to the
-   * camera's current pitch, which lags the target by the follow, so every
-   * step lost what the follow had not yet covered: a drag tilted about a
-   * third of what `tiltGestureSensitivity` asks, and the tilt stopped as soon
-   * as the pointer did. From the target the whole drag counts and the camera
-   * eases into its end. It may pass what the globe's upright pull allows: the
-   * pull draws the target back.
+   * A drag of the mouse or of two fingers tilts the camera by `delta` more,
+   * at once: what holds the map directly is not eased, or the map would trail
+   * behind the hand. The easing is the controls' that set an angle
+   * (`setPitchTarget`), and one under way ends here. The tilt may pass what
+   * the globe's upright pull allows: the pull draws it back.
    */
-  movePitchTarget(delta: number, currentTime: number = this.now()): void {
-    const base = this.cameraPitchFollow.pendingTarget ?? this.cameraRuntime.currentPitch;
-    if (base === null) {
+  tiltByGesture(delta: number): void {
+    if (this.cameraPitchFollowIsActive) {
+      this.cancelCameraPitchFollow();
+    }
+    const pitch = this.cameraRuntime.currentPitch;
+    if (pitch === null) {
       return;
     }
-    this.easePitch(base + delta, this.cameraRuntime.currentMaximumPitch(), currentTime);
+    this.cameraRuntime.setCameraPitch(Math.min(Math.max(this.cameraRuntime.currentMinimumPitch(), pitch + delta), this.cameraRuntime.currentMaximumPitch()));
   }
 
   /**
@@ -142,10 +142,6 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
    */
   setPitchTarget(pitch: number, currentTime: number = this.now()): void {
     const maximumPitch = Math.min(this.cameraRuntime.currentMaximumPitch(), this.cameraRuntime.currentGlobeUprightWindow()?.maximumPitch ?? Number.POSITIVE_INFINITY);
-    this.easePitch(pitch, maximumPitch, currentTime);
-  }
-
-  private easePitch(pitch: number, maximumPitch: number, currentTime: number): void {
     const clampedTarget = Math.min(Math.max(this.cameraRuntime.currentMinimumPitch(), pitch), maximumPitch);
     if (!this.cameraPitchFollow.retarget(clampedTarget, currentTime)) {
       this.cameraPitchFollowIsActive = false;
@@ -159,21 +155,20 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
   }
 
   /**
-   * A turn by a mouse drag, eased by the bearing follow. A mouse is read at
-   * its own rate, so the distance it reports per frame wanders by a tenth to
-   * a quarter under a steady hand, and a turn applied straight to the camera
-   * (as the Swift Mac gesture applies it) shows that as a slipping speed. The
-   * step is added to the target the follow is still heading to, so none of
-   * the drag is lost, and the follow's half-life smooths the uneven steps. It
-   * may pass what the globe's upright pull allows: the pull draws the target
-   * back.
+   * A drag of the mouse turns the camera by `delta` more, at once, as
+   * `tiltByGesture` tilts it: the two are one drag and move together. It may
+   * pass what the globe's upright pull allows: the pull draws it back.
    */
-  rotateByGesture(delta: number, currentTime: number = this.now()): void {
-    const base = this.cameraBearingFollow.pendingTarget ?? this.cameraRuntime.currentBearing;
-    if (base === null) {
+  rotateByGesture(delta: number): void {
+    if (this.cameraBearingFollowIsActive) {
+      this.cancelCameraBearingFollow();
+    }
+    const bearing = this.cameraRuntime.currentBearing;
+    if (bearing === null) {
       return;
     }
-    this.easeBearing(CameraBearingFollowMath.normalized(base + delta), this.cameraRuntime.currentMaximumAbsoluteBearing(), currentTime);
+    const maximum = this.cameraRuntime.currentMaximumAbsoluteBearing();
+    this.cameraRuntime.setCameraBearing(Math.min(Math.max(CameraBearingFollowMath.normalized(bearing + delta), -maximum), maximum));
   }
 
   /**
@@ -187,10 +182,6 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
       this.cameraRuntime.currentMaximumAbsoluteBearing(),
       this.cameraRuntime.currentGlobeUprightWindow()?.maximumAbsoluteBearing ?? Math.PI,
     );
-    this.easeBearing(bearing, maximumAbsoluteBearing, currentTime);
-  }
-
-  private easeBearing(bearing: number, maximumAbsoluteBearing: number, currentTime: number): void {
     const clampedTarget = Math.min(Math.max(bearing, -maximumAbsoluteBearing), maximumAbsoluteBearing);
     if (!this.cameraBearingFollow.retarget(clampedTarget, currentTime)) {
       this.cameraBearingFollowIsActive = false;
@@ -511,8 +502,8 @@ export class ImmersiveMapCameraAnimationRuntime implements CameraAnimationOwner 
     const last = this.globeUprightPullLastTickTime;
     const deltaTime = last === null ? 0 : GlobeCameraPanInertiaMath.clampedDeltaTime(currentTime - last);
     const halfLife = this.cameraRuntime.currentSettings.camera.globeUprightPull?.halfLife ?? 0;
-    // A turn or a tilt under way is pulled by its target, and the camera eases
-    // to where the pull has drawn it: the drag's steps add up on the target.
+    // A control's turn or tilt under way is pulled by its target, and the
+    // camera eases to where the pull has drawn it.
     const bearingTarget = this.cameraBearingFollow.pendingTarget;
     const pulledBearing = bearingTarget ?? bearing;
     const pitchTarget = this.cameraPitchFollow.pendingTarget;
