@@ -367,4 +367,18 @@ describe("TileWorkingSetStore", () => {
     store.updateDemandedTiles(children);
     expect(store.get(parent)).toBeUndefined();
   });
+
+  test("a tile put together with what has changed since is drawn on and asked for again", () => {
+    let revision = 1;
+    const store = new TileWorkingSetStore<ResidentTile & { readonly revision: number }>({ isCurrent: (r) => r.revision === revision });
+    const tile = t(5, 6, 10);
+    store.insert({ tile, revision });
+    expect(store.contains(tile)).toBe(true);
+    const { contentVersion } = store;
+    revision = 2;
+    store.residentsMayBeOutdated();
+    expect(store.contentVersion).not.toBe(contentVersion);
+    expect(store.contains(tile)).toBe(false);
+    expect(store.residentTiles().get(tileKey(tile))).toBeDefined();
+  });
 });

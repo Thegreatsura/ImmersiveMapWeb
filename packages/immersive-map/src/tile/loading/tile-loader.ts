@@ -253,6 +253,11 @@ export class TileLoader<Handle> {
     return this.ongoing.has(tileKey(tile));
   }
 
+  /** Whether the tile's last load failed and its next one is still to be tried. */
+  isWaitingToRetry(tile: Tile): boolean {
+    return this.retry.shouldBlock(tile);
+  }
+
   isPreparedOnDisk(tile: Tile): boolean {
     return this.usesDiskStage && this.pipeline.isPreparedOnDisk(tile);
   }

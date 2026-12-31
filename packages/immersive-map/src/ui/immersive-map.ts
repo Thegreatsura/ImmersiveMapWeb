@@ -57,7 +57,7 @@ import { FlatTilePipelines } from "../tile/pipelines/tile-pipeline.ts";
 import { TreeCoveragePlanner } from "../tile/placement/tree-coverage-planner.ts";
 import { RasterTilePipeline } from "../tile/raster/raster-tile-pipeline.ts";
 import { RasterTileSubsystem } from "../tile/raster/raster-tile-subsystem.ts";
-import { makeMapTile, type MapTile } from "../tile/store/map-tile.ts";
+import { makeMapTile, type MapTile, mapTileBytes } from "../tile/store/map-tile.ts";
 import { TileWorkingSetStore } from "../tile/store/tile-working-set-store.ts";
 import { type TilePlacementState, TileWorkingSet } from "../tile/store/working-set.ts";
 import { FlatMapSurfaceSubsystem, PlacementStencilSubsystem, type TileFrameState } from "../tile/subsystems/flat-tile-subsystems.ts";
@@ -91,6 +91,7 @@ import { StandingPipelines } from "../tile/pipelines/standing-pipelines.ts";
 import { BuildingExtrusionSubsystem } from "../buildings/building-extrusion-subsystem.ts";
 import { buildingTileDatabaseName } from "../buildings/building-tile-loader.ts";
 import { BuildingTilesRuntime } from "../buildings/building-tiles-runtime.ts";
+import { LocalTileWaiters } from "../tile/loading/local-tile-waiters.ts";
 import { StandingFrame, type StandingFrameState } from "../tile/subsystems/standing-frame.ts";
 import { TreeSubsystem } from "../tile/subsystems/tree-subsystem.ts";
 import { TreeModelStore } from "../tile/trees/tree-model-store.ts";
@@ -128,6 +129,7 @@ import type { ImmersiveMapSceneModelTapEvent } from "../scene-models/immersive-m
 import type { SceneModelFrameInput } from "../scene-models/scene-model-render-subsystem.ts";
 import type { ModelTileDarknessSource } from "../scene-models/model-tiles/lighting/model-tile-darkness.ts";
 import type { LocalTilesSource } from "../tile/loading/local-tiles.ts";
+import type { MaterializeOutcome } from "../tile/loading/tile-loader.ts";
 import type { HiddenModelTileModelsSource } from "../scene-models/model-tiles/model-tile-hiding.ts";
 import type { ModelTileFrameInput } from "../scene-models/model-tiles/model-tile-render-subsystem.ts";
 import { GeoScreenProjectionFrameConstants } from "../geo/geo-screen-projection-math.ts";
@@ -267,7 +269,7 @@ type ImmersiveMapBuildOptions = ImmersiveMapRendererOptions & { readonly offscre
 /** A tile that landed on the GPU, as `ImmersiveMap.onTileLoaded` reports it. */
 export interface TileLoadedEvent {
   readonly tile: Tile;
-  /** What its arena takes on the GPU. */
+  /** What it takes on the GPU, its buildings and models with it. */
   readonly gpuBytes: number;
   /** The worker's parse, `undefined` for a tile the prepared cache served. */
   readonly parseMilliseconds: number | undefined;
@@ -410,6 +412,8 @@ export class ImmersiveMapRenderer {
   private readonly frameSetup: FrameSetup;
   /** Every tile on the GPU by `tileKey`, to destroy its buffer once the store let it go. */
   private readonly gpuTiles = new Map<string, MapTile>();
+  /** Who waits for the tiles the app gave to be drawn (`localTilesDidChange`). */
+  private readonly localTileWaiters = new LocalTileWaiters();
   /** A worker's parse time for a tile about to materialize. */
   private readonly parseTimes = new Map<string, number>();
   private storeReleased = false;
@@ -435,7 +439,7 @@ export class ImmersiveMapRenderer {
   /** The first usable tile workers, including a pool installed during startup. */
   private resolveWorkersReady!: () => void;
   /** What the label subsystems read of the frame being drawn. */
-  private labelInput: Omit<LabelFrameInput, "roofs" | "roofsSignature"> | undefined;
+  private labelInput: Omit<LabelFrameInput, "riseOver" | "roofsSignature"> | undefined;
   private labelDraw: LabelDrawFrame | undefined;
   private surfaceLabelFrame: SurfaceLabelFrame | undefined;
   /** The labels are off and every one of them has faded out: the label work waits for them to show again. */
@@ -507,7 +511,7 @@ export class ImmersiveMapRenderer {
   /** What the models read of the frame being drawn. */
   private sceneModelFrame: Omit<SceneModelFrameInput, "shadowFrameState"> | undefined;
   /** What the models of the tiles and the road tiles read of the frame, the buildings' own answers aside. */
-  private modelTileFrame: (Omit<ModelTileFrameInput, "standingBuildings" | "placements"> & RoadTileFrameInput) | undefined;
+  private modelTileFrame: (Omit<ModelTileFrameInput, "standingBuildings" | "placements" | "besidePlacements"> & RoadTileFrameInput) | undefined;
   /** How an export's map draws, `undefined` for a map on screen. */
   private readonly offscreen: OffscreenMapRendering | undefined;
   /** What the last offscreen frame left to settle. */
@@ -720,7 +724,7 @@ export class ImmersiveMapRenderer {
     });
     const flattening = settings.tiles.groundFlattening;
     this.tileState = { placements: [], renderSurfaceMode: "flat", flatRenderState: { pan: [0, 0], renderMapSize: 1 }, globe: { panX: 0, panY: 0, radius: 1, transition: 1 } };
-    this.standingState = { visibleTiles: [], tileZoomLevel: 0, centerWorldMercator: [0.5, 0.5], groundPlacements: [], treePlacements: [], renderSurfaceMode: "flat", flatRenderState: this.tileState.flatRenderState, cameraEye: [0, 0, 0], timeSeconds: 0, projectionView: new Float64Array(16) };
+    this.standingState = { tileZoomLevel: 0, groundPlacements: [], placementVersion: 0, besideBuildings: [], treePlacements: [], renderSurfaceMode: "flat", flatRenderState: this.tileState.flatRenderState, cameraEye: [0, 0, 0], timeSeconds: 0, projectionView: new Float64Array(16) };
     const tileState = (): TileFrameState => this.tileState;
     const standingState = (): StandingFrameState => this.standingState;
     const sceneState = (): SceneFrameState | undefined => this.sceneState;
@@ -748,7 +752,7 @@ export class ImmersiveMapRenderer {
       darkness: options.darkness,
       hiddenModels: options.hiddenModels,
       sceneModelFrame: () => ({ ...this.sceneModelFrame!, shadowFrameState: this.shadows.resolvedFrameState }),
-      modelTileFrame: () => ({ ...this.modelTileFrame!, placements: this.buildings.placements, standingBuildings: this.buildings.standing }),
+      modelTileFrame: () => ({ ...this.modelTileFrame!, placements: this.buildings.placements, besidePlacements: this.buildings.besidePlacements, standingBuildings: this.buildings.standing }),
       requestFrame: () => {
         if (!this.destroyed) this.loop.requestFrame("sceneModelAssetLoaded");
       },
@@ -817,7 +821,6 @@ export class ImmersiveMapRenderer {
       () => this.settings.scene.light,
       (kind) => themeTreePalette(this.settings.data.mapStyle.theme, kind),
       standingState,
-      this.buildings.roofs,
     );
     this.engine.register(this.trees);
     this.engine.register(new GlobeVectorSurfaceSubsystem(spherePipelines, tileState));
@@ -1024,7 +1027,7 @@ export class ImmersiveMapRenderer {
     );
     this.engine.register(new SurfaceLabelSubsystem(labelGpu, () => this.surfaceLabelFrame));
     const labelInput = (): LabelFrameInput | undefined =>
-      this.labelInput === undefined ? undefined : { ...this.labelInput, roofs: this.buildings.roofs, roofsSignature: this.buildings.roofsSignature };
+      this.labelInput === undefined ? undefined : { ...this.labelInput, riseOver: (tile) => this.buildings.riseOver(tile), roofsSignature: this.buildings.roofsSignature };
     this.engine.register(new ScreenLabelSubsystem(labelGpu, this.labelPrepare, labelInput, () => this.labelDraw));
     this.loop.requestFrame("externalStateChanged");
   }
@@ -1056,13 +1059,14 @@ export class ImmersiveMapRenderer {
     });
     this.loader.onFrameNeeded = () => this.loop.requestFrame("tileRetryDue");
     workers.onParsed = (tile, timings) => this.parseTimes.set(tileKey(tile), timings.parse);
-    workers.materialize = (tile, prepared) => this.materialize(tile, prepared);
+    workers.materialize = (tile, prepared, signal, localTag) => this.materialize(tile, prepared, signal, localTag);
     const glyphAtlas = this.glyphAtlas;
     if (glyphAtlas !== undefined) {
       glyphAtlas.draw = (glyphs) => workers.drawGlyphs(glyphs);
     }
     this.store = new TileWorkingSetStore<MapTile>({
-      byteSize: (resident) => resident.gpu.byteLength,
+      byteSize: mapTileBytes,
+      isCurrent: (resident) => resident.buildingsTag === this.buildingTiles.contentsTag(resident.tile),
       trace: (event) => {
         if (event.kind === "release" || event.kind === "removeAll" || (event.kind === "insert" && event.replaced)) this.storeReleased = true;
       },
@@ -1074,6 +1078,7 @@ export class ImmersiveMapRenderer {
       treesMinimumTileZoom: TreeCoveragePlanner.minimumSourceZoom(this.settings),
     });
     this.buildingTiles.connect(workers, this.settings);
+    workers.localBuildings = this.buildingTiles.localMapTiles;
     workers.onArchiveDepth = (maxZoom) => {
       if (this.destroyed || !this.archiveDepths.observe(maxZoom, this.archiveRevision)) return;
       const next = this.settings.resolvingArchiveDepth(maxZoom);
@@ -1178,7 +1183,7 @@ export class ImmersiveMapRenderer {
     this.labelPrepare?.adopt(settings.data.labels);
     this.adoptPinSettings(settings);
     this.roads.applySettings(settings);
-    this.buildingTiles.applySettings(settings);
+    if (this.buildingTiles.applySettings(settings)) this.store?.residentsMayBeOutdated();
     this.adoptRasterization(settings.tiles.rasterization);
     if (settings.data.labels.isEnabled) this.labelsFadedOut = false;
     this.loop.requestFrame("externalStateChanged");
@@ -1369,14 +1374,19 @@ export class ImmersiveMapRenderer {
     return () => this.sceneModelTapListeners.delete(listener);
   }
 
-  /** The building tiles, and the models they carry, asked for again (`ImmersiveMap.refreshModelTiles`), `released` when the renderer or their source went first. */
+  /** The closer building tiles, and the models they carry, asked for again (`ImmersiveMap.refreshModelTiles`), `released` when the renderer or their source went first. */
   refreshModelTiles(): Promise<VersionedTileRefreshOutcome> {
     return this.destroyed ? Promise.resolve("incomplete") : this.buildingTiles.refresh();
   }
 
   /** The app gave other tiles, or took its own back, at these addresses. Answers as `refreshModelTiles` does, once those in view are drawn. */
   localTilesDidChange(changed: { readonly buildings: readonly Tile[] }): Promise<VersionedTileRefreshOutcome> {
-    return this.destroyed ? Promise.resolve("incomplete") : this.buildingTiles.localTilesDidChange(changed.buildings);
+    if (this.destroyed) return Promise.resolve("incomplete");
+    // The closer tiles have a store of their own. The map's are put together
+    // again, from the disk where they are on it, each drawn as it is until then.
+    this.store?.residentsMayBeOutdated();
+    this.loop.requestFrame("externalStateChanged");
+    return this.localTileWaiters.add(this.buildingTiles.localTilesDidChange(changed.buildings));
   }
 
   private handleMapTap(point: ImmersiveMapScreenPoint): void {
@@ -1505,6 +1515,7 @@ export class ImmersiveMapRenderer {
     this.occlusionGpu?.destroy();
     this.reliefGpu.destroy();
     this.workingSet.evict();
+    this.localTileWaiters.release();
     this.workers.destroy();
     for (const tile of this.gpuTiles.values()) this.destroyTile(tile);
     this.gpuTiles.clear();
@@ -1670,8 +1681,14 @@ export class ImmersiveMapRenderer {
       transition,
       presentation: settings.presentation,
       reliefActive: reliefFrame?.isActive ?? false,
+      wantsBeside: this.buildingTiles.store !== undefined && hasModelTiles(settings.data.modelArchive),
       frameIndex: this.frameNumber,
     });
+    this.localTileWaiters.settle(
+      visibleContent.visibleTiles.map(({ tile }) => tile),
+      (tile) => !this.store.contains(tile) && this.buildingTiles.hasLocalContents(tile, this.store.residentTiles().get(tileKey(tile))?.buildingsTag),
+      (tile) => this.loader.isWaitingToRetry(tile),
+    );
     // The tiles the frame shows, for the debug panel's tile list.
     if (debugActive) this.debugHooks!.tileLoadingStatus.recordDisplayedTiles(placement.placeTilesContext.tilePlacements.map((placeTile) => placeTile.resident.tile));
     const globe = presentation.globeRenderState.globeUniform;
@@ -1692,16 +1709,15 @@ export class ImmersiveMapRenderer {
     const buildingLighting = buildingLightingFrame(settings.scene.cityLighting, cameraFrame.planningZoom, onPlane);
     this.standingState = {
       buildingLighting,
-      visibleTiles: visibleContent.visibleTiles,
       tileZoomLevel: visibleContent.tileZoomLevel,
-      centerWorldMercator: center,
       groundPlacements: placement.placeTilesContext.tilePlacements,
+      placementVersion: placement.placementVersion,
+      besideBuildings: placement.besideBuildings,
       treePlacements: placement.treePlaceTilesContext.tilePlacements,
       treeStyles: settings.data.mapStyle.theme.layers.trees,
       renderSurfaceMode: presentation.renderSurfaceMode,
       flatRenderState: presentation.flatRenderState,
       cameraEye: cameraFrame.cameraEye,
-      modelNeighbours: hasModelTiles(settings.data.modelArchive) ? visibleContent : undefined,
       timeSeconds: now,
       projectionView: cameraFrame.cameraMatrices.projectionView,
       relief: reliefFrame,
@@ -1720,8 +1736,8 @@ export class ImmersiveMapRenderer {
     this.layerFrame = layerFrameOf(presentation, cameraFrame, reliefFrame?.isActive ?? false);
     this.tileGridFrame = tileGridFrameOf(presentation, cameraFrame);
     this.sceneModelFrame = { drawWidth: width, drawHeight: height, projectionView: cameraFrame.cameraMatrices.projectionView, cameraEye: cameraFrame.cameraEye, presentation, timeSeconds: now, frameIndex: this.frameNumber };
-    // The models of the building tiles on their way are written to the GPU a share a frame.
-    this.buildingTiles.modelUploads.pump();
+    // The buildings and the models of the tiles on their way are written to the GPU a share a frame.
+    this.buildingTiles.uploads.pump();
     this.modelTileFrame = {
       renderSurfaceMode: presentation.renderSurfaceMode,
       planningZoom: cameraFrame.planningZoom,
@@ -2098,17 +2114,29 @@ export class ImmersiveMapRenderer {
 
   // MARK: Tiles
 
-  /** A prepared tile into GPU state and into the store, on the main thread (the loader's materialize stage). */
-  private materialize(tile: Tile, prepared: PreparedTilePayload): "materialized" | "imageUnreadable" | "allocationOrStoreFailed" {
+  /**
+   * A prepared tile into GPU state and into the store, on the main thread
+   * (the loader's materialize stage). Its buildings and models are written
+   * first, a share a frame, so the tile lands with everything it holds.
+   */
+  private async materialize(tile: Tile, prepared: PreparedTilePayload, signal: AbortSignal, localTag: string | undefined): Promise<MaterializeOutcome> {
     if (this.destroyed) return "allocationOrStoreFailed";
+    const standing = await this.buildingTiles.upload(tile, prepared.buildings, localTag, signal);
+    // The upload was over before the load was called off.
+    if (this.destroyed || signal.aborted) {
+      standing.buildings?.destroy();
+      signal.throwIfAborted();
+      return "allocationOrStoreFailed";
+    }
     // The tile's glyphs held and its vertices at them, or the glyphs still
     // to be drawn: the tile is uploaded either way, and nothing waits.
     const glyphs = this.glyphAtlas?.place(prepared);
     const key = tileKey(tile);
     const parseMilliseconds = this.parseTimes.get(key);
     this.parseTimes.delete(key);
-    const resident = makeMapTile(this.gpu.device, this.pipelines.stylesLayout, tile, prepared.arena, prepared.meta);
+    const resident = makeMapTile(this.gpu.device, this.pipelines.stylesLayout, tile, prepared.arena, prepared.meta, standing);
     if (resident === undefined) {
+      standing.buildings?.destroy();
       if (glyphs?.lease !== undefined) this.glyphAtlas?.release(glyphs.lease);
       else void glyphs?.pending.then(({ lease }) => this.glyphAtlas?.release(lease));
       return "imageUnreadable";
@@ -2127,7 +2155,7 @@ export class ImmersiveMapRenderer {
     if (replaced !== undefined) this.destroyTile(replaced);
     this.loop.requestFrame("tileAvailable");
     if (this.tileListeners.size > 0) {
-      const event: TileLoadedEvent = { tile, gpuBytes: resident.gpu.byteLength, parseMilliseconds };
+      const event: TileLoadedEvent = { tile, gpuBytes: mapTileBytes(resident), parseMilliseconds };
       for (const listener of this.tileListeners) listener(event);
     }
     return "materialized";
@@ -2170,6 +2198,7 @@ export class ImmersiveMapRenderer {
   /** A tile that goes: its buffer, and its hold of its glyphs in the atlas. */
   private destroyTile(tile: MapTile): void {
     tile.gpu.buffer.destroy();
+    tile.buildings?.destroy();
     this.goneTiles.add(tile);
     const glyphs = this.tileGlyphs.get(tile);
     if (glyphs === undefined) return;

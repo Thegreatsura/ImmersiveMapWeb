@@ -1,10 +1,16 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
-import type { PyramidZooms } from "../tile/placement/pyramid-coverage.ts";
+/** The coarsest zoom whose tiles have buildings and models: a map tile carries them from it on (the Swift `BuildingTile.coarsestZoom`, the core's `COARSEST_ZOOM`). */
+export const coarsestBuildingZoom = 11;
 
-/** The zooms the building tiles are at (the Swift `BuildingTile.zooms`, the core's `COARSEST_ZOOM` and `DEEPEST_ZOOM`). A closer camera draws the tiles of the deepest. */
-export const buildingTileZooms: PyramidZooms = Object.freeze({ coarsest: 11, deepest: 17 });
+/**
+ * The zoom of the closer buildings, tiles with buildings and models alone,
+ * drawn near the eye over the map's deepest tiles (the Swift
+ * `BuildingTile.closerZoom`, the core's `CLOSER_ZOOM`). The hosted map's
+ * tiles end a zoom before it.
+ */
+export const closerBuildingZoom = 16;
 
 /**
  * The deepest zoom whose tiles hold whole blocks stacked by height, already
@@ -14,3 +20,6 @@ export const buildingTileZooms: PyramidZooms = Object.freeze({ coarsest: 11, dee
  * from a tile this coarse.
  */
 export const deepestLayeredBuildingZoom = 12;
+
+/** The zooms whose tiles beside the view are loaded for their models, which reach over their tile's edge into it (the core's `ZOOMS_BESIDE_THE_VIEW`). */
+export const buildingZoomsBesideTheView = Object.freeze({ coarsest: 13, deepest: 15 });

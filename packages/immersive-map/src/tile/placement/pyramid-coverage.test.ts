@@ -1,24 +1,28 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
-// The tiles the buildings and the models show over the map's rings, as the
+// The tiles a pyramid of its own shows over the map's rings, and the pieces
+// of ground beside the view, as the
 // engine asks the core for them (the Swift `PyramidCoverageTests`): each
 // ground in the tile of its own zoom, and no ground in two.
 
 import { describe, expect, test } from "vitest";
-import { buildingTileZooms } from "../../buildings/building-tile-zooms.ts";
-import { modelTileZooms } from "../../scene-models/model-tiles/model-tile-zooms.ts";
+import { buildingZoomsBesideTheView } from "../../buildings/building-tile-zooms.ts";
 import { type Tile, tilesShareGround } from "../tile.ts";
 import { quarterChild } from "../tile-quarters.ts";
 import { type VisibleTile, visibleTileKey } from "./place-tile.ts";
 import { type FlatRingBand, flatRingBand } from "../visibility/flat-ring-rules.ts";
-import { type PyramidCoverageView, pyramidFrameNeighbours, pyramidNeighbours, pyramidSquares, pyramidWantedTiles } from "./pyramid-coverage.ts";
+import { framePiecesBeside, type PyramidCoverageView, pyramidFrameNeighbours, pyramidNeighbours, pyramidSquares, pyramidWantedTiles } from "./pyramid-coverage.ts";
+
+/** A pyramid from zoom 11 on, past the map's deepest. */
+const deepZooms = { coarsest: 11, deepest: 17 };
+const roadZooms = { coarsest: 12, deepest: 17 };
 
 const cell: Tile = { z: 14, x: 9908, y: 5140 };
 const near: Tile = { z: 15, x: 19900, y: 10300 };
 const children = (tile: Tile): Tile[] => [0, 1, 2, 3].map((quarter) => quarterChild(tile, quarter));
 const visible = (tiles: readonly Tile[], worldWrap = 0): VisibleTile[] => tiles.map((tile) => ({ tile, worldWrap }));
-const squares = (targets: readonly VisibleTile[], base: number, camera: number) => pyramidSquares(targets, base, camera, buildingTileZooms);
+const squares = (targets: readonly VisibleTile[], base: number, camera: number) => pyramidSquares(targets, base, camera, deepZooms);
 const keys = (tiles: readonly VisibleTile[]) => new Set(tiles.map(visibleTileKey));
 
 function expectNoSharedGround(tiles: readonly VisibleTile[]): void {
@@ -27,11 +31,6 @@ function expectNoSharedGround(tiles: readonly VisibleTile[]): void {
 }
 
 describe("pyramidSquares", () => {
-  test("the models' pyramid begins a zoom over the buildings' and ends with it", () => {
-    expect(buildingTileZooms).toEqual({ coarsest: 11, deepest: 17 });
-    expect(modelTileZooms).toEqual({ coarsest: 12, deepest: 17 });
-  });
-
   test("each target shows the tile of its own zoom, and nothing under zoom 11", () => {
     const far: Tile = { z: 11, x: 1000, y: 500 };
     const farther: Tile = { z: 10, x: 250, y: 250 };
@@ -119,7 +118,7 @@ describe("pyramidWantedTiles", () => {
     const far = at(14, 9905, 5120);
     const beyond = at(11, 1240, 640);
     const frame = view([nearRing, far, beyond], [19808, 10240], [flatRingBand(15, 1, 1), flatRingBand(14, 3, 1), flatRingBand(11, 13, 1)]);
-    const tiles = pyramidWantedTiles(frame, 16.2, modelTileZooms);
+    const tiles = pyramidWantedTiles(frame, 16.2, roadZooms);
 
     expect(tiles.slice(0, 5)).toEqual([...visible(children(nearRing.tile)), far]);
     expect(tiles.length).toBeGreaterThan(5);
@@ -127,10 +126,21 @@ describe("pyramidWantedTiles", () => {
     expect(tiles.every(({ tile }) => tile.z >= 13 && tile.z <= 16)).toBe(true);
     // Past the third ring.
     expect(tiles.filter(({ tile }) => tile.z === 14 && tile.x > 9905)).toEqual([]);
-    expect(pyramidFrameNeighbours(tiles.slice(0, 5), frame, modelTileZooms), "the tiles next to those in view are the rest").toEqual(tiles.slice(5));
+    expect(pyramidFrameNeighbours(tiles.slice(0, 5), frame, roadZooms), "the tiles next to those in view are the rest").toEqual(tiles.slice(5));
   });
 
   test("wants nothing where every ring is coarser than the pyramid", () => {
-    expect(pyramidWantedTiles(view([at(11, 1238, 640)], [1238, 640], [flatRingBand(11, 1, 1)]), 11.5, modelTileZooms)).toEqual([]);
+    expect(pyramidWantedTiles(view([at(11, 1238, 640)], [1238, 640], [flatRingBand(11, 1, 1)]), 11.5, roadZooms)).toEqual([]);
+  });
+});
+
+describe("framePiecesBeside", () => {
+  const view = (z: number, tile: Tile): PyramidCoverageView => ({ visibleTiles: visible([tile]), tileZoomLevel: z, center: { tileX: tile.x + 0.5, tileY: tile.y + 0.5 }, flatRingBands: [flatRingBand(z, 2, 1)] });
+
+  test("are the tiles around the view, at the zooms whose models reach over", () => {
+    const pieces = framePiecesBeside(view(15, near), buildingZoomsBesideTheView);
+    expect(pieces).toHaveLength(8);
+    expect(keys(pieces.map((p) => p.tile))).not.toContain(visibleTileKey({ tile: near, worldWrap: 0 }));
+    expect(framePiecesBeside(view(12, { z: 12, x: 2476, y: 1285 }), buildingZoomsBesideTheView), "none under zoom 13").toEqual([]);
   });
 });

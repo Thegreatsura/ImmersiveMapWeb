@@ -6,20 +6,22 @@
  * `BuildingExtrusionRenderSubsystem` and `BuildingExtrusionDrawer`: opaque
  * geometry straight into the world pass, before the ground, which then fails
  * its depth test under them, and the same geometry depth-only from the
- * light's camera into each window of the shadow map whose pass runs. Each
- * frame it names the building tiles in view, each of the zoom the map's rings
- * give its ground (`pyramidSquares`), takes the ones the store has on the GPU
- * and what stands in for the rest (`placeBuildingTiles`): each tile in its
- * own square and never two over one ground, so nothing keeps tiles apart per
- * pixel, and a building casts once a window. A map without a source of
- * buildings draws none.
+ * light's camera into each window of the shadow map whose pass runs. The
+ * buildings of a map tile come with it and draw where the frame draws its
+ * ground (`placementsOnGround`), a stand-in's with it, and near the eye the
+ * closer ones of a store of their own take their ground from the map's
+ * deepest tiles as they come in (`CloserBuildingTiles`). Never two tiles
+ * stand over one ground, so nothing keeps tiles apart per pixel, and a
+ * building casts once a window. A map without a source of buildings draws
+ * none.
  *
- * A building tile carries the models of its place (`BuildingTile.models`),
- * which the model tiles' subsystem draws in the squares and the quarters
- * planned here (`placements`). A tile with models and no building is placed
- * as any other and has nothing of the buildings' to draw. Where the models
- * draw, the tiles next to those in view are asked for too
- * (`StandingFrameState.modelNeighbours`).
+ * A tile carries the models of its place (`BuildingTile.models`), which the
+ * model tiles' subsystem draws in the squares and the cells planned here
+ * (`placements`). A tile with models and no building is placed as any other
+ * and has nothing of the buildings' to draw. The tiles beside the view
+ * (`besidePlacements`) are there for their models: their buildings draw and
+ * cast nothing, and rise with the rest, so they stand when the view reaches
+ * them.
  *
  * The buildings a drawn model stands in for
  * (`SceneModelFrameState.drawnModelIDs`) are left out of the world pass of
@@ -41,8 +43,8 @@
  * coarser than the ones that rise, and under a style that raises no
  * building, they lie flat on the ground and cast nothing.
  *
- * A placement draws one call for every run of consecutive quarters it draws
- * (`PlacedBuildingTile.quarters`). The world pass leaves out the quarters out
+ * A placement draws one call for every run of consecutive cells it draws
+ * (`BuildingPlacement.cells`). The world pass leaves out the quarters out
  * of the camera's view, and each window's casters the quarters outside the
  * window's square in the light's view (`visibleQuarters`), and the far
  * window's casters the quarters inside its caster hole
@@ -54,8 +56,8 @@
  * tile-extruded.wgsl `kExtrudedRelief`), its tile's lifts bound at group 3.
  *
  * It updates before the model tiles, whose models take the height of the
- * buildings they come in over (`standing`), and before the labels and the
- * trees, which read the roofs.
+ * buildings they come in over (`standing`), and before the labels, which
+ * read how far the roofs have risen (`riseOver`).
  */
 
 import { ImmersiveMapProjection } from "../geo/immersive-map-projection.ts";
@@ -71,19 +73,17 @@ import type { StandingBuildings } from "../scene-models/model-tiles/model-tile-r
 import { TileSourceStencilPriority } from "../tile/drawers/depth-rank.ts";
 import type { VersionedTileStore } from "../tile/loading/versioned/versioned-tile-store.ts";
 import { visibleTileKey, type VisibleTile } from "../tile/placement/place-tile.ts";
-import { pyramidFrameNeighbours, pyramidSquares } from "../tile/placement/pyramid-coverage.ts";
 import { BUILDING_LIFT_UNIFORM_BYTES, type StandingPipelines } from "../tile/pipelines/standing-pipelines.ts";
 import { squaresOverlap, standingCeiling, type StandingFrame, type StandingFrameState } from "../tile/subsystems/standing-frame.ts";
-import { quarterRuns } from "../tile/tile-quarters.ts";
-import { type Tile, tileKey } from "../tile/tile.ts";
+import type { Tile } from "../tile/tile.ts";
 import { quartersOutsideDisc, visibleQuarters } from "../tile/visibility/quarter-frustum.ts";
-import { TileDemandPriorityMath } from "../tile/visibility/tile-demand-priority-math.ts";
 import { ExtrusionRise } from "../utils/extrusion-rise.ts";
-import { BuildingRoofCoverage, coarsestRaisedZoom, placeBuildingTiles } from "./building-coverage.ts";
+import { CloserBuildingTiles } from "../wasm/frame_wasm/frame_wasm.js";
+import { type BuildingPlacement, type BuildingRise, buildingUnitsPerMetre, coarsestRaisedZoom, placementsOnGround, placementsWithCloser, riseOver } from "./building-coverage.ts";
 import { BuildingIndexCopier } from "./building-index-copier.ts";
 import { type BuildingLifts, BuildingReliefLifts } from "./building-relief-lifts.ts";
 import type { BuildingTile } from "./building-tile.ts";
-import { buildingTileZooms } from "./building-tile-zooms.ts";
+import { type CellMask, cellMaskIntersection, cellRuns, cellsOfQuarters, isEmptyMask, quartersOfCells } from "./building-tile-cells.ts";
 import { HiddenBuildingIndexBuffers, type HiddenBuildingIndices } from "./hidden-building-index-buffers.ts";
 
 /** The caster identity of a tile drawing nothing: every building of it is hidden. */
@@ -106,15 +106,8 @@ const flatHeightScale = 0.001;
  */
 export const riseShadowSteps = 6;
 
-/** A building tile in the square the frame draws it in, and the quarters of it that draw (`placeBuildingTiles`). */
-export interface PlacedBuildingTile {
-  readonly placeIn: VisibleTile;
-  readonly quarters: number;
-  readonly tile: BuildingTile;
-}
-
 /** One building tile the frame draws. */
-interface DrawnTile extends PlacedBuildingTile {
+interface DrawnTile extends BuildingPlacement {
   /** The share of their height the buildings draw at, kept off zero. */
   readonly heightScale: number;
   /** The same for their shadows, which rise in steps. At 0 nothing is cast. */
@@ -128,14 +121,17 @@ interface DrawnTile extends PlacedBuildingTile {
 export class BuildingExtrusionSubsystem implements RenderSubsystem {
   readonly name = "BuildingExtrusion";
   readonly layers: readonly RenderLayer[] = ["buildingExtrusion", "shadowCasters", "farShadowCasters", "groundShadeCasters"];
-  /** The roofs of the buildings the frame draws, what the labels and the trees read. */
-  readonly roofs = new BuildingRoofCoverage();
   private readonly rise = new ExtrusionRise<VisibleTile>(visibleTileKey);
   private drawn: DrawnTile[] = [];
-  /** The squares the last frame drew, for what stands in for a tile on its way (`placeBuildingTiles`). */
-  private shown: VisibleTile[] = [];
+  /** The buildings of the ground as last placed (`StandingFrameState.placementVersion`). */
+  private ground: { readonly version: number; readonly placements: readonly BuildingPlacement[] } | undefined;
+  /** The closer tiles, as last chosen. */
+  private readonly closer = new CloserBuildingTiles();
+  /** How far the buildings of each tile drawn have risen, 0 for the ones lying flat. */
+  private rises: BuildingRise[] = [];
   private standingTiles: StandingBuildings[] = [];
-  private planned: PlacedBuildingTile[] = [];
+  private planned: readonly BuildingPlacement[] = [];
+  private beside: readonly BuildingPlacement[] = [];
   private tiles = 0;
   private pending = 0;
   private readonly copier: BuildingIndexCopier;
@@ -167,7 +163,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
     /** The extrusion settings, read each frame so a change applies to the open map. */
     private readonly extrusion: () => ExtrusionSettings,
     private readonly state: () => StandingFrameState,
-    /** The source's store, asked for every frame: another source set on the open map is another store. `undefined` for a map without a source of buildings. */
+    /** The closer tiles' store, asked for every frame: another source set on the open map is another store. `undefined` for a map without a source of buildings. */
     private readonly store: () => VersionedTileStore<BuildingTile> | undefined,
     private readonly models: SceneModelFrameState,
   ) {
@@ -200,14 +196,24 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
 
   /**
    * Every building tile the frame places, the ones with models alone too:
-   * the models draw in these squares and quarters, over the ground their
+   * the models draw in these squares and cells, over the ground their
    * tile's buildings draw on.
    */
-  get placements(): readonly PlacedBuildingTile[] {
+  get placements(): readonly BuildingPlacement[] {
     return this.planned;
   }
 
-  /** Another number whenever a roof is at another height or in another tile: the labels on the roofs follow it. */
+  /** The tiles beside the view, placed for their models alone. */
+  get besidePlacements(): readonly BuildingPlacement[] {
+    return this.beside;
+  }
+
+  /** How far the buildings over `tile` have risen, 0 to 1: the share of its roof's height a label on one stands at. */
+  riseOver(tile: Tile): number {
+    return riseOver(this.rises, tile);
+  }
+
+  /** Another number whenever the buildings of a tile are at another height or in another tile: the labels on the roofs follow it. */
   get roofsSignature(): number {
     return this.signature;
   }
@@ -226,7 +232,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
     return this.rise.isAnimating;
   }
 
-  /** The building tiles the last frame asked for. */
+  /** The closer building tiles the last frame asked for. */
   get tileCount(): number {
     return this.tiles;
   }
@@ -237,22 +243,25 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
   }
 
   update(context: FrameContext): void {
-    const { groundPlacements, relief, timeSeconds } = this.state();
+    const { groundPlacements, besideBuildings, relief, renderSurfaceMode, timeSeconds } = this.state();
     this.planned = this.planPlacements(context.planningZoom);
+    this.beside = renderSurfaceMode === "flat" ? besideBuildings : [];
     // A tile with models alone is placed as any other, and has no building to draw.
     const placements = this.planned.filter(({ tile }) => tile.hasBuildings);
     const extrusion = this.extrusion();
     const cameraRaises = context.planningZoom >= extrusion.buildingsMinimumZoom;
     const coarsestRaised = coarsestRaisedZoom(extrusion.buildingsMinimumZoom);
-    const stands = placements.map(({ tile, placeIn }) => cameraRaises && placeIn.tile.z >= coarsestRaised && !tile.isFlat);
+    const isStanding = ({ tile, placeIn }: BuildingPlacement): boolean => cameraRaises && placeIn.tile.z >= coarsestRaised && !tile.isFlat;
+    const stands = placements.map(isStanding);
     // A tile taking over the ground of standing buildings keeps their height.
+    // The tiles beside the view rise with the rest, undrawn.
+    const beside = this.beside.filter((p) => p.tile.hasBuildings && isStanding(p));
     this.rise.advance(
-      placements.filter((_, i) => stands[i]).map((p) => p.placeIn),
+      [...placements.filter((_, i) => stands[i]), ...beside].map((p) => p.placeIn),
       timeSeconds,
       extrusion.riseSeconds,
       squaresOverlap,
     );
-    this.roofs.clear();
     this.liftSignature = 0;
     // Each tile's lifts over the relief, made once a terrain.
     const lifts = this.reliefLifts.update(
@@ -268,20 +277,20 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
       this.liftSignature = relief.version * 1e-3 + relief.datumMetres * 1e-6 + relief.strength * 1e-2;
     }
     this.standingTiles = [];
+    this.rises = [];
     let signature = placements.length;
-    this.drawn = placements.map(({ placeIn, quarters, tile }, i) => {
+    this.drawn = placements.map(({ placeIn, cells, tile }, i) => {
       const isFlat = !stands[i];
       const scale = isFlat ? 0 : this.rise.heightScale(placeIn, timeSeconds);
       const tileLifts = lifts[i];
-      const { z, x, y } = tile.tile;
-      this.roofs.add(z, x, y, quarters, tile.id, tile.contents, scale);
+      this.rises.push({ tile: placeIn.tile, rise: scale });
       // A hash of 31 bits: a number the labels' fingerprint holds whole.
-      for (const value of [tile.id, quarters, Math.round(scale * 65536)]) signature = (Math.imul(signature, 31) + value) & 0x7fffffff;
+      for (const value of [tile.id, cells.low | 0, cells.high | 0, Math.round(scale * 65536)]) signature = (Math.imul(signature, 31) + value) & 0x7fffffff;
       const since = isFlat ? undefined : this.rise.startTime(placeIn);
       if (since !== undefined) this.standingTiles.push({ placeIn, since });
       return {
         placeIn,
-        quarters,
+        cells,
         tile,
         heightScale: Math.max(scale, flatHeightScale),
         // The shadow map follows the rise in steps, the last one the full height.
@@ -294,52 +303,47 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
     this.signature = signature;
   }
 
-  /** The frame's building tiles: asks the store for the ones in view, nearest first, and places what is in. */
-  private planPlacements(cameraZoom: number): PlacedBuildingTile[] {
-    this.tiles = 0;
-    this.pending = 0;
+  /**
+   * The buildings over the ground in view: those of the map tiles the frame
+   * draws, and where the view falls near the eye the closer ones, each tile
+   * as it comes in (`CloserBuildingTiles`). Until then, and where the source
+   * has none, the map tile's own stand.
+   */
+  private planPlacements(cameraZoom: number): readonly BuildingPlacement[] {
+    const { groundPlacements, placementVersion, renderSurfaceMode, tileZoomLevel, flatRenderState, projectionView, cameraEye } = this.state();
+    const isFlat = renderSurfaceMode === "flat";
+    if (isFlat && this.ground?.version !== placementVersion) this.ground = { version: placementVersion, placements: placementsOnGround(groundPlacements) };
+    const placements = isFlat ? this.ground!.placements : [];
     const store = this.store();
-    if (store === undefined) {
-      this.shown = [];
-      return [];
+    if (isFlat && store !== undefined) {
+      const { pan, renderMapSize } = flatRenderState;
+      this.closer.update(projectionView, pan[0], pan[1], renderMapSize, cameraEye[0], cameraEye[1], cameraZoom, tileZoomLevel);
+    } else {
+      this.closer.clear();
     }
-    const { visibleTiles, tileZoomLevel, centerWorldMercator, renderSurfaceMode, modelNeighbours } = this.state();
-    const squares = renderSurfaceMode === "flat" ? pyramidSquares(visibleTiles, tileZoomLevel, cameraZoom, buildingTileZooms) : [];
-    // The tiles next to those in view as well, where the models draw. They
-    // end with the last ring that has building tiles.
-    const neighbours = modelNeighbours === undefined ? [] : pyramidFrameNeighbours(squares, { visibleTiles, tileZoomLevel, ...modelNeighbours }, buildingTileZooms);
-    const wanted = TileDemandPriorityMath.sortedByCameraProximity([...squares, ...neighbours], centerWorldMercator, renderSurfaceMode);
-    const unique = new Map<string, Tile>();
-    for (const { tile } of wanted) if (!unique.has(tileKey(tile))) unique.set(tileKey(tile), tile);
-    const { ready, pending } = store.contents([...unique.values()]);
-    this.tiles = unique.size;
+    const taken = this.closer.taken;
+    const wanted: Tile[] = [];
+    for (let at = 0; at < taken.length; at += 3) wanted.push({ z: taken[at]!, x: taken[at + 1]!, y: taken[at + 2]! });
+    // Asked for every frame, for none as well: the store lets go of what no
+    // frame wants, and answers a refresh, on this call.
+    const { ready, pending } = store?.contents(wanted) ?? { ready: [], pending: [] };
+    this.tiles = wanted.length;
     this.pending = pending.length;
-    const readyByTile = new Map(ready.map((tile) => [tileKey(tile.tile), tile]));
-    const placements = placeBuildingTiles(
-      wanted,
-      (tile) => (readyByTile.has(tileKey(tile)) ? "ready" : store.isKnownEmpty(tile) ? "empty" : "absent"),
-      this.shown,
-      () => store.drawableTiles(),
-    ).flatMap(({ placeIn, quarters }) => {
-      const tile = readyByTile.get(tileKey(placeIn.tile)) ?? store.heldContents(placeIn.tile);
-      return tile === undefined ? [] : [{ placeIn, quarters, tile }];
-    });
-    this.shown = placements.map((p) => p.placeIn);
-    return placements;
+    return this.closer.areShown && ready.length > 0 ? placementsWithCloser(placements, ready) : placements;
   }
 
   /** What a tile's buildings cast as: a tile with buildings left out is another caster, its shadows change with them. */
-  private caster({ tile, placeIn, quarters, riseStep }: DrawnTile): ShadowCasterKeyPlacement {
+  private caster({ tile, placeIn, cells, riseStep }: DrawnTile): ShadowCasterKeyPlacement {
     const identity = (indices: HiddenBuildingIndices): object => (indices.kind === "whole" ? tile : indices.kind === "working" ? indices.buffer : hiddenWhole);
     const front = identity(this.hidden.indices(tile));
     const back = identity(this.casterHidden.indices(tile));
     // With no model hidden by the app the far faces are the tile's own, and the cut names the caster.
-    if (back === tile) return { resident: front, placeIn, quarters, riseStep };
+    if (back === tile) return { resident: front, placeIn, cells, riseStep };
     let byBack = this.casterIdentities.get(front);
     if (byBack === undefined) this.casterIdentities.set(front, (byBack = new WeakMap()));
     let resident = byBack.get(back);
     if (resident === undefined) byBack.set(back, (resident = {}));
-    return { resident, placeIn, quarters, riseStep };
+    return { resident, placeIn, cells, riseStep };
   }
 
   private updateHidden(): void {
@@ -396,7 +400,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
   }
 
   destroy(): void {
-    this.roofs.free();
+    this.closer.free();
     this.hidden.destroy();
     this.casterHidden.destroy();
     this.copier.destroy();
@@ -418,13 +422,13 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
     if (layer === "buildingExtrusion") this.drawBuildings(pass, context);
   }
 
-  /** The buildings into the world pass, one draw a run of quarters, back faces culled. */
+  /** The buildings into the world pass, one draw a run of cells, back faces culled. */
   private drawBuildings(pass: GPURenderPassEncoder, context: FrameContext): void {
     const { flatRenderState, buildingLighting } = this.state();
     pass.setBindGroup(0, this.frame.bindGroup());
     // The basemap's ExtrusionStyle packs 8 tile units per metre at z16.
     // Its 2^(z-16) cancels the tile's 2^-z placement at every zoom.
-    const metersToWorldZ = (8 * flatRenderState.renderMapSize) / (4096 * 2 ** 16);
+    const metersToWorldZ = buildingUnitsPerMetre(flatRenderState.renderMapSize);
     // The look of its own a frame asks for: the colours by height or the
     // city's daylight. Without either the plain pipelines draw, as ever.
     const colors = this.extrusion().buildingHeightColors;
@@ -448,12 +452,11 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
       const { tile, placeIn, lifts } = drawn;
       const indices = this.hidden.indices(tile);
       if (indices.kind === "none") return;
-      const { geometry } = tile;
       const { x, y, z } = tile.tile;
       const [ox, oy, size] = ImmersiveMapProjection.flatTileOriginAndSize(x, y, z, placeIn.worldWrap, flatRenderState.pan, flatRenderState.renderMapSize);
       // On the relief the buildings stand on the terrain, so their ceiling is the frame's highest ground too.
-      const quarters = lifts === undefined ? visibleQuarters(projectionView, ox, oy, size, ceiling, drawn.quarters, geometry.quarterIndexStarts.length === 5) : drawn.quarters;
-      if (quarters === 0) return;
+      const cells = lifts === undefined ? cellsIn(drawn, (quarters, byQuarters) => visibleQuarters(projectionView, ox, oy, size, ceiling, quarters, byQuarters)) : drawn.cells;
+      if (isEmptyMask(cells)) return;
       // The relief variant with the tile's lifts for a tile whose terrain is
       // in, the plain one for the rest. A building lying flat keeps its own colour.
       const pipeline = this.pipelines.buildingPipeline(lifts !== undefined, hasLook && !drawn.isFlat);
@@ -468,7 +471,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
       // priority below it is not tested (the coverage never overlaps), it
       // keeps the reference shaped like every other tile pass's.
       pass.setStencilReference(TileSourceStencilPriority.reference(z) | (drawn.isFlat ? TileSourceStencilPriority.flatSurfaceBit : TileSourceStencilPriority.surfaceMaskBit));
-      this.drawRuns(pass, tile, indices, instances[i]!, quarters);
+      this.drawRuns(pass, tile, indices, instances[i]!, cells);
     });
   }
 
@@ -503,12 +506,16 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
       // view casts outside it too: the light projects along its own direction.
       const { x, y, z } = tile.tile;
       const [ox, oy, size] = ImmersiveMapProjection.flatTileOriginAndSize(x, y, z, placeIn.worldWrap, flatRenderState.pan, flatRenderState.renderMapSize);
-      const byQuarters = tile.geometry.quarterIndexStarts.length === 5;
-      let quarters = lifts === undefined ? visibleQuarters(cullingProjectionView, ox, oy, size, ceiling, drawn.quarters, byQuarters) : drawn.quarters;
       // The hole holds the longest shadow on the plane: a building lifted
       // by the relief may throw farther, down a slope, and always casts.
-      if (hole !== undefined && lifts === undefined) quarters = quartersOutsideDisc(ox, oy, size, quarters, byQuarters, hole.x, hole.y, hole.radius);
-      if (quarters === 0) continue;
+      const cells =
+        lifts !== undefined
+          ? drawn.cells
+          : cellsIn(drawn, (all, byQuarters) => {
+              const visible = visibleQuarters(cullingProjectionView, ox, oy, size, ceiling, all, byQuarters);
+              return hole === undefined ? visible : quartersOutsideDisc(ox, oy, size, visible, byQuarters, hole.x, hole.y, hole.radius);
+            });
+      if (isEmptyMask(cells)) continue;
       const select = (pipeline: GPURenderPipeline) => {
         if (pipeline !== selected) pass.setPipeline((selected = pipeline));
       };
@@ -519,7 +526,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
       if (draws !== boundDraws) pass.setBindGroup(1, (boundDraws = draws));
       if (indices.kind !== "none") {
         select(relief ? this.pipelines.casterRelief : this.pipelines.caster);
-        this.drawRuns(pass, tile, indices, record.instance, quarters);
+        this.drawRuns(pass, tile, indices, record.instance, cells);
       }
       if (fromAbove) continue;
       // The buildings models stand in for cast by their far faces alone, so
@@ -530,7 +537,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
       const back = this.casterHidden.indices(tile);
       if (indices.kind !== "whole" && back.kind !== "none") {
         select(relief ? this.pipelines.casterBackRelief : this.pipelines.casterBack);
-        this.drawRuns(pass, tile, back, record.instance, quarters);
+        this.drawRuns(pass, tile, back, record.instance, cells);
       }
     }
   }
@@ -563,17 +570,17 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
   }
 
   /**
-   * One draw a run of the quarters the placement draws, a whole tile in
+   * One draw a run of the cells the placement draws, a whole tile in
    * one: from the tile's own indices, or from its working buffer when the
    * frame leaves some buildings out.
    */
-  private drawRuns(pass: GPURenderPassEncoder, { buffer, geometry }: BuildingTile, indices: HiddenBuildingIndices, instance: number, quarters: number): void {
+  private drawRuns(pass: GPURenderPassEncoder, { buffer, geometry }: BuildingTile, indices: HiddenBuildingIndices, instance: number, cells: CellMask): void {
     pass.setVertexBuffer(0, buffer, geometry.vertexOffset, geometry.vertexByteCount);
     const working = indices.kind === "working" ? indices : undefined;
     pass.setIndexBuffer(working?.buffer ?? buffer, geometry.indexFormat);
     const indexCount = working?.indexCount ?? geometry.indexCount;
     const firstIndex = working === undefined ? geometry.firstIndex : 0;
-    for (const [start, end] of quarterRuns(working?.quarterStarts ?? geometry.quarterIndexStarts, [0, indexCount], quarters)) {
+    for (const [start, end] of cellRuns(working?.cellStarts ?? geometry.cellIndexStarts, [0, indexCount], cells)) {
       const count = Math.min(end, indexCount) - start;
       if (count > 0) pass.drawIndexed(count, 1, firstIndex + start, 0, instance);
     }
@@ -593,4 +600,11 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
     }
     return group;
   }
+}
+
+/** Of the cells a placement draws, the ones in the quarters `left` leaves of it. A tile kept whole is asked about whole. */
+function cellsIn({ cells, tile }: DrawnTile, left: (quarters: number, byQuarters: boolean) => number): CellMask {
+  const quarters = quartersOfCells(cells);
+  const kept = left(quarters, tile.geometry.cellIndexStarts.length > 0);
+  return kept === quarters ? cells : cellMaskIntersection(cells, cellsOfQuarters(kept));
 }

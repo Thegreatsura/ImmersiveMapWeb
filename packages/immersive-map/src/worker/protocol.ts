@@ -3,6 +3,7 @@
 
 /** Messages between the map's loader and its tile workers. */
 
+import type { PreparedBuildingTile } from "../buildings/building-tile-format.ts";
 import type { BuildingTileAnswer, BuildingTileWorkerSource } from "../buildings/building-tile-loader.ts";
 import type { GroundReliefEncoding } from "../configuration/terrain-source.ts";
 import type { SystemGlyph, SystemGlyphPicture } from "../labels/glyphs/system-glyph.ts";
@@ -44,13 +45,16 @@ export interface WorkerSetup {
 export type DirectorySource = "archive" | "overview";
 
 /**
- * A tile's prepared form: the arena (its GPU bytes) and its CPU metadata.
+ * A tile's prepared form: the arena (its GPU bytes), its CPU metadata, and
+ * the buildings and the models that came in the same tile.
  * With the system's glyphs the metadata carries `glyphTexts` too, the
  * pieces of text the tile's glyphs name by number (`system-glyph.ts`).
  */
 export interface PreparedTilePayload {
   arena: ArrayBuffer;
   meta: unknown;
+  /** `undefined` for a tile with neither, and for one whose part of them cannot be read. */
+  buildings?: PreparedBuildingTile | undefined;
 }
 
 export type ToWorker =
@@ -59,14 +63,15 @@ export type ToWorker =
   /** A range of an archive's index the worker asked for, or why there is none (`ArchiveFailure.failure`). */
   | { type: "directory"; request: number; bytes: Uint8Array<ArrayBuffer>; etag: string | undefined }
   | { type: "directoryError"; request: number; failure: ArchiveFailure["failure"] }
-  | { type: "disk"; id: number; tile: Tile }
+  /** `local` for a tile whose buildings and models the app gave: they take the place of the tile's own. */
+  | { type: "disk"; id: number; tile: Tile; local?: LocalTile | undefined }
   | { type: "download"; id: number; tile: Tile }
-  | { type: "prepare"; id: number; tile: Tile; handle: number; etag: string | undefined }
+  | { type: "prepare"; id: number; tile: Tile; handle: number; etag: string | undefined; local?: LocalTile | undefined }
   | { type: "release"; handle: number }
   | { type: "remove"; tile: Tile }
   /** A terrain tile at `url` (the template already filled in), decoded by `encoding`. `source` names its template for the console. */
   | { type: "terrain"; id: number; tile: Tile; url: string; encoding: GroundReliefEncoding; source: string }
-  /** Where the building tiles are read from now on, `undefined` for nowhere. `revalidates` for a source that may have changed: it is asked past what was answered before. */
+  /** Where the closer building tiles are read from now on, `undefined` for nowhere. `revalidates` for a source that may have changed: it is asked past what was answered before. */
   | { type: "buildingSource"; source: BuildingTileWorkerSource | undefined; revalidates?: boolean }
   /** `local` for a tile the app gave, parsed in place of the source's. */
   | { type: "building"; id: number; tile: Tile; held?: HeldVersionedTile | undefined; local?: LocalTile | undefined }

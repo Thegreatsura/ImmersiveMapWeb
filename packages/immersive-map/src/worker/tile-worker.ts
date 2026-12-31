@@ -11,22 +11,26 @@
  * Wasm parser and saves the result. A download keeps its bytes here under a
  * handle until the CPU stage of the same tile takes them, so the bytes never
  * cross to the main thread. Prepared tiles go back as transferred buffers.
+ * A tile's buildings and models come in its own bytes: the parse cuts that
+ * part out, the disk keeps it as it came, and it is parsed and decoded each
+ * time the tile is loaded, so a tile the app gave in its place and what is
+ * read of the models need no other entry (`buildingsOf`).
  * The relief's terrain tiles are fetched and decoded here too (in Wasm),
- * their heights sent back as transferred half floats, and the building tiles
- * are loaded and parsed here, the models they carry decoded with them
- * (`BuildingTileLoader`).
+ * their heights sent back as transferred half floats, and the tiles of the
+ * closer buildings are loaded and parsed here, the models they carry decoded
+ * with them (`BuildingTileLoader`).
  */
 
 import init, { Archive, buildingTileModels, decodeBuildingTileModels, decodeTerrainTile, glyphDistanceField, LocateKind, TileParser as TileParser_ } from "../wasm/worker_wasm/worker_wasm.js";
-import { preparedBuildingTileBuffers } from "../buildings/building-tile-format.ts";
-import { buildingTileDatabaseName, BuildingTileLoader, type BuildingTileModelsReader, buildingTileNamespace, type BuildingTileWorkerSource, type KeptBuildingTileMeta } from "../buildings/building-tile-loader.ts";
-import { buildingTileZooms } from "../buildings/building-tile-zooms.ts";
+import { type PreparedBuildingTile, preparedBuildingTileBuffers } from "../buildings/building-tile-format.ts";
+import { buildingTileDatabaseName, BuildingTileLoader, parseBuildingPart, type BuildingTileModelsReader, buildingTileNamespace, type BuildingTileWorkerSource, type KeptBuildingTileMeta } from "../buildings/building-tile-loader.ts";
+import { closerBuildingZoom } from "../buildings/building-tile-zooms.ts";
 import type { SystemGlyph } from "../labels/glyphs/system-glyph.ts";
 import type { ModelTileMeta } from "../scene-models/model-tiles/model-tile-format.ts";
 import { type ArchiveDirectoryReader, ArchiveFailure, type ArchiveModule, type ArchiveRange, PMTilesArchiveClient } from "../tile/loading/archive-client.ts";
 import { TileArchiveVersion } from "../tile/loading/archive-version.ts";
 import type { LocalTile } from "../tile/loading/local-tiles.ts";
-import { openPreparedTileDatabase, PreparedTileDiskCache } from "../tile/loading/prepared-tile-cache.ts";
+import { openPreparedTileDatabase, preparedTileEntryVersion, PreparedTileDiskCache } from "../tile/loading/prepared-tile-cache.ts";
 import { TileAddressClient } from "../tile/loading/tile-address-client.ts";
 import { type HeldVersionedTile, VersionedTileSource } from "../tile/loading/versioned/versioned-tile-source.ts";
 import { TileDownloader } from "../tile/loading/tile-downloader.ts";
@@ -41,9 +45,16 @@ declare const self: DedicatedWorkerGlobalScope;
 /** The overview covers tile zooms 0 to 7. */
 const OVERVIEW_MAXIMUM_ZOOM = 7;
 
+/** A tile parsed: its ground, and the part of its bytes with its buildings and models. */
+interface ParsedMapTile {
+  readonly arena: ArrayBuffer;
+  readonly meta: unknown;
+  readonly buildings: ArrayBuffer | undefined;
+}
+
 /** The parse stage: the bytes of one tile to its prepared form. */
 interface TileParser {
-  parse(bytes: Uint8Array, tile: Tile): PreparedTilePayload;
+  parse(bytes: Uint8Array, tile: Tile): ParsedMapTile;
 }
 
 /**
@@ -58,13 +69,14 @@ class ArenaParser implements TileParser {
     private readonly systemGlyphs: boolean,
   ) {}
 
-  parse(bytes: Uint8Array, tile: Tile): PreparedTilePayload {
+  parse(bytes: Uint8Array, tile: Tile): ParsedMapTile {
     const parsed = this.parser.parse(bytes, tile.z, tile.x, tile.y);
     const arena = parsed.takeArena();
     const meta = JSON.parse(parsed.meta) as Record<string, unknown>;
     if (this.systemGlyphs) meta.glyphTexts = parsed.takeGlyphTexts();
+    const buildings = parsed.takeBuildings();
     parsed.free();
-    return { arena: arena.buffer as ArrayBuffer, meta };
+    return { arena: arena.buffer as ArrayBuffer, meta, buildings: buildings?.buffer as ArrayBuffer | undefined };
   }
 }
 
@@ -156,7 +168,7 @@ async function initialize(setup: WorkerSetup): Promise<State> {
     const { namespace, byteQuota, timeToLive, sourceRevision } = setup.cache;
     const db = await openPreparedTileDatabase();
     // The arena format, what the style bakes and how the text is laid out are part of the cache's identity: another revision is another namespace.
-    const c = new PreparedTileDiskCache<unknown>(db, `${namespace}/format-${parser.formatVersion}/style-${parser.styleRevision}/text-${parser.textRevision}`, { byteQuota, timeToLive });
+    const c = new PreparedTileDiskCache<unknown>(db, `${namespace}/entry-${preparedTileEntryVersion}/format-${parser.formatVersion}/style-${parser.styleRevision}/text-${parser.textRevision}`, { byteQuota, timeToLive });
     cache = c;
     available = [...(await c.availableTiles()).entries()];
     // A local archive and tiles by address are not checked: they have no ETag.
@@ -177,7 +189,27 @@ function startArchiveCheckIfNeeded(s: State): void {
   );
 }
 
-async function readDisk(id: number, tile: Tile): Promise<void> {
+/**
+ * The buildings and the models of a map tile, parsed from the part of its
+ * bytes that holds them, or from the tile the app gave in its place. A part
+ * that cannot be read leaves the ground drawn without them.
+ */
+function buildingsOf(s: State, tile: Tile, part: ArrayBuffer | undefined, local: LocalTile | undefined): PreparedBuildingTile | undefined {
+  const bytes = local?.bytes ?? (part === undefined ? undefined : new Uint8Array(part));
+  if (bytes === undefined || bytes.byteLength === 0) return undefined;
+  try {
+    return parseBuildingPart(s.buildingParser, buildingTileModelsReader, bytes, tile)?.tile;
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.warn(`ImmersiveMap: the buildings of tile ${tile.z}/${tile.x}/${tile.y} cannot be read (${reason}). They are not drawn.`);
+    return undefined;
+  }
+}
+
+/** What a tile's buffers are handed over by. */
+const payloadBuffers = ({ arena, buildings }: PreparedTilePayload): ArrayBuffer[] => [arena, ...(buildings === undefined ? [] : preparedBuildingTileBuffers(buildings))];
+
+async function readDisk(id: number, tile: Tile, local: LocalTile | undefined): Promise<void> {
   const s = await state;
   if (!s.cache) {
     post({ type: "disk", id, prepared: undefined });
@@ -189,7 +221,8 @@ async function readDisk(id: number, tile: Tile): Promise<void> {
     post({ type: "disk", id, prepared: undefined });
     return;
   }
-  post({ type: "disk", id, prepared: { arena: entry.arena, meta: entry.meta } }, [entry.arena]);
+  const prepared: PreparedTilePayload = { arena: entry.arena, meta: entry.meta, buildings: buildingsOf(s, tile, entry.buildings, local) };
+  post({ type: "disk", id, prepared }, payloadBuffers(prepared));
 }
 
 let archiveDepthChecked = false;
@@ -231,7 +264,7 @@ async function download(id: number, tile: Tile, signal: AbortSignal): Promise<vo
   post({ type: "download", id, result: { ok: true, handle, etag: result.etag, bytes: bytes.length } });
 }
 
-async function prepare(id: number, tile: Tile, handle: number, etag: string | undefined): Promise<void> {
+async function prepare(id: number, tile: Tile, handle: number, etag: string | undefined, local: LocalTile | undefined): Promise<void> {
   const s = await state;
   const download = downloads.get(handle);
   downloads.delete(handle);
@@ -244,25 +277,27 @@ async function prepare(id: number, tile: Tile, handle: number, etag: string | un
   if (s.cache && etag) {
     const cached = await s.cache.get(tile, etag);
     if (cached) {
-      post({ type: "prepare", id, prepared: { arena: cached.arena, meta: cached.meta }, timings: { parse: 0 } }, [cached.arena]);
+      const prepared: PreparedTilePayload = { arena: cached.arena, meta: cached.meta, buildings: buildingsOf(s, tile, cached.buildings, local) };
+      post({ type: "prepare", id, prepared, timings: { parse: 0 } }, payloadBuffers(prepared));
       return;
     }
   }
   const start = performance.now();
-  let prepared: PreparedTilePayload;
+  let parsed: ParsedMapTile;
   try {
-    prepared = s.parser.parse(download.bytes, tile);
+    parsed = s.parser.parse(download.bytes, tile);
   } catch (error) {
     post({ type: "error", id, message: `parse failed: ${String(error)}` });
     return;
   }
+  const prepared: PreparedTilePayload = { arena: parsed.arena, meta: parsed.meta, buildings: buildingsOf(s, tile, parsed.buildings, local) };
   const parse = performance.now() - start;
   if (s.cache) {
     // The save keeps its own copy: the arena itself goes to the main thread.
-    const copy = prepared.arena.slice(0);
-    void s.cache.put(tile, { arena: copy, meta: prepared.meta, sourceETag: etag }).then(() => post({ type: "saved", tile }));
+    const copy = parsed.arena.slice(0);
+    void s.cache.put(tile, { arena: copy, meta: parsed.meta, buildings: parsed.buildings, sourceETag: etag }).then(() => post({ type: "saved", tile }));
   }
-  post({ type: "prepare", id, prepared, timings: { parse } }, [prepared.arena]);
+  post({ type: "prepare", id, prepared, timings: { parse } }, payloadBuffers(prepared));
 }
 
 /** A terrain image to its half floats in the worker's Wasm (crates/ground-relief): throws for an image it cannot read. */
@@ -283,10 +318,10 @@ async function terrain(id: number, message: Extract<ToWorker, { type: "terrain" 
   post({ type: "terrain", id, result }, result.kind === "heights" ? [result.halves.buffer] : []);
 }
 
-/** The loader of the building tiles' current source, `undefined` for a map without one. */
+/** The loader of the closer building tiles' current source, `undefined` for a map without one. */
 let buildings: Promise<BuildingTileLoader | undefined> = Promise.resolve(undefined);
 
-/** The models a building tile carries, read and decoded by the Wasm (crates/worker-wasm, `models.rs`). */
+/** The models a tile carries, read and decoded by the Wasm (crates/worker-wasm, `models.rs`). */
 const buildingTileModelsReader: BuildingTileModelsReader = {
   modelsOf: (tile) => buildingTileModels(tile) as Uint8Array<ArrayBuffer> | undefined,
   decode: (models, { z, x, y }) => {
@@ -316,13 +351,12 @@ async function openBuildings({ source, base, requestHeaders, identity, diskCache
     // No time to live: an entry goes by the quota, or when its source has another tile.
     if (db !== undefined) cache = new PreparedTileDiskCache(db, buildingTileNamespace(identity, formatVersion, parser.styleRevision), { byteQuota: diskCacheSizeInBytes, timeToLive: Infinity });
   }
-  const { coarsest, deepest } = buildingTileZooms;
   const origin =
     "archiveURL" in source
       ? { archive: new PMTilesArchiveClient(module, source.archiveURL, requestHeaders) }
       : {
-          addresses: new TileAddressClient({ template: source.tileURLTemplate, base, maximumZoom: deepest }, requestHeaders, revalidates),
-          hasZoom: (zoom: number) => zoom >= coarsest && zoom <= deepest,
+          addresses: new TileAddressClient({ template: source.tileURLTemplate, base, maximumZoom: closerBuildingZoom }, requestHeaders, revalidates),
+          hasZoom: (zoom: number) => zoom === closerBuildingZoom,
         };
   return new BuildingTileLoader(new VersionedTileSource(origin, cache), parser, buildingTileModelsReader, formatVersion);
 }
@@ -375,13 +409,13 @@ self.onmessage = (event: MessageEvent<ToWorker>) => {
       directoryRequests.delete(message.request);
       break;
     case "disk":
-      run(message.id, () => readDisk(message.id, message.tile));
+      run(message.id, () => readDisk(message.id, message.tile, message.local));
       break;
     case "download":
       run(message.id, (signal) => download(message.id, message.tile, signal));
       break;
     case "prepare":
-      run(message.id, () => prepare(message.id, message.tile, message.handle, message.etag));
+      run(message.id, () => prepare(message.id, message.tile, message.handle, message.etag, message.local));
       break;
     case "terrain":
       run(message.id, (signal) => terrain(message.id, message, signal));

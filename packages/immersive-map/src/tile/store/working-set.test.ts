@@ -8,6 +8,7 @@
 import { describe, expect, test } from "vitest";
 import { inOwnSlot, type VisibleTile } from "../placement/place-tile.ts";
 import { type Tile, tileKey } from "../tile.ts";
+import { flatRingBand } from "../visibility/flat-ring-rules.ts";
 import { VisibleContentState } from "../visibility/visible-content-state.ts";
 import { TileWorkingSetStore } from "./tile-working-set-store.ts";
 import { TileWorkingSet, type TileWorkingSetFrame, type WorkingSetTile } from "./working-set.ts";
@@ -24,7 +25,7 @@ class RecordingLoader {
   }
 }
 
-const resident = (tile: Tile): WorkingSetTile => ({ tile, groundIsFlattened: true, keepsTreesByQuarters: false });
+const resident = (tile: Tile): WorkingSetTile => ({ tile, buildings: undefined, groundIsFlattened: true, keepsTreesByQuarters: false });
 const v = (x: number, y: number, z: number, worldWrap = 0): VisibleTile => ({ tile: { x, y, z }, worldWrap });
 const parent: Tile = { x: 8, y: 8, z: 4 };
 const targets = [v(16, 16, 5), v(17, 16, 5), v(16, 17, 5), v(17, 17, 5)];
@@ -36,6 +37,7 @@ function frame(coverageVersion: number, renderSurfaceMode: "flat" | "spherical" 
     transition: renderSurfaceMode === "flat" ? 1 : 0,
     presentation: daySettings.data.presentation,
     reliefActive: false,
+    wantsBeside: false,
   };
 }
 
@@ -127,5 +129,19 @@ describe("TileWorkingSet", () => {
     const after = workingSet.update(frame(1));
     expect(after.readyTilesCount).toBe(4);
     expect(loader.requests.at(-1)).toEqual([tileKey(TileWorkingSet.horizonBackdropTile)]);
+  });
+
+  test("where the models draw, the tiles beside the view are asked for after the ones in it", () => {
+    const { loader, workingSet } = makeWorkingSet();
+    const target = v(9904, 5120, 14);
+    const visibleContent = { ...VisibleContentState.make([0.6, 0.3], { tileX: 9904, tileY: 5120 }, [target], 14, 1), flatRingBands: [flatRingBand(14, 2, 1)] };
+    const without = { ...frame(1), visibleContent };
+    workingSet.update(without);
+    expect(loader.requests.at(-1)).toEqual([tileKey(target.tile), tileKey(TileWorkingSet.horizonBackdropTile)]);
+    workingSet.update({ ...without, wantsBeside: true });
+    const request = loader.requests.at(-1)!;
+    expect(request[0]).toBe(tileKey(target.tile));
+    expect(request).toHaveLength(1 + 8 + 1);
+    expect(request.at(-1)).toBe(tileKey(TileWorkingSet.horizonBackdropTile));
   });
 });

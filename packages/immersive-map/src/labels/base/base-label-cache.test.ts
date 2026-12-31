@@ -18,7 +18,7 @@ import { makeTileTextLabels } from "./tile-text-labels.ts";
 function sourceTile(x: number, y: number, z: number, keys: number[], priorities?: number[]): LabelSourceTile {
   const placementInputs: TextLabelPlacementInput[] = keys.map((key, index) => ({
     uv: [index, index],
-    buildingFeatureId: "0",
+    roofMetres: 0,
     key: String(key),
     sortKey: index,
     collisionPriority: priorities?.[index] ?? index,

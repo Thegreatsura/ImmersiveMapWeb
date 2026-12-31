@@ -9,19 +9,19 @@
  * within the labels' reach), its shrink for its distance and where it draws
  * in the render world.
  *
- * On the flat map a label naming a building is lifted onto its roof, as far
- * as the building drawn there has risen (`BuildingRoofCoverage`). On the
+ * On the flat map a label of a roof is lifted to its height, as far as the
+ * buildings drawn there have risen (`riseOver`). On the
  * globe and through the unroll the anchor follows the surface the tiles draw
  * (`GlobeUnrollMath`, the CPU mirror of globe.wgsl), cut and hidden by the
  * horizon of the unrolling sphere like the ground under it.
  */
 
-import type { BuildingRoofs } from "../../buildings/building-coverage.ts";
 import { ImmersiveMapProjection } from "../../geo/immersive-map-projection.ts";
 import type { GlobeUniform } from "../../globe/globe-uniform.ts";
 import { cutClearanceOf, horizonAlphaOf, worldPositionInto } from "../../globe/globe-unroll-math.ts";
 import type { Mat4 } from "../../math/matrix.ts";
 import type { Vec3 } from "../../math/vec.ts";
+import type { Tile } from "../../tile/tile.ts";
 import { type BaseLabelCache, LabelFrameRecordLayout } from "./base-label-cache.ts";
 
 /** The per-label outputs of a projection, index-aligned with the working set. */
@@ -49,8 +49,10 @@ export interface LabelProjectionFrame {
 /** The flat map's frame: each tile slot's origin and size in render units, three per slot. */
 export interface FlatLabelProjectionFrame extends LabelProjectionFrame {
   readonly slotOrigins: Float64Array;
-  /** The roofs of the buildings the frame draws. */
-  readonly roofs: BuildingRoofs;
+  /** How far the buildings the frame draws over a tile have risen, 0 to 1 (`BuildingExtrusionSubsystem.riseOver`): asked once a tile. */
+  readonly riseOver: (tile: Tile) => number;
+  /** World units a metre of a building is drawn at (`buildingUnitsPerMetre`). */
+  readonly roofUnitsPerMetre: number;
   /**
    * The ground relief's lift under a point of a tile, in world units
    * (`GroundReliefTileLift`), `undefined` on the plane: the relief under the
@@ -88,11 +90,11 @@ export function projectFlatLabels(cache: BaseLabelCache, frame: FlatLabelProject
   const uv = cache.uv;
   const slots = cache.tileSlots;
   const tiles = cache.tiles;
-  const buildings = cache.buildingFeatureIds;
+  const roofMetres = cache.roofMetres;
   const origins = frame.slotOrigins;
   const slotCount = origins.length / 3;
-  // A frame without buildings asks no label for its roof.
-  const roofs = frame.roofs.isEmpty ? undefined : frame.roofs;
+  // World units a metre of roof stands at over each slot's tile, NaN until a label asks.
+  const roofUnits = new Float64Array(slotCount).fill(NaN);
   const groundLift = frame.groundLift;
   const count = cache.labelCount;
   for (let s = 0; s + 1 < spans.length; s += 2) {
@@ -114,9 +116,11 @@ export function projectFlatLabels(cache: BaseLabelCache, frame: FlatLabelProject
       const y = origins[slot * 3 + 1]! + (1 - v) * size;
       // The relief under the label lifts it, roof or ground.
       let z = groundLift === undefined ? 0 : groundLift(tiles[index * 3]!, tiles[index * 3 + 1]!, tiles[index * 3 + 2]!, u, v);
-      // The roof is in the tile's 4096 units, the extrusion mesh's scale.
-      const building = buildings[index]!;
-      if (building !== 0n && roofs !== undefined) z += (roofs.roofOfLabel(building, tiles[index * 3]!, tiles[index * 3 + 1]!, tiles[index * 3 + 2]!, u, v) * size) / 4096;
+      const roof = roofMetres[index]!;
+      if (roof > 0) {
+        if (Number.isNaN(roofUnits[slot]!)) roofUnits[slot] = frame.roofUnitsPerMetre * frame.riseOver({ z: tiles[index * 3]!, x: tiles[index * 3 + 1]!, y: tiles[index * 3 + 2]! });
+        z += roof * roofUnits[slot]!;
+      }
       const cx = m[0]! * x + m[4]! * y + m[8]! * z + m[12]!;
       const cy = m[1]! * x + m[5]! * y + m[9]! * z + m[13]!;
       const cw = m[3]! * x + m[7]! * y + m[11]! * z + m[15]!;

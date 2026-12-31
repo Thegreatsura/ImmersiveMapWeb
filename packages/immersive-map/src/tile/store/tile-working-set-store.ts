@@ -35,6 +35,12 @@ export interface TileWorkingSetStoreOptions<R extends ResidentTile> {
    * the caller allocated for it. 0 when left out.
    */
   readonly byteSize?: (resident: R) => number;
+  /**
+   * Whether a resident tile is what the demand wants now: one put together
+   * with what has changed since is drawn on and asked for again
+   * (`residentsMayBeOutdated`). Every one is when left out.
+   */
+  readonly isCurrent?: (resident: R) => boolean;
   /** Receives every insert, release, lookup and clear, for a tile trace. */
   readonly trace?: (event: TileStoreTraceEvent) => void;
 }
@@ -70,6 +76,7 @@ export class TileWorkingSetStore<R extends ResidentTile> {
   static readonly pinnedWorldCoverMaxZoomLevel = pinnedWorldCoverMaxZoomLevel;
 
   private readonly byteSize: (resident: R) => number;
+  private readonly isCurrent: (resident: R) => boolean;
   private readonly trace: ((event: TileStoreTraceEvent) => void) | undefined;
   private readonly residents = new Map<string, R>();
   /**
@@ -99,12 +106,14 @@ export class TileWorkingSetStore<R extends ResidentTile> {
 
   constructor(options: TileWorkingSetStoreOptions<R> = {}) {
     this.byteSize = options.byteSize ?? (() => 0);
+    this.isCurrent = options.isCurrent ?? (() => true);
     this.trace = options.trace;
   }
 
   /**
    * Changes on every mutation that can affect a demanded tile's readiness:
-   * insert, memory-warning release, full clear. Together with the coverage
+   * insert, memory-warning release, full clear, and what the tiles are put
+   * together with (`residentsMayBeOutdated`). Together with the coverage
    * version it forms the demand pipeline's dirty-gate key. Releases
    * performed by `updateDemandedTiles` do not bump it: they touch only tiles
    * the demand pass that triggered them already stopped asking about, so
@@ -253,12 +262,18 @@ export class TileWorkingSetStore<R extends ResidentTile> {
 
   /**
    * Residency without the lookup trace, for the per-frame checks that would
-   * drown the log with a trace event each. A stale tile is not counted: the
-   * demand wants its fresh replacement.
+   * drown the log with a trace event each. A stale tile and an outdated one
+   * are not counted: the demand wants a fresh replacement.
    */
   contains(key: Tile): boolean {
     const stringKey = tileKey(key);
-    return this.residents.has(stringKey) && !this.stale.has(stringKey);
+    const resident = this.residents.get(stringKey);
+    return resident !== undefined && !this.stale.has(stringKey) && this.isCurrent(resident);
+  }
+
+  /** What `isCurrent` compares with has changed: the demand asks about every tile again. */
+  residentsMayBeOutdated(): void {
+    this.mutationVersion += 1;
   }
 
   /** The resident tile under `key`, traced as a lookup. */

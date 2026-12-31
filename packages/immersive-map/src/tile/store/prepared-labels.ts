@@ -52,8 +52,8 @@ export interface PreparedLabelTextStyle extends Omit<LabelAppearance, "fillColor
 export interface TextLabelPlacementInput {
   /** The anchor as a share of the tile, (0, 0) at its north-west corner. */
   readonly uv: readonly [number, number];
-  /** The building the label names, its feature id (a u64 as a decimal string): the label stands on its roof. "0" for a label on the ground. */
-  readonly buildingFeatureId: string;
+  /** The height of the roof the label stands on, in metres (the tile's `roof_height`), 0 for a label on the ground. */
+  readonly roofMetres: number;
   /** The label's identity across tiles and zooms, a u64 as a decimal string. */
   readonly key: string;
   readonly sortKey: number;

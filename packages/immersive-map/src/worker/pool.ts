@@ -22,13 +22,14 @@
  *
  * The workers fetch and decode the relief's terrain tiles too
  * (`loadTerrain`): a terrain tile goes to a worker by its own address, as
- * it shares nothing with its neighbours. The building tiles load and parse
- * in them the same way (`loadBuilding`), the models they carry with them.
+ * it shares nothing with its neighbours. The tiles of the closer buildings
+ * load and parse in them the same way (`loadBuilding`), the models they carry
+ * with them. The buildings of the map's own tiles come with those.
  */
 
 import type { BuildingTileAnswer, BuildingTileWorkerSource } from "../buildings/building-tile-loader.ts";
 import type { SystemGlyph, SystemGlyphPicture } from "../labels/glyphs/system-glyph.ts";
-import type { LocalTile } from "../tile/loading/local-tiles.ts";
+import type { LocalTile, LocalTilesSource } from "../tile/loading/local-tiles.ts";
 import type { HeldVersionedTile } from "../tile/loading/versioned/versioned-tile-source.ts";
 import type { DownloadOutcome, MaterializeOutcome, PrepareOutcome, TileLoadPipeline, TileParseLayerTiming } from "../tile/loading/tile-loader.ts";
 import { type TerrainLoadRequest, type TerrainLoadResult, terrainTileURL } from "../tile/relief/store/terrain-fetch.ts";
@@ -50,8 +51,14 @@ type Pending = { resolve: (message: FromWorker) => void; reject: (error: Error) 
 export class WorkerTilePipeline implements TileLoadPipeline<DownloadHandle> {
   readonly hasPreparedDiskCache: boolean;
   readonly ready: Promise<void>;
-  /** Turns a prepared tile into GPU state, on the main thread. */
-  materialize: (tile: Tile, prepared: PreparedTilePayload) => MaterializeOutcome = () => "allocationOrStoreFailed";
+  /**
+   * Turns a prepared tile into GPU state, on the main thread, over a few
+   * frames for a large one. `localTag` names the tile the app gave for its
+   * buildings. Rejects once `signal` aborts, with nothing left on the GPU.
+   */
+  materialize: (tile: Tile, prepared: PreparedTilePayload, signal: AbortSignal, localTag: string | undefined) => MaterializeOutcome | Promise<MaterializeOutcome> = () => "allocationOrStoreFailed";
+  /** The tiles the app gave in place of the buildings and the models of the map's own (`ImmersiveMap.setLocalTiles`), `undefined` for a map that stands no buildings. */
+  localBuildings: LocalTilesSource | undefined;
   onParsed: ((tile: Tile, timings: { parse: number }) => void) | undefined;
   /** The archive's deepest zoom as a worker read it from the header. */
   onArchiveDepth: ((maxZoom: number) => void) | undefined;
@@ -161,11 +168,12 @@ export class WorkerTilePipeline implements TileLoadPipeline<DownloadHandle> {
   }
 
   async readDisk(tile: Tile, signal: AbortSignal): Promise<MaterializeOutcome | undefined> {
-    const answer = await this.call(tile, (id) => ({ type: "disk", id, tile }), signal);
+    const local = this.localBuildings?.tile(tile);
+    const answer = await this.call(tile, (id) => ({ type: "disk", id, tile, ...(local === undefined ? {} : { local }) }), signal);
     if (answer.type !== "disk" || !answer.prepared) return undefined;
     await this.landing;
     signal.throwIfAborted();
-    return this.materialize(tile, answer.prepared);
+    return this.materialize(tile, answer.prepared, signal, local?.tag);
   }
 
   removeDiskEntry(tile: Tile): void {
@@ -188,8 +196,9 @@ export class WorkerTilePipeline implements TileLoadPipeline<DownloadHandle> {
     onParsed?: (layerTimings: readonly TileParseLayerTiming[]) => void,
   ): Promise<PrepareOutcome> {
     let answer: FromWorker;
+    const local = this.localBuildings?.tile(tile);
     try {
-      answer = await this.call(tile, (id) => ({ type: "prepare", id, tile, handle: download.handle.handle, etag: download.etag }), signal);
+      answer = await this.call(tile, (id) => ({ type: "prepare", id, tile, handle: download.handle.handle, etag: download.etag, ...(local === undefined ? {} : { local }) }), signal);
     } catch (error) {
       if (signal.aborted) throw error;
       return { ok: false, reason: "parseFailed" };
@@ -200,7 +209,7 @@ export class WorkerTilePipeline implements TileLoadPipeline<DownloadHandle> {
     await this.landing;
     // A new worker pool may have taken over while the GPU pipelines loaded.
     signal.throwIfAborted();
-    return { ok: true, materialize: this.materialize(tile, answer.prepared) };
+    return { ok: true, materialize: await this.materialize(tile, answer.prepared, signal, local?.tag) };
   }
 
   /**
@@ -219,13 +228,13 @@ export class WorkerTilePipeline implements TileLoadPipeline<DownloadHandle> {
     return answer.result;
   }
 
-  /** Where the building tiles asked for from now on are read, `undefined` for nowhere. */
+  /** Where the closer building tiles asked for from now on are read, `undefined` for nowhere. */
   setBuildingSource(source: BuildingTileWorkerSource | undefined, revalidates = false): void {
     for (const worker of this.workers) worker.postMessage({ type: "buildingSource", source, ...(revalidates ? { revalidates } : {}) } satisfies ToWorker);
   }
 
   /**
-   * A building tile, read and parsed by a worker. A tile's loads all go to
+   * A tile of the closer buildings, read and parsed by a worker. A tile's loads all go to
    * one worker, which knows whether the source has answered for it in this
    * session. One the app gave (`local`) is parsed as it is. Rejects when the worker is gone.
    */

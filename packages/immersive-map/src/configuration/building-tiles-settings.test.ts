@@ -52,10 +52,14 @@ describe("the building tiles' settings", () => {
     expect(planSettingsApplication(daySettings, daySettings.modelPartLimits({})).changedDomains.size).toBe(0);
   });
 
-  test("another source applies to the open map", () => {
-    const plan = planSettingsApplication(daySettings, daySettings.buildingTiles(null));
+  test("another source applies to the open map, and buildings or none prepares the map's tiles again", () => {
+    const plan = planSettingsApplication(daySettings, daySettings.buildingTiles({ tileURLTemplate: template }));
     expect([...plan.changedDomains]).toEqual(["buildingTiles"]);
-    expect(plan.requiresRendererRecreation).toBe(false);
     expect([...plan.actions]).toEqual(["liveApply"]);
+    for (const [from, to] of [[daySettings, daySettings.buildingTiles(null)], [daySettings.buildingTiles(null), daySettings]] as const) {
+      const other = planSettingsApplication(from, to);
+      expect(other.requiresRendererRecreation).toBe(false);
+      expect([...other.actions]).toEqual(["invalidateCaches", "rebuildPreparedData"]);
+    }
   });
 });

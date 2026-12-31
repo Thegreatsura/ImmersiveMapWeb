@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
+import { type CellMask, cellMaskKey } from "../buildings/building-tile-cells.ts";
 import type { GroundReliefShadowSignature } from "../tile/relief/frame/ground-relief-frame.ts";
 import { type ShadowCascadeSlot, shadowCascadeSlots } from "./shadow-cascade-atlas.ts";
 import type { ShadowFrameState } from "./shadow-frame-state.ts";
@@ -319,7 +320,7 @@ export class ShadowMapReuseController {
    * Every building caster the frame rasterizes: the placements it draws
    * buildings for. A caster is its resident tile object (a re-parse of the
    * same coordinates is a new object, and so a new caster), the slot it
-   * draws in, the world copy, the quarters it casts from and its rise step
+   * draws in, the world copy, the cells it casts from and its rise step
    * (`casterKey`).
    */
   static casterKeys(placements: readonly ShadowCasterKeyPlacement[]): Set<string> {
@@ -330,13 +331,13 @@ export class ShadowMapReuseController {
 
   /**
    * One caster's key: its resident tile object, the slot it draws in, the
-   * world copy, the quarters it casts from, and the step of its rise it
+   * world copy, the cells it casts from, and the step of its rise it
    * casts at (`riseStep`, 1 for a building at full height). A caster rising
    * a step is the same caster grown (`addedCasters`).
    */
   static casterKey(placement: ShadowCasterKeyPlacement): string {
     const t = placement.placeIn.tile;
-    return `${objectIdentity(placement.resident)}|${t.z}/${t.x}/${t.y}|${placement.placeIn.worldWrap}|${placement.quarters}|${placement.riseStep ?? 1}`;
+    return `${objectIdentity(placement.resident)}|${t.z}/${t.x}/${t.y}|${placement.placeIn.worldWrap}|${cellMaskKey(placement.cells)}|${placement.riseStep ?? 1}`;
   }
 
   /** Where the caster of a key stands: its slot and world copy. */
@@ -351,7 +352,8 @@ export class ShadowMapReuseController {
 export interface ShadowCasterKeyPlacement {
   readonly resident: object;
   readonly placeIn: { readonly tile: { readonly x: number; readonly y: number; readonly z: number }; readonly worldWrap: number };
-  readonly quarters: number;
+  /** The cells the tile casts from (building-tile-cells.ts): one that leaves a finer tile some of its ground is another caster. */
+  readonly cells: CellMask;
   /** The step of its rise the caster casts at, 1 (the default) at full height. */
   readonly riseStep?: number;
 }

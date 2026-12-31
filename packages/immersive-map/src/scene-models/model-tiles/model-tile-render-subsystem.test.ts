@@ -3,7 +3,7 @@
 
 // The model tiles' subsystem over the building tiles a frame places and a
 // device that draws nothing: a tile in one draw, the cells of it a camera
-// at its edge sees and the quarters a tile standing in for finer ones
+// at its edge sees and the models a tile partly under finer ones
 // keeps, what it draws with some of its models hidden, and the parts of its
 // houses within a frame's limits.
 
@@ -17,6 +17,7 @@ import type { FrameContext } from "../../render/frame-engine.ts";
 import type { VisibleTile } from "../../tile/placement/place-tile.ts";
 import type { StandingFrame } from "../../tile/subsystems/standing-frame.ts";
 import type { Tile } from "../../tile/tile.ts";
+import { allCells, cellsOfQuarters } from "../../buildings/building-tile-cells.ts";
 import { quartersAll } from "../../tile/tile-quarters.ts";
 import type { ModelPipelines } from "../pipelines/model-pipelines.ts";
 import { HiddenModelTileModels } from "./model-tile-hiding.ts";
@@ -32,9 +33,9 @@ const positionMatrix = [4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 100, 0, 0, 0, 0, 1];
 
 /** Three models of 2, 3 and 4 triangles, one after another in the index buffer: the first and the last of one id. */
 const table = [
-  { id: "way/1", firstIndex: 0, indexCount: 6 },
-  { id: "way/2", firstIndex: 6, indexCount: 9 },
-  { id: "way/1", firstIndex: 15, indexCount: 12 },
+  { id: "way/1", firstIndex: 0, indexCount: 6, buildingCell: 32 },
+  { id: "way/2", firstIndex: 6, indexCount: 9, buildingCell: 48 },
+  { id: "way/1", firstIndex: 15, indexCount: 12, buildingCell: 0 },
 ];
 
 /**
@@ -57,13 +58,13 @@ const objectTable = [
   { id: "pier", firstIndex: 15, indexCount: 12, firstVertex: 20, firstShadowIndex: 6, shadowIndexCount: 9 },
 ];
 
-type TableModel = { id: string; firstIndex: number; indexCount: number; firstVertex?: number; firstShadowIndex?: number; shadowIndexCount?: number };
+type TableModel = { buildingCell?: number; id: string; firstIndex: number; indexCount: number; firstVertex?: number; firstShadowIndex?: number; shadowIndexCount?: number };
 
 function makeMesh(models: readonly TableModel[] = table, grid: readonly ModelTileCell[] = []): ModelTileMesh {
   const { device } = makeFakeDevice();
   const buffer = () => device.createBuffer({ size: 16, usage: 0 });
   const bounds = { boundsMinimum: [0, 0, 0] as const, boundsMaximum: [4096, 4096, 100] as const };
-  const meta = { zoom: tile.z, x: tile.x, y: tile.y, indexCount: 27, positionMatrix, ...bounds, cellsPerSide: 2, cells: grid, models: models.map((model) => ({ ...model, ...bounds })) };
+  const meta = { zoom: tile.z, x: tile.x, y: tile.y, indexCount: 27, positionMatrix, ...bounds, cellsPerSide: 2, cells: grid, models: models.map((model) => ({ buildingCell: 0, ...model, ...bounds })) };
   const shadow = models === objectTable ? { vertexBuffer: buffer(), indexBuffer: buffer(), indexCount: 15 } : undefined;
   return new ModelTileMesh(meta as unknown as ModelTileMeta, buffer(), buffer(), shadow);
 }
@@ -87,7 +88,7 @@ function makePartMesh(models: readonly TableModel[] = partTable, parts = tilePar
   const { device } = makeFakeDevice();
   const buffer = () => device.createBuffer({ size: 16, usage: 0 });
   const bounds = { boundsMinimum: [0, 0, 0] as const, boundsMaximum: [4096, 4096, 100] as const };
-  const meta = { zoom: at.z, x: at.x, y: at.y, indexCount: 27, positionMatrix, ...bounds, cellsPerSide: 2, cells, models: models.map((model) => ({ ...model, ...bounds })) } as unknown as ModelTileMeta;
+  const meta = { zoom: at.z, x: at.x, y: at.y, indexCount: 27, positionMatrix, ...bounds, cellsPerSide: 2, cells, models: models.map((model) => ({ buildingCell: 0, ...model, ...bounds })) } as unknown as ModelTileMeta;
   const empty = new Uint8Array(0);
   const load = ModelTilePartLoad.of({ ...parts, vertices: empty, indices: empty, storage: empty }, meta);
   const shadow = models.some((model) => (model.shadowIndexCount ?? 0) > 0) ? { vertexBuffer: buffer(), indexBuffer: buffer(), indexCount: 6 } : undefined;
@@ -139,7 +140,8 @@ function makeScene(mesh: ModelTileMesh | undefined, options: { tiles?: readonly 
       cameraEye: [0, 0, size],
       projectionView,
       timeSeconds: time,
-      placements: !isPlaced ? [] : visibleTiles.map((placeIn) => ({ placeIn, quarters, tile: { models: mesh } })),
+      placements: !isPlaced ? [] : visibleTiles.map((placeIn) => ({ placeIn, cells: quarters === quartersAll ? allCells : cellsOfQuarters(quarters), tile: { models: mesh } })),
+      besidePlacements: [],
       standingBuildings: [],
     }),
     state,
@@ -265,7 +267,9 @@ describe("the cells of a tile", () => {
 
   test("a tile whose cells do not cut it into triangles draws whole", () => {
     const broken = cells.map((cell, i) => (i === 1 ? { ...cell, firstIndex: 7 } : cell));
-    const scene = standing(makeMesh(table, broken), { quarters: southWest });
+    const scene = standing(makeMesh(table, broken));
+    scene.projectionView[12] = 1.25;
+    scene.frame(4);
     expect(scene.counts("sceneModels")).toEqual([["tile", 0, 27]]);
   });
 });

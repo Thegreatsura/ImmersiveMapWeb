@@ -5,6 +5,7 @@
 // `TileMaximumZoomLevelSettingsTests` and `ImmersiveMapTileSourceSettingsTests`.
 
 import { describe, expect, test } from "vitest";
+import type { ImmersiveMapSettings } from "./immersive-map-settings.ts";
 import { TileArchiveDepths } from "../tile/loading/archive-depths.ts";
 import { tileSourceDepth, tileSourceRevision, workerTileSource } from "../tile/loading/tile-source.ts";
 import { applyTheme, protomapsBasemapMapStyle } from "../style/theme.ts";
@@ -51,7 +52,7 @@ describe("the tile source and the style", () => {
 
   test("the hosted archive is still read as an archive where it is asked for", () => {
     const value = settings.tileArchive(ImmersiveMapTilesService.tileArchiveURL);
-    expect(workerTileSource(value.tiles.network, page)).toBe("https://tiles.immersivemap.dev/20260922.pmtiles");
+    expect(workerTileSource(value.tiles.network, page)).toBe("https://tiles.immersivemap.dev/20261231.pmtiles");
   });
 
   test("an archive's depth is the one kept for it, and tiles by address come with theirs", () => {
@@ -149,6 +150,11 @@ describe("the tile maximum zoom level", () => {
     const resolved = value.resolvingArchiveDepth(14);
     expect(resolvedMaximumZoomLevel(resolved.tiles)).toBe(14);
     expect(planSettingsApplication(value, resolved).actions.has("rebuildPreparedData")).toBe(true);
+    // An archive with the closer buildings in it has no ground in its last zoom.
+    const depthOf = (of: ImmersiveMapSettings) => of.resolvingArchiveDepth(16).tiles.coverage.archiveMaximumZoomLevel;
+    expect(depthOf(value)).toBe(16);
+    expect(depthOf(settings.tileArchive(ImmersiveMapTilesService.tileArchiveURL))).toBe(15);
+    expect(depthOf(value.buildingTiles({ archiveURL: "https://tiles.example.com/planet.pmtiles" }))).toBe(15);
     const margin = planSettingsApplication(resolved, resolved.tileCoverage({ rasterBandMarginShare: 0.5 }));
     expect(margin.actions).toEqual(new Set(["liveApply"]));
   });

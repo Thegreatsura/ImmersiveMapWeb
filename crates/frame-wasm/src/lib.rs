@@ -4,8 +4,8 @@
 //! The per-frame logic the main thread runs in Wasm, where the measurements
 //! found it faster than TypeScript: the tile placement planner, the label
 //! collision solve, the pin collision layout, the frame's tile coverage and
-//! the tile grid's frame, which tiles of the buildings' and the models'
-//! pyramids it shows, what it does with the building tiles, which trees stand
+//! the tile grid's frame, which tiles of a pyramid of its own it shows, which
+//! buildings it draws over which ground, which trees stand
 //! where, and the bookkeeping of the atlas of the glyphs drawn
 //! as the map shows them. The logic is the `map-frame`,
 //! `map-visibility` and `text-layout` crates of ImmersiveMapCore, shared

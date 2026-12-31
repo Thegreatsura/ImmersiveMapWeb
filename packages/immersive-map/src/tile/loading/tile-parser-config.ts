@@ -10,6 +10,8 @@
  * cache's namespace (`preparedTileCacheNamespace`).
  */
 
+import { ImmersiveMapTilesService } from "../../configuration/tiles-service.ts";
+import { buildingTileSource } from "../../configuration/building-tiles-settings.ts";
 import type { ImmersiveMapSettings } from "../../configuration/immersive-map-settings.ts";
 import { type LabelFallbackPolicy, type LabelGlyphs, resolvedLabelGlyphs, resolvedLabelLanguage } from "../../configuration/label-settings.ts";
 import { clampedGroundFlatteningGrid, resolvedGroundFlatteningFromTileZoom, resolvedMaximumZoomLevel } from "../../configuration/tile-settings.ts";
@@ -30,6 +32,8 @@ export interface TileParseOptionsConfig {
   readonly groundReliefEnabled: boolean;
   readonly treeMinimumSourceZoom: number | null;
   readonly treeMaximumPerTile: number;
+  /** Whether the map stands buildings: a tile keeps the part of its bytes with them, and its trees stand off them. */
+  readonly buildingsEnabled: boolean;
 }
 
 /** The whole parser configuration (crates/worker-wasm `ParserConfig`). */
@@ -65,6 +69,7 @@ export function tileParseOptionsConfig(settings: ImmersiveMapSettings): TilePars
     groundReliefEnabled: tiles.groundRelief.isEnabled,
     treeMinimumSourceZoom: TreeCoveragePlanner.minimumSourceZoom(settings),
     treeMaximumPerTile: Math.max(settings.scene.trees.maximumPerTile, 0),
+    buildingsEnabled: buildingTileSource(settings.data.buildingTiles) !== null,
   };
 }
 
@@ -103,7 +108,7 @@ export function labelAtlasGlyphs(atlases: readonly LabelAtlasGlyphs[]): number[]
 /**
  * The prepared cache's namespace for a source and a parser configuration:
  * the archive or the tiles' addresses (the URL whole, and the names of the headers sent with it,
- * never their values, which are credentials), whether the overview is laid
+ * never their values, which are credentials, and the hosted tiles' revision), whether the overview is laid
  * in, and the configuration's fingerprint. The worker adds the arena format
  * and the style revision the Wasm parser reports. A tile parsed under one
  * namespace is never served to a map that wants another (the Swift
@@ -112,6 +117,10 @@ export function labelAtlasGlyphs(atlases: readonly LabelAtlasGlyphs[]): number[]
 export function preparedTileCacheNamespace(settings: ImmersiveMapSettings, archiveURL: string, config: TileParserConfig, overviewRevision = ""): string {
   const source = new StableFNV1aHasher().combineString(archiveURL);
   for (const field of Object.keys(settings.tiles.network.tileRequestHeaders).sort()) source.combineString(`header:${field}`);
+  // The hosted tiles' manual lever: a bump parses every one of them again
+  // under the same address.
+  const { tileURLTemplate, tileArchiveURL, contentRevision } = ImmersiveMapTilesService;
+  if (archiveURL === tileURLTemplate || archiveURL === tileArchiveURL) source.combineString(`revision:${contentRevision}`);
   const parse = new StableFNV1aHasher().combineString(JSON.stringify(config));
   // The overview's archive, when it is not the engine's own (`resolvedOverviewSource`).
   const overview = !settings.tiles.overview.isEnabled ? "0" : overviewRevision === "" ? "1" : `1a${new StableFNV1aHasher().combineString(overviewRevision).finalize().toString(16)}`;

@@ -89,7 +89,7 @@ function drawTrees(tile: Tile, options: { landed?: readonly TreeKind[]; zoom?: n
   const placement = { placeIn: { tile, worldWrap: 0 }, resident: { tile, gpu: treeTile(device, 40) }, quarters: quartersAll } as unknown as PlaceTile<FlatResidentTile>;
   const [x, y, size] = ImmersiveMapProjection.flatTileOriginAndSize(tile.x, tile.y, tile.z, 0, [0, 0], 1);
   const projectionView = new Float64Array([1 / size, 0, 0, 0, 0, 1 / size, 0, 0, 0, 0, 0, 0, -(x + size / 2) / size, -(y + size / 2) / size, 0.5, 1]);
-  const state: StandingFrameState = { visibleTiles: [], tileZoomLevel: 0, centerWorldMercator: [0.5, 0.5], groundPlacements: [], treePlacements: [placement], renderSurfaceMode: "flat", flatRenderState: { pan: [0, 0], renderMapSize: 1 }, cameraEye: [0, 0, 1], timeSeconds: 0, projectionView };
+  const state: StandingFrameState = { tileZoomLevel: 0, groundPlacements: [], placementVersion: 0, besideBuildings: [], treePlacements: [placement], renderSurfaceMode: "flat", flatRenderState: { pan: [0, 0], renderMapSize: 1 }, cameraEye: [0, 0, 1], timeSeconds: 0, projectionView };
   const theme = daySettings.data.mapStyle.theme;
   const frame = {
     bindGroup: () => ({}),
@@ -106,7 +106,6 @@ function drawTrees(tile: Tile, options: { landed?: readonly TreeKind[]; zoom?: n
     () => daySettings.data.scene.light,
     (kind) => themeTreePalette(theme, kind),
     () => state,
-    { sources: () => new Uint32Array(0), treesOffBuildings: () => undefined } as unknown as ConstructorParameters<typeof TreeSubsystem>[9],
   );
   const context = { planningZoom: zoom } as unknown as FrameContext;
   trees.update(context);

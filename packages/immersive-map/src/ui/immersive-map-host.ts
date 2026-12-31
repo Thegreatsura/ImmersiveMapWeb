@@ -71,7 +71,7 @@ export interface ImmersiveMapOptions extends ImmersiveMapRendererAppOptions {
 
 /**
  * How a refresh of the tiles the models come in ended
- * (`ImmersiveMap.refreshModelTiles`): `current` when every building tile in
+ * (`ImmersiveMap.refreshModelTiles`): `current` when every closer building tile in
  * view is as the server has it, and `incomplete` when some could not be read
  * and stay as they were.
  */
@@ -532,8 +532,11 @@ export class ImmersiveMap {
 
   /**
    * Reads the models again, for a server whose tiles may have changed. The
-   * models come in the building tiles (`ImmersiveMapSettings.buildingTiles`),
-   * so those are what is read, buildings and models together.
+   * closer building tiles are what is read (`ImmersiveMapSettings.buildingTiles`,
+   * zoom 16), buildings and models together. The map's own tiles, which
+   * carry the buildings and the models farther away, are kept as the map
+   * keeps its ground: they are not asked about again until the cache lets
+   * them go.
    * The tiles in view draw as they are until their new contents are on the
    * GPU, and give way to them between two frames, with no rise out of the
    * ground. Each is asked for by its ETag, so one that has not changed is an
@@ -545,7 +548,7 @@ export class ImmersiveMap {
    * headers in the settings refreshes the tiles as well, without a word of
    * when it is done.
    *
-   * Resolves once every building tile in view has its answer and the new ones
+   * Resolves once every closer building tile in view has its answer and the new ones
    * have been drawn: `current`, or `incomplete` when a tile could not be read
    * or the map was destroyed. A tile that could not be read stays and is
    * asked for again after a pause, or at once by another call. A call during
@@ -572,12 +575,14 @@ export class ImmersiveMap {
 
   /**
    * Draws tiles of the app's own in place of the ones the source has at the
-   * same addresses: the building tiles' (`buildingTiles`), of the same format.
-   * Such a tile may carry the models of its place, as the source's do. For a
+   * same addresses, zooms 11 to 16: its buildings and models
+   * (`ImmersiveMapBuildingTileSource` for the format) take the place of the
+   * ones the map's own tile carries, whose ground and names stay, and at zoom
+   * 16 of the closer building tile. For a
    * page that puts a tile together itself and shows it before its server has
    * it. The models have no tiles of their own, so `models` is read by nothing:
-   * it stays for the pages written before the models came in the building
-   * tiles.
+   * it stays for the pages written before the models came with the
+   * buildings.
    *
    * The tiles given take the place of all those given before. An address no
    * longer given is the source's again. What is drawn at an address stays
@@ -585,8 +590,8 @@ export class ImmersiveMap {
    * tiles stay through a change of the settings and a refresh, and are not
    * kept on disk. A map without a source of buildings draws none of them.
    *
-   * To go over to the server's own tiles without the old ones in between,
-   * have them read anew first:
+   * To go over to the server's own closer tiles without the old ones in
+   * between, have them read anew first:
    *
    * ```ts
    * await map.setLocalTiles({ buildings: [{ z: 16, x, y, bytes }] });

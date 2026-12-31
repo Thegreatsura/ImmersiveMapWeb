@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * A building tile as a worker prepares it and the disk keeps it, read and
- * checked by both sides: its buildings, and the models of its place, which
- * come in the same tile (the core's `model_tile::building_tile`).
+ * The buildings of a tile as a worker prepares them, read and checked by both
+ * sides, and the models of its place, which come in the same bytes (the
+ * core's `model_tile::building_tile`): the building part of a map tile, or a
+ * tile of the closer buildings.
  */
 
 import { type DecodedModelTile, modelTileBuffers } from "../scene-models/model-tiles/model-tile-format.ts";
@@ -12,7 +13,7 @@ import { ARENA_SPAN_ALIGNMENT, type ArenaSpan, ArenaStride } from "../tile/store
 
 /** The buffers of a prepared tile's blocks, the ones it has, for the transfer from its worker. */
 export function preparedBuildingTileBuffers({ buildings, models }: PreparedBuildingTile): ArrayBuffer[] {
-  return [...(buildings === undefined ? [] : [buildings.arena, buildings.roofs.buffer]), ...(models === undefined ? [] : modelTileBuffers(models))];
+  return [...(buildings === undefined ? [] : [buildings.arena]), ...(models === undefined ? [] : modelTileBuffers(models))];
 }
 
 /** The 12-byte extruded vertex of a building tile (the Swift `ExtrudedVertexIn`). */
@@ -27,8 +28,8 @@ export interface BuildingTileMeta {
   readonly modelRanges: Readonly<Record<string, readonly (readonly [number, number])[]>>;
   /** Each building's anchor by its ordinal, x and y in the tile's render units (y up): what the relief lifts the building by. */
   readonly buildingAnchors: readonly (readonly [number, number])[];
-  /** Where each quarter's indices start, the last the count: empty for a tile kept whole (`TileQuarters`). */
-  readonly quarterIndexStarts: readonly number[];
+  /** Where each cell's indices start, the last the count: empty for a tile kept whole (building-tile-cells.ts). */
+  readonly cellIndexStarts: readonly number[];
   /** Whether the style raises none of the tile's buildings: they lie flat at every zoom. */
   readonly isFlat: boolean;
 }
@@ -37,8 +38,6 @@ export interface BuildingTileMeta {
 export interface PreparedBuildings {
   readonly arena: ArrayBuffer;
   readonly meta: BuildingTileMeta;
-  /** The roofs, as the core's `BuildingRoofs` reads them back. */
-  readonly roofs: Uint8Array<ArrayBuffer>;
 }
 
 /**
@@ -51,7 +50,7 @@ export interface PreparedBuildingTile {
   readonly buildings: PreparedBuildings | undefined;
   /** The models the tile carries, decoded, `undefined` for a tile with none. */
   readonly models: DecodedModelTile | undefined;
-  /** The ETag the tile came with, what it is asked for again by (`HeldVersionedTile`), `undefined` when its source sent none. */
+  /** The ETag a closer tile came with, what it is asked for again by (`HeldVersionedTile`), `undefined` when its source sent none, and for the buildings of a map tile. */
   readonly sourceETag: string | undefined;
 }
 
@@ -67,7 +66,7 @@ export interface ExtrudedGeometry {
   /** Byte offset and size of the styles. */
   readonly stylesOffset: number;
   readonly stylesByteCount: number;
-  readonly quarterIndexStarts: readonly number[];
+  readonly cellIndexStarts: readonly number[];
 }
 
 /**
@@ -76,7 +75,7 @@ export interface ExtrudedGeometry {
  */
 export function readExtrudedGeometry(meta: BuildingTileMeta, arenaByteLength: number): ExtrudedGeometry | undefined {
   if (typeof meta !== "object" || meta === null || !Array.isArray(meta.spans) || meta.spans.length !== 3) return undefined;
-  if (!Array.isArray(meta.buildingAnchors) || !Array.isArray(meta.quarterIndexStarts) || typeof meta.modelRanges !== "object" || meta.modelRanges === null) return undefined;
+  if (!Array.isArray(meta.buildingAnchors) || !Array.isArray(meta.cellIndexStarts) || typeof meta.modelRanges !== "object" || meta.modelRanges === null) return undefined;
   const [vertices, indices, styles] = meta.spans as [ArenaSpan, ArenaSpan, ArenaSpan];
   const strides = [EXTRUDED_VERTEX_STRIDE, indices.indexWidth === 2 ? 2 : 4, ArenaStride.polygonStyle];
   const isWhole = meta.spans.every(
@@ -91,6 +90,6 @@ export function readExtrudedGeometry(meta: BuildingTileMeta, arenaByteLength: nu
     indexFormat: strides[1] === 2 ? "uint16" : "uint32",
     stylesOffset: styles.byteOffset,
     stylesByteCount: styles.byteCount,
-    quarterIndexStarts: meta.quarterIndexStarts,
+    cellIndexStarts: meta.cellIndexStarts,
   };
 }

@@ -4,13 +4,13 @@
 // Ported from the Swift `LabelPerspectiveScaleTests` (a point label's shrink
 // for its distance rides to the shaders in its frame record, full size when
 // nobody scales it) and the projection side of `BuildingRoofLabelTests` (the
-// flat projection stands a label naming a building on its roof, as the
-// frame's roofs answer for it).
+// flat projection stands a label of a roof at its height, as far as the
+// buildings there have risen).
 
 import { describe, expect, test } from "vitest";
-import type { BuildingRoofs } from "../../buildings/building-coverage.ts";
 import type { GlobeUniform } from "../../globe/globe-uniform.ts";
 import { mat4FromColumns, type Mat4 } from "../../math/matrix.ts";
+import type { Tile } from "../../tile/tile.ts";
 import { makePlaceTile } from "../../tile/placement/place-tile.ts";
 import type { GpuTile } from "../../tile/store/tile-gpu.ts";
 import type { TextLabelPlacementInput } from "../../tile/store/prepared-labels.ts";
@@ -22,13 +22,13 @@ import { daySettings } from "../../testing/day-settings.ts";
 
 interface Label {
   readonly uv: readonly [number, number];
-  readonly building?: string;
+  readonly roofMetres?: number;
 }
 
 function cacheOf(x: number, y: number, z: number, labels: readonly Label[]): BaseLabelCache {
   const placementInputs: TextLabelPlacementInput[] = labels.map((label, index) => ({
     uv: label.uv,
-    buildingFeatureId: label.building ?? "0",
+    roofMetres: label.roofMetres ?? 0,
     key: String(index + 1),
     sortKey: 0,
     collisionPriority: 0,
@@ -59,10 +59,10 @@ const tilted: Mat4 = mat4FromColumns([0.01, 0, 0, 0], [0, 0.01, 0, 0.01], [0, 0,
 /** The slot of the tile: its origin at (-500, -500), 1000 render units a side. */
 const slotOrigins = Float64Array.from([-500, -500, 1000]);
 
-const noRoofs: BuildingRoofs = { isEmpty: true, roofOfLabel: () => 0 };
+const noBuildings = () => 0;
 
-function flatFrame(roofs = noRoofs, maximumDistanceScale = 1.5) {
-  return { projectionView: tilted, eye: [0, -2000, 1000] as [number, number, number], viewportWidth: 200, viewportHeight: 100, minimumPerspectiveScale: 0.75, maximumDistanceScale, slotOrigins, roofs };
+function flatFrame(riseOver: (tile: Tile) => number = noBuildings, maximumDistanceScale = 1.5) {
+  return { projectionView: tilted, eye: [0, -2000, 1000] as [number, number, number], viewportWidth: 200, viewportHeight: 100, minimumPerspectiveScale: 0.75, maximumDistanceScale, slotOrigins, riseOver, roofUnitsPerMetre: 10 };
 }
 
 describe("label perspective scale", () => {
@@ -118,7 +118,7 @@ describe("projectFlatLabels", () => {
     // v 0 is w 15, at the reach of 1.5 times the focus depth. y = -1500 lies behind the camera.
     const cache = cacheOf(0, 0, 1, [{ uv: [0.5, 0] }, { uv: [0.5, 0.5] }]);
     const out = outputs(2);
-    projectFlatLabels(cache, flatFrame(noRoofs, 1.4), [0, 2], out);
+    projectFlatLabels(cache, flatFrame(noBuildings, 1.4), [0, 2], out);
     expect(Array.from(out.horizonVisible)).toEqual([0, 1]);
     expect(cache.frameRecords[L.visible], "out of reach yet drawable").toBe(1);
 
@@ -139,30 +139,27 @@ describe("projectFlatLabels", () => {
     expect(Array.from(out.anchors)).toEqual([0, 0, 0]);
   });
 
-  test("a label naming a building stands on its roof, the rest on the ground", () => {
-    const cache = cacheOf(0, 0, 1, [{ uv: [0.25, 0.25], building: "7" }, { uv: [0.75, 0.75], building: "8" }, { uv: [0.5, 0.5] }]);
-    const asked: unknown[][] = [];
-    const roofs: BuildingRoofs = {
-      isEmpty: false,
-      // In the tile's 4096 units: 2048 is half the slot's 1000.
-      roofOfLabel: (...label) => {
-        asked.push(label);
-        return label[0] === 7n ? 2048 : 0;
-      },
-    };
+  test("a label of a roof stands at its height as far as the buildings have risen, the rest on the ground", () => {
+    const cache = cacheOf(0, 0, 1, [{ uv: [0.25, 0.25], roofMetres: 50 }, { uv: [0.75, 0.75], roofMetres: 20 }, { uv: [0.5, 0.5] }]);
+    const asked: Tile[] = [];
     const out = outputs(3);
-    projectFlatLabels(cache, flatFrame(roofs), [0, 3], out);
-    expect([out.anchors[2], out.anchors[5], out.anchors[8]]).toEqual([500, 0, 0]);
-    expect(asked, "a label on the ground asks for no roof").toEqual([
-      [7n, 1, 0, 0, 0.25, 0.25],
-      [8n, 1, 0, 0, 0.75, 0.75],
-    ]);
+    projectFlatLabels(
+      cache,
+      flatFrame((tile) => {
+        asked.push(tile);
+        return 0.5;
+      }),
+      [0, 3],
+      out,
+    );
+    expect([out.anchors[2], out.anchors[5], out.anchors[8]]).toEqual([250, 100, 0]);
+    expect(asked, "asked once a tile").toEqual([{ z: 1, x: 0, y: 0 }]);
   });
 
-  test("a frame without buildings asks for no roof", () => {
-    const cache = cacheOf(0, 0, 1, [{ uv: [0.25, 0.25], building: "7" }]);
+  test("where no building stands it is on the ground", () => {
+    const cache = cacheOf(0, 0, 1, [{ uv: [0.25, 0.25], roofMetres: 50 }]);
     const out = outputs(1);
-    projectFlatLabels(cache, flatFrame({ isEmpty: true, roofOfLabel: () => 4096 }), [0, 1], out);
+    projectFlatLabels(cache, flatFrame(), [0, 1], out);
     expect(out.anchors[2]).toBe(0);
   });
 

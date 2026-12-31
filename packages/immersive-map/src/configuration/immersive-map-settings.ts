@@ -21,6 +21,7 @@ import { LabelLanguage } from "./label-settings.ts";
 import type { LabelSettings } from "./label-settings.ts";
 import { withBuildingTilesOptions, withBuildingTileSource, withModelPartLimits } from "./building-tiles-settings.ts";
 import type { BuildingTilesSettings, ImmersiveMapBuildingTileSource, ModelPartLimits } from "./building-tiles-settings.ts";
+import { closerBuildingZoom } from "../buildings/building-tile-zooms.ts";
 import { clampedModelDepthBias, withModelArchiveOptions } from "./model-archive-settings.ts";
 import type { ModelArchiveSettings } from "./model-archive-settings.ts";
 import { withRoadArchiveOptions } from "./road-archive-settings.ts";
@@ -80,8 +81,8 @@ export interface ImmersiveMapSettingsData {
   /** The controls drawn over the map, see `ControlsSettings`. */
   readonly controls: ControlsSettings;
   /**
-   * Whether the map's building models draw, and how. They come in the
-   * building tiles (`buildingTiles`), and draw when an address of model
+   * Whether the map's building models draw, and how. They come with the
+   * buildings (`buildingTiles`), and draw when an address of model
    * tiles is named here, as in the day's file
    * (`ModelArchiveSettings.tileURLTemplate`). See `ModelArchiveSettings`.
    */
@@ -93,8 +94,8 @@ export interface ImmersiveMapSettingsData {
    */
   readonly tileGrid: TileGridSettings;
   /**
-   * The tiles the map's buildings come from at zoom 11 and deeper, and how
-   * they load. See `BuildingTilesSettings`.
+   * Whether the map stands buildings from zoom 11 on, and the closer ones'
+   * tiles. See `BuildingTilesSettings`.
    */
   readonly buildingTiles: BuildingTilesSettings;
   /**
@@ -685,16 +686,16 @@ export class ImmersiveMapSettings {
   /**
    * Turns the models on by naming an address of model tiles, as the day's
    * file does (`ImmersiveMapTilesService.modelTileURLTemplate`). Nothing is
-   * read from the address or with `headers`: the models come in the building
-   * tiles (`buildingTiles`), a tile's models with its buildings in one
-   * request. The address takes the place of an archive named before
+   * read from the address or with `headers`: the models come in the map's
+   * tiles and the closer buildings' (`buildingTiles`), a tile's models with
+   * its buildings in one request. The address takes the place of an archive named before
    * (`modelArchive`), and how the models draw stays as set
    * (`modelArchiveSettings`), whichever order the two are written in.
    *
    * A model stands in for the building that names it: the two arrive
    * together, and from the frame the model draws the building is left out, so
-   * the map is never missing either. Models of your own go into building
-   * tiles of your own, named in the `model` tag of their buildings
+   * the map is never missing either. Models of your own go into tiles of
+   * your own, named in the `model` tag of their buildings
    * (`ImmersiveMapBuildingTileSource`). The models show on the flat map,
    * lighter toward the horizon.
    */
@@ -704,7 +705,7 @@ export class ImmersiveMapSettings {
 
   /**
    * Turns the models off with null: `modelArchive(null)` is a map without
-   * models, which reads the same building tiles and stands every building
+   * models, which reads the same tiles and stands every building
    * as a plain box. An archive named turns them on as an address does
    * (`modelTileURLTemplate`), and nothing is read from it or with `headers`.
    * How the models draw stays as set (`modelArchiveSettings`), whichever
@@ -721,8 +722,7 @@ export class ImmersiveMapSettings {
    * group.
    *
    * `memoryBudgetInBytes` and `diskCacheSizeInBytes` are read by nothing:
-   * the models are kept with their building tiles
-   * (`buildingTilesSettings`). `depthBias`
+   * the models are kept with their tile's buildings. `depthBias`
    * draws the models nearer in depth than they stand, by a share of their
    * distance from the camera, by the camera zoom, so a model covers a
    * building that names no model and reaches a little into it, and a building
@@ -770,18 +770,20 @@ export class ImmersiveMapSettings {
   }
 
   /**
-   * Takes the map's buildings from tiles at `source`, by address or out of
-   * one PMTiles archive:
+   * Takes the map's closer buildings, the ones nearest to the camera at a
+   * street zoom, from tiles at `source`, by address or out of one PMTiles
+   * archive:
    *
    * ```ts
    * settings.buildingTiles({ tileURLTemplate: "https://tiles.example.com/buildings/{z}/{x}/{y}.mvt" });
    * settings.buildingTiles({ archiveURL: "/data/buildings.pmtiles" });
    * ```
    *
-   * The buildings of the map's own tiles are never drawn from zoom 11 on, so
-   * `buildingTiles(null)` is a map without buildings there, and without
-   * models. The tiles load apart from the map's, none waiting for another.
-   * Each is kept on disk with its ETag, and a session asks the host once
+   * From zoom 11 on the map's own tiles carry their buildings and models. The
+   * tiles here add zoom 16, one past the map's deepest, and each takes the
+   * place of the map tile's part under it once it is in, none waiting for
+   * another. `buildingTiles(null)` is a map without any building from zoom
+   * 11 on, and without models. Each closer tile is kept on disk with its ETag, and a session asks the host once
    * whether it has changed, and again after `ImmersiveMap.refreshModelTiles`.
    * `headers` are added to every request.
    *
@@ -794,7 +796,7 @@ export class ImmersiveMapSettings {
   }
 
   /**
-   * How the building tiles load, an omitted value left as configured. A full
+   * How the closer building tiles load, an omitted value left as configured. A full
    * `BuildingTilesSettings` replaces the group. `memoryBudgetInBytes` is the
    * GPU memory the loaded tiles may hold: lower it on a device short of
    * memory. `diskCacheSizeInBytes` is the quota of those kept on disk: raise
@@ -817,7 +819,7 @@ export class ImmersiveMapSettings {
    *
    * The limits of a frame apply live: the tiles past one of them keep their
    * houses as the buildings' boxes for that frame. The limits of a tile are
-   * checked when the tile loads, so a change of one loads the building tiles
+   * checked when the tile loads, so a change of one loads the tiles
    * again, the ones drawn staying until their new contents are in.
    */
   modelPartLimits(options: Options<ModelPartLimits>): ImmersiveMapSettings {
@@ -988,7 +990,12 @@ export class ImmersiveMapSettings {
    * from its header (`tileSourceDepth`), which `resolvedMaximumZoomLevel` plans by, null while it was never read.
    * Every path that builds a map from settings passes them through here.
    */
-  resolvingArchiveDepth(archiveMaximumZoomLevel: number | null): ImmersiveMapSettings {
+  resolvingArchiveDepth(depth: number | null): ImmersiveMapSettings {
+    // An archive that has the closer buildings too has nothing else in their
+    // zoom: its ground ends one before.
+    const { tileArchiveURL } = this.data.tiles.network;
+    const hasCloserBuildings = tileArchiveURL !== null && (tileArchiveURL === ImmersiveMapTilesService.tileArchiveURL || tileArchiveURL === this.data.buildingTiles.archiveURL);
+    const archiveMaximumZoomLevel = depth !== null && hasCloserBuildings ? Math.min(depth, closerBuildingZoom - 1) : depth;
     return this.withTiles({ coverage: { ...this.data.tiles.coverage, archiveMaximumZoomLevel } });
   }
 

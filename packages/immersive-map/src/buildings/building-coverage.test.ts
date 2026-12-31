@@ -3,61 +3,72 @@
 
 // The building coverage as the engine asks the core for it (the Swift
 // `BuildingCoveragePlannerTests` are the core's): the tiles go over the
-// border and come back whole, and a change of zoom leaves no frame without
-// buildings.
+// border and come back whole, and no ground has the buildings of two.
 
 import { describe, expect, test } from "vitest";
-import type { VisibleTile } from "../tile/placement/place-tile.ts";
-import { quartersAll } from "../tile/tile-quarters.ts";
+import { makePlaceTile, type PlaceTile, type VisibleTile } from "../tile/placement/place-tile.ts";
+import { quarterChild } from "../tile/tile-quarters.ts";
 import { type Tile, tileKey } from "../tile/tile.ts";
-import { type BuildingTileState, coarsestRaisedZoom, placeBuildingTiles } from "./building-coverage.ts";
+import { type BuildingGroundTile, coarsestRaisedZoom, placementsBeside, placementsOnGround, placementsWithCloser, riseOver } from "./building-coverage.ts";
+import { allCells, cellsOfQuarters } from "./building-tile-cells.ts";
 
-const v = (z: number, x: number, y: number, worldWrap = 0): VisibleTile => ({ tile: { z, x, y }, worldWrap });
-const parent = v(14, 10706, 7004);
-const children = [v(15, 21412, 14008), v(15, 21413, 14008), v(15, 21412, 14009), v(15, 21413, 14009)];
-const stateOf =
-  (ready: VisibleTile[], empty: VisibleTile[] = []) =>
-  (tile: Tile): BuildingTileState => {
-    const among = (list: VisibleTile[]) => list.some((s) => tileKey(s.tile) === tileKey(tile));
-    return among(ready) ? "ready" : among(empty) ? "empty" : "absent";
-  };
-const none = (): Tile[] => [];
+/** A tile's buildings, told apart by their tile. */
+interface Contents {
+  readonly tile: Tile;
+}
 
-test("buildings rise from the zoom of a camera that raises them there, and never from past the deepest zoom", () => {
-  expect([11, 13, 15.9, 16.5, 18].map(coarsestRaisedZoom)).toEqual([11, 13, 15, 16, 17]);
+const v = (tile: Tile, worldWrap = 0): VisibleTile => ({ tile, worldWrap });
+const parent: Tile = { z: 14, x: 10706, y: 7004 };
+const children = [0, 1, 2, 3].map((quarter) => quarterChild(parent, quarter));
+const withBuildings = (tile: Tile): BuildingGroundTile<Contents> => ({ tile, buildings: { tile } });
+const bare = (tile: Tile): BuildingGroundTile<Contents> => ({ tile, buildings: undefined });
+const inPlace = (resident: BuildingGroundTile<Contents>): PlaceTile<BuildingGroundTile<Contents>> => makePlaceTile(resident, v(resident.tile));
+
+test("buildings rise from the zoom of a camera that raises them there", () => {
+  expect([11, 13, 15.9].map(coarsestRaisedZoom)).toEqual([11, 13, 15]);
 });
 
-describe("placeBuildingTiles", () => {
-  test("the tiles that are in draw, the empty ones do not, and nothing held is asked for", () => {
-    const placed = placeBuildingTiles(children, stateOf(children.slice(0, 3), [children[3]!]), [], () => {
-      throw new Error("asked for what is held");
-    });
-    expect(placed).toEqual(children.slice(0, 3).map((placeIn) => ({ placeIn, quarters: quartersAll })));
+describe("placementsOnGround", () => {
+  test("each tile of the ground draws its own buildings, and one without any draws none", () => {
+    const placed = placementsOnGround([...children.slice(0, 3).map(withBuildings), bare(children[3]!)].map(inPlace));
+    expect(placed.map((p) => p.placeIn)).toEqual(children.slice(0, 3).map((tile) => v(tile)));
+    for (const { cells, tile, placeIn } of placed) {
+      expect(cells).toEqual(allCells);
+      expect(tile.tile).toEqual(placeIn.tile);
+    }
   });
 
-  test("zooming in, the coarser tile keeps the ground of the tiles on their way, and no building draws twice", () => {
-    const placed = placeBuildingTiles(children, stateOf([children[0]!]), [parent], () => [parent.tile, children[0]!.tile]);
-    expect(placed.length).toBeGreaterThan(0);
+  test("a coarse tile partly under a finer one draws the cells it leaves", () => {
+    const placed = placementsOnGround([withBuildings(children[0]!), withBuildings(parent)].map(inPlace));
     const coarse = placed.find((p) => p.placeIn.tile.z === 14)!;
-    expect(coarse.placeIn).toEqual(parent);
-    const finer = placed.filter((p) => p.placeIn.tile.z === 15);
-    expect(finer.length === 0 ? coarse.quarters : coarse.quarters & 1, "one tile a piece of ground").toBe(finer.length === 0 ? quartersAll : 0);
-    expect(placeBuildingTiles(children, stateOf(children), [parent], none).map((p) => p.placeIn)).toEqual(children);
+    expect(coarse.cells).toEqual(cellsOfQuarters(0b1110));
+    expect(placed.find((p) => p.placeIn.tile.z === 15)!.cells).toEqual(allCells);
   });
 
-  test("tiles of two zooms draw together, each whole on its own ground", () => {
-    const mixed = [v(16, 42824, 28016), v(16, 42825, 28016), v(16, 42824, 28017), v(16, 42825, 28017), ...children.slice(1)];
-    expect(placeBuildingTiles(mixed, stateOf(mixed), [], none)).toEqual(mixed.map((placeIn) => ({ placeIn, quarters: quartersAll })));
+  test("the horizon backdrop is no ground of theirs", () => {
+    expect(placementsOnGround([makePlaceTile(withBuildings(parent), v(parent), { isHorizonBackdrop: true })])).toEqual([]);
   });
+});
 
-  test("nothing stands in for a tile the source does not have", () => {
-    expect(placeBuildingTiles([children[0]!], stateOf([], [children[0]!]), [parent], () => [parent.tile])).toEqual([]);
-  });
+test("the tiles beside the view are placed where their ground is, the ones not in by nobody", () => {
+  const pieces = [parent, { ...parent, x: parent.x + 1 }].map((tile) => ({ square: v(tile), tile: v(tile) }));
+  const placed = placementsBeside(pieces, (tile) => (tileKey(tile) === tileKey(parent) ? withBuildings(tile) : undefined));
+  expect(placed).toEqual([{ placeIn: v(parent), cells: allCells, tile: { tile: parent } }]);
+});
 
-  test("zooming out, the finer tiles stand until the coarser one is in", () => {
-    const held = children.map((c) => c.tile);
-    const waiting = placeBuildingTiles([parent], stateOf([]), children, () => held);
-    expect(new Set(waiting.map((p) => tileKey(p.placeIn.tile)))).toEqual(new Set(held.map(tileKey)));
-    expect(placeBuildingTiles([parent], stateOf([parent]), children, () => held)).toEqual([{ placeIn: parent, quarters: quartersAll }]);
-  });
+test("a closer tile takes its ground from the map's, and the rest stays", () => {
+  const tile = children[0]!;
+  const closer = { tile: quarterChild(tile, 0) };
+  const ground = placementsOnGround([inPlace(withBuildings(tile))]);
+  const placed = placementsWithCloser(ground, [closer]);
+  expect(placed.find((p) => p.placeIn.tile.z === 16)).toEqual({ placeIn: v(closer.tile), cells: allCells, tile: closer });
+  expect(placed.find((p) => p.placeIn.tile.z === 15)!.cells).toEqual(cellsOfQuarters(0b1110));
+  expect(placementsWithCloser(ground, [])).toEqual(ground);
+});
+
+test("a name stands at the most its ground's buildings have risen", () => {
+  const rises = [{ tile: children[0]!, rise: 0.4 }, { tile: children[1]!, rise: 1 }];
+  expect(riseOver(rises, children[0]!)).toBe(0.4);
+  expect(riseOver(rises, parent)).toBe(1);
+  expect(riseOver(rises, children[2]!), "on the ground where none stands").toBe(0);
 });

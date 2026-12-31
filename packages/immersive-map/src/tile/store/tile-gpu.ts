@@ -173,7 +173,7 @@ export interface GpuTile {
   readonly roads: ReadonlyMap<string, GpuGeometryLayer>;
   readonly bridgeOverlay: GpuGeometryLayer;
   readonly labels: GpuTileLabels;
-  /** The trees' bytes of the arena, kept on the CPU for the frames that leave out the ones in buildings (`TreeBuildingClearance`). */
+  /** The trees' bytes of the arena, kept on the CPU for the frames that draw the near ones as models (`TreeDetailSplit`). */
   readonly treeBytes: Uint8Array;
   readonly meta: TileArenaMeta;
 }

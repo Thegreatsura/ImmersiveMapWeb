@@ -8,9 +8,8 @@
  * instances, placed by the parser), opaque into the world pass with the
  * buildings. Which model a tile's trees are drawn from follows the land it
  * is in (`TreeZones`), and a tile two kinds share draws once for each. The
- * trees draw from the map's tiles (`TreeCoveragePlanner`), off the ground
- * the frame's buildings stand on (`TreeBuildingClearance`), from the camera
- * zoom the settings name (`TreeSettings.minimumZoom`), and rise out of the
+ * trees draw from the map's tiles (`TreeCoveragePlanner`), whose parser
+ * keeps them off the tile's own buildings, from the camera zoom the settings name (`TreeSettings.minimumZoom`), and rise out of the
  * ground with the buildings (`ExtrusionRise`). Below
  * `TreeSettings.fullDensityZoom` a tile draws a prefix of each quarter's
  * trees, which are sorted by priority, so the trees thin evenly and a far
@@ -26,15 +25,13 @@
  * kind's silhouette on the ground along the sun's rays, drawn into the
  * ground shadow mask, which the ground and the roads read, with the shadow
  * map's strength and fade, and not at all on a frame without the mask's pass. Registered after
- * the mask's subsystem, whose triangle its shadows go over, and after the
- * buildings', whose roofs it reads.
+ * the mask's subsystem, whose triangle its shadows go over.
  *
  * A draw's tile rides in a dynamic uniform offset (`TREE_TILE_SLOT_BYTES` a
  * slot, a slot a tile and kind), so its instance index is its tree's: the
  * instances are an instance-stepped vertex buffer at the tile's tree span.
  */
 
-import type { BuildingRoofCoverage } from "../../buildings/building-coverage.ts";
 import type { SceneLightSettings, TreeSettings } from "../../configuration/scene-settings.ts";
 import { RenderCamera } from "../../camera/render-camera.ts";
 import { ImmersiveMapProjection } from "../../geo/immersive-map-projection.ts";
@@ -48,9 +45,7 @@ import { treeInstanceRanges } from "../drawers/tree-instance-ranges.ts";
 import { visibleTileKey, type VisibleTile } from "../placement/place-tile.ts";
 import { TreeCoveragePlanner } from "../placement/tree-coverage-planner.ts";
 import { type StandingPipelines, TREE_INSTANCE_STRIDE, TREE_TILE_SLOT_BYTES, TreeFrameUniformLayout, TreeTileUniformLayout, isTwoSidedTreeKind, treeOverhead, writeTreeFrameUniform, writeTreeTileUniform } from "../pipelines/standing-pipelines.ts";
-import type { GpuTile } from "../store/tile-gpu.ts";
 import { treeInstances } from "../store/tree-instances.ts";
-import { TreeBuildingClearance } from "../trees/tree-building-clearance.ts";
 import { type TreeRuns, TreeDetailSplit } from "../trees/tree-detail-split.ts";
 import { TreeModelContents } from "../trees/tree-model.ts";
 import { TreeKindPictures } from "../trees/tree-pictures.ts";
@@ -91,7 +86,6 @@ export class TreeSubsystem implements RenderSubsystem {
   readonly name = "Trees";
   readonly layers: readonly RenderLayer[] = ["groundShadowMask", "buildingExtrusion"];
   private readonly rise = new ExtrusionRise<VisibleTile>(visibleTileKey);
-  private readonly clearance: TreeBuildingClearance<GpuTile>;
   private readonly detail: TreeDetailSplit;
   /** The pictures of the models that have landed, `undefined` for a model they could not be drawn from. */
   private readonly pictures = new Map<TreeModelMesh, TreeKindPictures | undefined>();
@@ -119,17 +113,9 @@ export class TreeSubsystem implements RenderSubsystem {
     private readonly light: () => SceneLightSettings,
     private readonly palette: (kind: TreeKind) => ImmersiveMapTreePalette,
     private readonly state: () => StandingFrameState,
-    /** The roofs of the buildings the frame draws (`BuildingExtrusionSubsystem.roofs`). */
-    private readonly roofs: BuildingRoofCoverage,
   ) {
     [this.tileBuffer, this.tileGroup] = this.makeTileBuffer(16);
     this.detail = new TreeDetailSplit(device);
-    this.clearance = new TreeBuildingClearance((bytes) => {
-      const buffer = device.createBuffer({ label: "trees off the buildings", size: bytes.byteLength, usage: GPUBufferUsage.VERTEX, mappedAtCreation: true });
-      new Uint8Array(buffer.getMappedRange()).set(bytes);
-      buffer.unmap();
-      return buffer;
-    });
   }
 
   /** Whether a tile's trees are still rising and the frames have to keep coming. */
@@ -163,39 +149,34 @@ export class TreeSubsystem implements RenderSubsystem {
     const sun = this.frame.shadows.resolvedFrameState?.projectionDirection;
     const reach = sun ? Math.hypot(sun[0], sun[1]) / Math.max(0.2, sun[2]) : 0;
     const { meshes, zones } = this.modelStore;
-    this.clearance.beginFrame();
     this.detail.beginFrame();
     for (const placement of drawn) {
       const riseScale = this.rise.heightScale(placement.placeIn, timeSeconds);
       if (riseScale <= 0) continue;
       const { tile, gpu } = placement.resident;
-      // Cull before reading roof coverage or splitting the tile by detail.
-      const instances = treeInstances(gpu)!;
+      // Cull before splitting the tile by detail.
+      const trees = treeInstances(gpu)!;
       const [ox, oy, size] = ImmersiveMapProjection.flatTileOriginAndSize(tile.x, tile.y, tile.z, placement.placeIn.worldWrap, flatRenderState.pan, flatRenderState.renderMapSize);
       const latitude = ImmersiveMapProjection.latitudeFromNormalizedWorldY((tile.y + 0.5) / 2 ** tile.z);
       const ceiling = metres ? 2 * metres * ImmersiveMapProjection.worldUnitsPerMeter(latitude, flatRenderState.renderMapSize) : standingCeiling(flatRenderState.renderMapSize);
-      const quarters = visibleQuarters(projectionView, ox, oy, size, ceiling, placement.quarters, instances.quarterStarts.length === 5, metres ? ceiling * (1 + reach) : 0);
+      const quarters = visibleQuarters(projectionView, ox, oy, size, ceiling, placement.quarters, trees.quarterStarts.length === 5, metres ? ceiling * (1 + reach) : 0);
       if (quarters === 0) continue;
       // The kinds whose models have landed. A kind without its model is not drawn, and the others are.
       const stands = treeStands(zones, tile).filter((stand) => meshes.has(stand.kind));
       if (stands.length === 0) continue;
-      const standing = this.clearance.trees(gpu, { tile, buffer: gpu.buffer, trees: instances, treeBytes: gpu.treeBytes }, this.roofs);
-      if (standing === undefined) continue;
-      const { trees } = standing;
       const ranges = treeInstanceRanges(trees.count, trees.quarterStarts, quarters, share);
       if (ranges.length === 0) continue;
       // The eye in the tile's own space, where its trees are.
       const unit = size / 4096;
       const eye = [(cameraEye[0] - ox) / unit, (cameraEye[1] - oy) / unit, cameraEye[2] / unit] as const;
-      const split = this.detail.runs(visibleTileKey(placement.placeIn), standing, ranges, eye, ratio);
-      const models: TreeRuns = { buffer: standing.buffer, byteOffset: trees.byteOffset, count: trees.count, models: ranges, sprites: [] };
+      const split = this.detail.runs(visibleTileKey(placement.placeIn), gpu, trees, ranges, eye, ratio);
+      const models: TreeRuns = { buffer: gpu.buffer, byteOffset: trees.byteOffset, count: trees.count, models: ranges, sprites: [] };
       for (const stand of stands) {
         const mesh = meshes.get(stand.kind)!;
         const pictures = this.picturesOf(mesh);
         this.items.push({ placeIn: placement.placeIn, ...stand, mesh, pictures, runs: pictures === undefined ? models : split, riseScale });
       }
     }
-    this.clearance.endFrame();
     this.detail.endFrame();
     // One model bound once for every tile that stands it.
     this.items.sort((a, b) => (a.kind === b.kind ? 0 : a.kind < b.kind ? -1 : 1));
@@ -329,7 +310,6 @@ export class TreeSubsystem implements RenderSubsystem {
   }
 
   destroy(): void {
-    this.clearance.destroy();
     this.detail.destroy();
     for (const pictures of this.pictures.values()) pictures?.destroy();
     this.pictures.clear();

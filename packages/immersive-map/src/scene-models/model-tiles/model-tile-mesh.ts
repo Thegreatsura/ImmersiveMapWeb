@@ -29,13 +29,14 @@
  *
  * The blocks arrive from a tile worker decoded and checked
  * (`DecodedModelTile`), and are written to the GPU a few megabytes a frame
- * (`ModelTileUploader`), so a large tile does not pay for its copy in one
- * frame. The mesh is handed to its building tile (`BuildingTile.models`),
- * and drawn, once every block is written.
+ * (`modelTileUpload`, `GpuUploadQueue`), so a large tile does not pay for its
+ * copy in one frame. The mesh is handed to its building tile
+ * (`BuildingTile.models`), and drawn, once every block is written.
  */
 
 import { deepestLayeredBuildingZoom } from "../../buildings/building-tile-zooms.ts";
 import type { ModelPartLimits } from "../../configuration/building-tiles-settings.ts";
+import type { GpuUploadJob, GpuWrite } from "../../render/core/gpu-upload-queue.ts";
 import type { Tile } from "../../tile/tile.ts";
 import type { ModelTileRun } from "./model-tile-cells.ts";
 import type { DecodedModelTile, ModelTileCell, ModelTileMeta } from "./model-tile-format.ts";
@@ -50,6 +51,8 @@ export interface ModelTileModel extends ModelTileCaster {
   readonly id: string;
   readonly firstIndex: number;
   readonly indexCount: number;
+  /** The cell of the tile its origin is in, by which it draws with the buildings round it (building-tile-cells.ts). */
+  readonly buildingCell: number;
 }
 
 /** The meshes the models of a tile cast their own shadows by: positions alone, eight bytes a vertex, and 32-bit indices counted from the first. */
@@ -222,7 +225,7 @@ export class ModelTileMesh {
 export function tileModels(meta: Pick<ModelTileMeta, "indexCount" | "models">, shadowIndexCount = 0): ModelTileModel[] {
   const models = meta.models.map((m) => {
     const shadow = shadowRange(m, shadowIndexCount);
-    return { id: m.id, firstIndex: m.firstIndex, indexCount: m.indexCount, boundsMinimum: m.boundsMinimum, boundsMaximum: m.boundsMaximum, ...(shadow && { shadow }) };
+    return { id: m.id, firstIndex: m.firstIndex, indexCount: m.indexCount, buildingCell: m.buildingCell, boundsMinimum: m.boundsMinimum, boundsMaximum: m.boundsMaximum, ...(shadow && { shadow }) };
   });
   const isWhole = models.every((m) => isWholeRange(m.firstIndex, m.indexCount, meta.indexCount));
   return isWhole ? models.sort((a, b) => a.firstIndex - b.firstIndex) : [];
@@ -244,150 +247,68 @@ export function tileCells(meta: Pick<ModelTileMeta, "indexCount" | "cellsPerSide
   return next === indexCount ? cells : [];
 }
 
-interface Upload {
-  readonly decoded: DecodedModelTile;
-  /** `undefined` for a tile every model of which draws by its parts: nothing of its painted pieces is written. */
-  readonly vertexBuffer: GPUBuffer | undefined;
-  readonly indexBuffer: GPUBuffer | undefined;
-  readonly shadow: ModelTileShadow | undefined;
-  readonly instances: ModelTileInstanceMesh | undefined;
-  readonly partLoad: ModelTilePartLoad | undefined;
-  /** Bytes of the vertex block written, then of the index block. */
-  vertexWritten: number;
-  indexWritten: number;
-  readonly resolve: (mesh: ModelTileMesh) => void;
-  readonly reject: (error: Error) => void;
+/**
+ * The tile's GPU objects, made now and written by the coming frames
+ * (`GpuUploadQueue`). The parts of its houses are taken within `limits`, and
+ * left for the painted pieces past one of them (`ModelPartLimits`) and in a
+ * tile of a layered zoom.
+ */
+export function modelTileUpload(device: GPUDevice, decoded: DecodedModelTile, limits?: ModelPartTileLimits): GpuUploadJob<ModelTileMesh> {
+  const { meta } = decoded;
+  const name = `model tile ${meta.zoom}/${meta.x}/${meta.y}`;
+  const writes: GpuWrite[] = [];
+  const make = (label: string, bytes: Uint8Array<ArrayBuffer>, usage: GPUBufferUsageFlags): GPUBuffer => {
+    const buffer = device.createBuffer({ label: `${name} ${label}`, size: Math.max(16, align4(bytes.byteLength)), usage: usage | GPUBufferUsage.COPY_DST });
+    writes.push({ buffer, bytes });
+    return buffer;
+  };
+  const shadow = shadowOf(decoded, make);
+  const { instances, partLoad } = partsOf(device, decoded, make, limits);
+  // The ranges of the painted pieces stay for the culling in a tile every
+  // model of which has parts, and none of the pieces goes to the GPU.
+  const usesCompact = instances === undefined || instances.ordinary.length > 0;
+  const vertexBuffer = usesCompact ? make("vertices", decoded.vertices, GPUBufferUsage.VERTEX) : undefined;
+  const indexBuffer = usesCompact ? make("indices", decoded.indices, GPUBufferUsage.INDEX) : undefined;
+  return {
+    writes,
+    finish: () => new ModelTileMesh(meta, vertexBuffer, indexBuffer, shadow, instances, partLoad),
+    discard: () => {
+      for (const { buffer } of writes) buffer.destroy();
+    },
+  };
 }
 
+type MakeBuffer = (label: string, bytes: Uint8Array<ArrayBuffer>, usage: GPUBufferUsageFlags) => GPUBuffer;
+
 /**
- * Writes decoded model tiles to the GPU a share at a time: up to
- * `bytesPerFrame` a frame (`pump`, once a frame before the models draw), so
- * a large tile spreads over a few frames instead of stalling one. While a
- * tile is being written, the frames keep coming (`requestFrame`).
+ * The parts of the tile's houses on the GPU, and what they cost a frame.
+ * The parts are optional: a tile over a limit of a tile, of a layered
+ * zoom, or whose placements are more than the device binds draws its
+ * painted pieces, and is counted by those. Without `limits` no part is
+ * taken.
  */
-export class ModelTileUploader {
-  /** A frame writes this much at most: some 2 ms of copying on a laptop. */
-  static readonly defaultBytesPerFrame = 12 * 1024 * 1024;
-  private readonly queue: Upload[] = [];
+function partsOf(device: GPUDevice, decoded: DecodedModelTile, make: MakeBuffer, limits: ModelPartTileLimits | undefined): { instances: ModelTileInstanceMesh | undefined; partLoad: ModelTilePartLoad | undefined } {
+  const { meta } = decoded;
+  const shadowIndexCount = (decoded.shadowIndices?.byteLength ?? 0) / 4;
+  const parts = readModelTileParts(decoded, shadowIndexCount);
+  if (parts === undefined) return { instances: undefined, partLoad: undefined };
+  const partLoad = ModelTilePartLoad.of(parts, meta);
+  const fits = limits !== undefined && partLoad.canUpload(limits) && parts.storage.byteLength <= device.limits.maxStorageBufferBindingSize;
+  if (!fits || meta.zoom <= deepestLayeredBuildingZoom) return { instances: undefined, partLoad: partLoad.painted(meta) };
+  const vertexBuffer = make("part vertices", parts.vertices, GPUBufferUsage.VERTEX);
+  const indexBuffer = make("part indices", parts.indices, GPUBufferUsage.INDEX);
+  // The storage is bound whole: its length is the placements' count the vertex stage divides an instance by.
+  const placements = make("part placements", parts.storage, GPUBufferUsage.STORAGE);
+  return { instances: new ModelTileInstanceMesh(parts, meta.indexCount, shadowIndexCount, vertexBuffer, indexBuffer, placements), partLoad };
+}
 
-  constructor(
-    private readonly device: GPUDevice,
-    private readonly requestFrame: () => void,
-    private readonly bytesPerFrame = ModelTileUploader.defaultBytesPerFrame,
-  ) {}
-
-  /** Whether a tile is still being written. */
-  get isUploading(): boolean {
-    return this.queue.length > 0;
-  }
-
-  /**
-   * The tile's GPU objects, made now and written by the coming frames:
-   * resolves once every block is written. The parts of its houses are taken
-   * within `limits`, and left for the painted pieces past one of them
-   * (`ModelPartLimits`) and in a tile of a layered zoom.
-   */
-  upload(decoded: DecodedModelTile, limits?: ModelPartTileLimits): Promise<ModelTileMesh> {
-    const { meta } = decoded;
-    const { device } = this;
-    const name = `model tile ${meta.zoom}/${meta.x}/${meta.y}`;
-    const shadow = this.uploadShadow(decoded, name);
-    const { instances, partLoad } = this.uploadParts(decoded, name, limits);
-    // The ranges of the painted pieces stay for the culling in a tile every
-    // model of which has parts, and none of the pieces goes to the GPU.
-    const usesCompact = instances === undefined || instances.ordinary.length > 0;
-    const vertexBuffer = usesCompact ? device.createBuffer({ label: `${name} vertices`, size: Math.max(16, align4(decoded.vertices.byteLength)), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST }) : undefined;
-    const indexBuffer = usesCompact ? device.createBuffer({ label: `${name} indices`, size: Math.max(16, decoded.indices.byteLength), usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST }) : undefined;
-    return new Promise((resolve, reject) => {
-      this.queue.push({ decoded, vertexBuffer, indexBuffer, shadow, instances, partLoad, vertexWritten: 0, indexWritten: 0, resolve, reject });
-      this.requestFrame();
-    });
-  }
-
-  /** Writes up to the frame's share, oldest tile first, and hands over every tile done. */
-  pump(): void {
-    let budget = this.bytesPerFrame;
-    const gpuQueue = this.device.queue;
-    while (this.queue.length > 0 && budget > 0) {
-      const upload = this.queue[0]!;
-      const { decoded } = upload;
-      // Both blocks are whole words, and so is every chunk.
-      const chunkLimit = Math.max(4, Math.floor(budget / 4) * 4);
-      const vertexRemaining = upload.vertexBuffer === undefined ? 0 : decoded.vertices.byteLength - upload.vertexWritten;
-      if (upload.vertexBuffer !== undefined && vertexRemaining > 0) {
-        const chunk = Math.min(vertexRemaining, chunkLimit);
-        gpuQueue.writeBuffer(upload.vertexBuffer, upload.vertexWritten, decoded.vertices.buffer, decoded.vertices.byteOffset + upload.vertexWritten, chunk);
-        upload.vertexWritten += chunk;
-        budget -= chunk;
-        continue;
-      }
-      const indexRemaining = upload.indexBuffer === undefined ? 0 : decoded.indices.byteLength - upload.indexWritten;
-      if (upload.indexBuffer !== undefined && indexRemaining > 0) {
-        const chunk = Math.min(indexRemaining, chunkLimit);
-        gpuQueue.writeBuffer(upload.indexBuffer, upload.indexWritten, decoded.indices.buffer, decoded.indices.byteOffset + upload.indexWritten, chunk);
-        upload.indexWritten += chunk;
-        budget -= chunk;
-        continue;
-      }
-      this.queue.shift();
-      upload.resolve(new ModelTileMesh(decoded.meta, upload.vertexBuffer, upload.indexBuffer, upload.shadow, upload.instances, upload.partLoad));
-    }
-    if (this.queue.length > 0) this.requestFrame();
-  }
-
-  /** Drops every tile not yet written, its GPU objects destroyed. */
-  destroy(): void {
-    for (const upload of this.queue.splice(0)) {
-      upload.vertexBuffer?.destroy();
-      upload.indexBuffer?.destroy();
-      upload.shadow?.vertexBuffer.destroy();
-      upload.shadow?.indexBuffer.destroy();
-      upload.instances?.destroy();
-      upload.reject(new Error("the model tile uploader was destroyed"));
-    }
-  }
-
-  /**
-   * The parts of the tile's houses on the GPU, and what they cost a frame.
-   * The parts are optional: a tile over a limit of a tile, of a layered
-   * zoom, or whose placements are more than the device binds draws its
-   * painted pieces, and is counted by those. Without `limits` no part is
-   * taken.
-   */
-  private uploadParts(decoded: DecodedModelTile, name: string, limits: ModelPartTileLimits | undefined): { instances: ModelTileInstanceMesh | undefined; partLoad: ModelTilePartLoad | undefined } {
-    const { meta } = decoded;
-    const shadowIndexCount = (decoded.shadowIndices?.byteLength ?? 0) / 4;
-    const parts = readModelTileParts(decoded, shadowIndexCount);
-    if (parts === undefined) return { instances: undefined, partLoad: undefined };
-    const partLoad = ModelTilePartLoad.of(parts, meta);
-    const { device } = this;
-    const fits = limits !== undefined && partLoad.canUpload(limits) && parts.storage.byteLength <= device.limits.maxStorageBufferBindingSize;
-    if (!fits || meta.zoom <= deepestLayeredBuildingZoom) return { instances: undefined, partLoad: partLoad.painted(meta) };
-    const write = (label: string, bytes: Uint8Array<ArrayBuffer>, usage: GPUBufferUsageFlags): GPUBuffer => {
-      const buffer = device.createBuffer({ label: `${name} ${label}`, size: Math.max(16, align4(bytes.byteLength)), usage: usage | GPUBufferUsage.COPY_DST });
-      device.queue.writeBuffer(buffer, 0, bytes.buffer, bytes.byteOffset, bytes.byteLength);
-      return buffer;
-    };
-    const vertexBuffer = write("part vertices", parts.vertices, GPUBufferUsage.VERTEX);
-    const indexBuffer = write("part indices", parts.indices, GPUBufferUsage.INDEX);
-    // The storage is bound whole: its length is the placements' count the vertex stage divides an instance by.
-    const placements = write("part placements", parts.storage, GPUBufferUsage.STORAGE);
-    return { instances: new ModelTileInstanceMesh(parts, meta.indexCount, shadowIndexCount, vertexBuffer, indexBuffer, placements), partLoad };
-  }
-
-  /** Upload any dedicated shadow meshes, a few triangles per object. */
-  private uploadShadow(decoded: DecodedModelTile, name: string): ModelTileShadow | undefined {
-    const { shadowVertices, shadowIndices } = decoded;
-    if (shadowVertices === undefined || shadowIndices === undefined) return undefined;
-    const indexCount = shadowIndices.byteLength / 4;
-    if (!decoded.meta.models.some((m) => shadowRange(m, indexCount))) return undefined;
-    const { device } = this;
-    const vertexBuffer = device.createBuffer({ label: `${name} shadow vertices`, size: Math.max(16, align4(shadowVertices.byteLength)), usage: GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST });
-    const indexBuffer = device.createBuffer({ label: `${name} shadow indices`, size: Math.max(16, align4(shadowIndices.byteLength)), usage: GPUBufferUsage.INDEX | GPUBufferUsage.COPY_DST });
-    device.queue.writeBuffer(vertexBuffer, 0, shadowVertices.buffer, shadowVertices.byteOffset, shadowVertices.byteLength);
-    device.queue.writeBuffer(indexBuffer, 0, shadowIndices.buffer, shadowIndices.byteOffset, shadowIndices.byteLength);
-    return { vertexBuffer, indexBuffer, indexCount };
-  }
+/** Any dedicated shadow meshes, a few triangles per object. */
+function shadowOf(decoded: DecodedModelTile, make: MakeBuffer): ModelTileShadow | undefined {
+  const { shadowVertices, shadowIndices } = decoded;
+  if (shadowVertices === undefined || shadowIndices === undefined) return undefined;
+  const indexCount = shadowIndices.byteLength / 4;
+  if (!decoded.meta.models.some((m) => shadowRange(m, indexCount))) return undefined;
+  return { vertexBuffer: make("shadow vertices", shadowVertices, GPUBufferUsage.VERTEX), indexBuffer: make("shadow indices", shadowIndices, GPUBufferUsage.INDEX), indexCount };
 }
 
 function align4(value: number): number {

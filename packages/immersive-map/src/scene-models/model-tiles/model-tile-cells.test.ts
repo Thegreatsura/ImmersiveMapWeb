@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 import { describe, expect, it } from "vitest";
-import { quartersAll } from "../../tile/tile-quarters.ts";
-import { type ModelTileRun, quarterCellRuns, rangeRuns, runIntersection, runsWithin, visibleCellRuns } from "./model-tile-cells.ts";
+import { allCells, type CellMask } from "../../buildings/building-tile-cells.ts";
+import { buildingCellRuns, type ModelTileRun, rangeRuns, runIntersection, runsWithin, visibleCellRuns } from "./model-tile-cells.ts";
 import type { ModelTileCell, ModelTileMeta } from "./model-tile-format.ts";
 import { tileCells, tileModels } from "./model-tile-mesh.ts";
 import { modelShadowRuns, type ModelTileCaster } from "./model-tile-shadow-runs.ts";
@@ -19,9 +19,6 @@ function cellsOf(counts: readonly number[]): ModelTileCell[] {
     return cell;
   });
 }
-
-/** The quarters' bits (tile-quarters.ts). */
-const northWest = 1, northEast = 2, southWest = 4, southEast = 8;
 
 describe("visibleCellRuns", () => {
   const cells = cellsOf([6, 9, 0, 12]);
@@ -40,34 +37,24 @@ describe("visibleCellRuns", () => {
   });
 });
 
-describe("quarterCellRuns", () => {
-  // Sixteen cells, four a quarter, of three indices each: a quarter is twelve indices.
-  const cells = cellsOf(new Array<number>(16).fill(3));
-
-  it("is the whole tile for every quarter, and for a tile with no cells", () => {
-    expect(quarterCellRuns(cells, quartersAll)).toBeUndefined();
-    expect(quarterCellRuns([], southWest)).toBeUndefined();
+describe("buildingCellRuns", () => {
+  // Models one after another, each three indices, in these cells.
+  const models = [0, 1, 1, 5, 63].map((buildingCell, i) => ({ firstIndex: i * 3, indexCount: 3, buildingCell }));
+  const cellsAt = (...cells: number[]): CellMask => ({
+    low: cells.filter((c) => c < 32).reduce((mask, c) => mask | (1 << c), 0) >>> 0,
+    high: cells.filter((c) => c >= 32).reduce((mask, c) => mask | (1 << (c - 32)), 0) >>> 0,
   });
 
-  it("takes a quarter's cells from the curve, which starts in the south-west and counts its rows from the south", () => {
-    expect(quarterCellRuns(cells, southWest)).toEqual([[0, 12]]);
-    expect(quarterCellRuns(cells, southEast)).toEqual([[12, 24]]);
-    expect(quarterCellRuns(cells, northWest)).toEqual([[24, 36]]);
-    expect(quarterCellRuns(cells, northEast)).toEqual([[36, 48]]);
-    expect(quarterCellRuns(cells, 0)).toEqual([]);
+  it("is the whole tile for every cell, and where no model is left out", () => {
+    expect(buildingCellRuns(models, allCells)).toBeUndefined();
+    expect(buildingCellRuns(models, cellsAt(0, 1, 5, 63))).toBeUndefined();
+    expect(buildingCellRuns([], cellsAt(0))).toBeUndefined();
   });
 
-  it("joins the quarters that follow one another on the curve", () => {
-    expect(quarterCellRuns(cells, southWest | southEast)).toEqual([[0, 24]]);
-    expect(quarterCellRuns(cells, southEast | northWest)).toEqual([[12, 36]]);
-    expect(quarterCellRuns(cells, southWest | northWest)).toEqual([[0, 12], [24, 36]]);
-    expect(quarterCellRuns(cells, southWest | northEast)).toEqual([[0, 12], [36, 48]]);
-  });
-
-  it("leaves out a quarter with no model", () => {
-    const sparse = cellsOf([3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6]);
-    expect(quarterCellRuns(sparse, southEast | northWest)).toEqual([]);
-    expect(quarterCellRuns(sparse, southWest | northEast)).toEqual([[0, 9]]);
+  it("draws the models whose cell is the tile's own, the ones that follow one another together", () => {
+    expect(buildingCellRuns(models, cellsAt(0, 1))).toEqual([[0, 9]]);
+    expect(buildingCellRuns(models, cellsAt(0, 5, 63))).toEqual([[0, 3], [9, 15]]);
+    expect(buildingCellRuns(models, cellsAt(2))).toEqual([]);
   });
 });
 
@@ -117,7 +104,7 @@ describe("tileCells", () => {
 });
 
 describe("tileModels", () => {
-  const model = (firstIndex: number, indexCount: number) => ({ id: `way/${firstIndex}`, firstIndex, indexCount, boundsMinimum: [0, 0, 0] as const, boundsMaximum: [1, 1, 1] as const, latitude: 0, longitude: 0, altitudeMeters: 0 });
+  const model = (firstIndex: number, indexCount: number) => ({ id: `way/${firstIndex}`, firstIndex, indexCount, boundsMinimum: [0, 0, 0] as const, boundsMaximum: [1, 1, 1] as const, latitude: 0, longitude: 0, altitudeMeters: 0, buildingCell: 0 });
 
   it("takes the models in the index buffer's order", () => {
     expect(tileModels({ indexCount: 9, models: [model(6, 3), model(0, 6)] }).map((m) => [m.id, m.firstIndex])).toEqual([["way/0", 0], ["way/6", 6]]);

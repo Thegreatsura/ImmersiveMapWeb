@@ -18,11 +18,13 @@
  * (`BuildingIndexCopier`, encoded before the frame's passes) reading the
  * tile's buffer as storage and writing the working one, 16-bit indices two
  * to a word. Swift copies on the CPU. A drawn index needs no alignment in
- * WebGPU (the draw takes a first index), so the quarters of a working buffer
+ * WebGPU (the draw takes a first index), so the cells of a working buffer
  * follow one another.
  *
  * A working buffer is built in the frame the drawn models change and kept
- * for as long as its tile lives. With no model drawn the tile draws its own
+ * for as long as its tile lives. A change of the models reaches the tiles
+ * that name one of those that came or went and no others: a city street
+ * draws thousands of models, and one more of them is one tile's work. With no model drawn the tile draws its own
  * indices, and the working buffer waits: the same models drawn again cost
  * nothing. The buildings of the drawn models and the ones of the models the app
  * has hidden have buffers of their own: the first leave the world pass and
@@ -35,8 +37,8 @@ import type { BuildingIndexLayout } from "../wasm/frame_wasm/frame_wasm.js";
 export type HiddenBuildingIndices =
   /** The tile's own indices, whole: it holds no hidden building. */
   | { readonly kind: "whole" }
-  /** The working buffer, from its start, and where each quarter starts in it, the count last (empty for a tile kept whole). */
-  | { readonly kind: "working"; readonly buffer: GPUBuffer; readonly indexCount: number; readonly quarterStarts: readonly number[] }
+  /** The working buffer, from its start, and where each cell starts in it, the count last (empty for a tile kept whole). */
+  | { readonly kind: "working"; readonly buffer: GPUBuffer; readonly indexCount: number; readonly cellStarts: readonly number[] }
   /** Nothing: every building of the tile is hidden. */
   | { readonly kind: "none" };
 
@@ -49,12 +51,15 @@ export interface WorkingLayout {
 /** A tile whose buildings an entry answers for. */
 export interface HiddenBuildingOwner {
   readonly isDestroyed: boolean;
-  readonly contents: { withoutModels(models: string[]): BuildingIndexLayout | undefined };
+  /** The ids of the models the tile has a building for: what can hide something of it. */
+  readonly namedModels: readonly string[];
+  /** `undefined` for a tile with no building. */
+  readonly contents: { withoutModels(models: string[]): BuildingIndexLayout | undefined } | undefined;
 }
 
 interface Entry {
-  /** The drawn models the entry was last checked against. */
-  generation: number;
+  /** Whether a model the tile names came or went since the entry was made: it is checked again before it answers. */
+  isStale: boolean;
   /** The runs the working buffer holds, `undefined` for a tile that draws whole. */
   runs: Uint32Array | undefined;
   indices: HiddenBuildingIndices;
@@ -68,12 +73,10 @@ export class HiddenBuildingIndexBuffers<Owner extends HiddenBuildingOwner> {
   static readonly minimumSweepEntryCount = 64;
   private sweepEntryCount = HiddenBuildingIndexBuffers.minimumSweepEntryCount;
   private models: ReadonlySet<string> = new Set();
-  /** `models` as the tiles are asked with it. */
-  private modelList: string[] = [];
   private isHidingNothing = true;
-  /** Moves on when the drawn models change: an entry of an older generation is checked again before it answers. */
-  private generation = 0;
   private readonly entries = new Map<Owner, Entry>();
+  /** The tiles with an entry that name a model, by its id. */
+  private ownersByModel = new Map<string, Owner[]>();
 
   /** `makeWorkingBuffer` makes the buffer of a layout, its copy queued. */
   constructor(private readonly makeWorkingBuffer: (owner: Owner, layout: WorkingLayout) => GPUBuffer) {}
@@ -81,30 +84,38 @@ export class HiddenBuildingIndexBuffers<Owner extends HiddenBuildingOwner> {
   /**
    * Takes the models the frame draws, whose buildings it leaves out. Called
    * once a frame before the tiles ask: the comparison is the only work a
-   * frame with the same models does here. With none drawn the last models
+   * frame with the same models does here, and the tiles naming a model that
+   * came or went are the only ones asked again. With none drawn the last models
    * are kept, and the working buffers with them, for the models' return.
    */
   update(models: ReadonlySet<string>): void {
     this.isHidingNothing = models.size === 0;
     if (this.isHidingNothing || models === this.models) return;
-    const isSame = models.size === this.models.size && [...models].every((id) => this.models.has(id));
+    const last = this.models;
     this.models = models;
-    if (isSame) return;
-    this.modelList = [...models];
-    this.generation++;
+    for (const id of models) if (!last.has(id)) this.markStale(id);
+    for (const id of last) if (!models.has(id)) this.markStale(id);
+  }
+
+  private markStale(model: string): void {
+    for (const owner of this.ownersByModel.get(model) ?? []) {
+      const entry = this.entries.get(owner);
+      if (entry !== undefined) entry.isStale = true;
+    }
   }
 
   /** What `owner`'s tile draws its buildings from, the ones of the last `update`'s models left out. */
   indices(owner: Owner): HiddenBuildingIndices {
     if (this.isHidingNothing) return whole;
     const entry = this.entries.get(owner);
-    if (entry !== undefined && entry.generation === this.generation) return entry.indices;
-    const layout = owner.contents.withoutModels(this.modelList);
+    if (entry !== undefined && !entry.isStale) return entry.indices;
+    const hidden = owner.namedModels.filter((id) => this.models.has(id));
+    const layout = hidden.length === 0 ? undefined : owner.contents?.withoutModels(hidden);
     const runs = layout?.runs;
     if (entry !== undefined && sameRuns(entry.runs, runs)) {
       // Another set of models that takes the same buildings out of this
       // tile: its working buffer stands.
-      entry.generation = this.generation;
+      entry.isStale = false;
       layout?.free();
       return entry.indices;
     }
@@ -112,10 +123,11 @@ export class HiddenBuildingIndexBuffers<Owner extends HiddenBuildingOwner> {
     let indices = whole;
     if (layout !== undefined) {
       const { indexCount } = layout;
-      indices = indexCount === 0 ? none : { kind: "working", buffer: this.makeWorkingBuffer(owner, { runs: runs!, indexCount }), indexCount, quarterStarts: [...layout.quarterStarts] };
+      indices = indexCount === 0 ? none : { kind: "working", buffer: this.makeWorkingBuffer(owner, { runs: runs!, indexCount }), indexCount, cellStarts: [...layout.cellStarts] };
       layout.free();
     }
-    this.entries.set(owner, { generation: this.generation, runs, indices });
+    if (entry === undefined) this.register(owner);
+    this.entries.set(owner, { isStale: false, runs, indices });
     this.sweepIfNeeded();
     return indices;
   }
@@ -124,6 +136,15 @@ export class HiddenBuildingIndexBuffers<Owner extends HiddenBuildingOwner> {
   destroy(): void {
     for (const entry of this.entries.values()) if (entry.indices.kind === "working") entry.indices.buffer.destroy();
     this.entries.clear();
+    this.ownersByModel.clear();
+  }
+
+  private register(owner: Owner): void {
+    for (const id of owner.namedModels) {
+      const owners = this.ownersByModel.get(id);
+      if (owners === undefined) this.ownersByModel.set(id, [owner]);
+      else owners.push(owner);
+    }
   }
 
   /** Drops the entries of released tiles, and their working buffers with them, once the entries have doubled since the last sweep. */
@@ -134,6 +155,8 @@ export class HiddenBuildingIndexBuffers<Owner extends HiddenBuildingOwner> {
       if (entry.indices.kind === "working") entry.indices.buffer.destroy();
       this.entries.delete(owner);
     }
+    this.ownersByModel = new Map();
+    for (const owner of this.entries.keys()) this.register(owner);
     this.sweepEntryCount = Math.max(HiddenBuildingIndexBuffers.minimumSweepEntryCount, this.entries.size * 2);
   }
 }

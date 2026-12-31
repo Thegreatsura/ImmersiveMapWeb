@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { describe, expect, test } from "vitest";
+import { allCells } from "../buildings/building-tile-cells.ts";
 import { ImmersiveMapProjection } from "../geo/immersive-map-projection.ts";
 import { Matrix } from "../math/matrix.ts";
 import type { Vec2 } from "../math/vec.ts";
@@ -11,7 +12,7 @@ import { ShadowMapReuseController } from "./shadow-map-reuse-controller.ts";
 
 const renderMapSize = 1024;
 const pan: Vec2 = [0, 0];
-const keyOf = (x: number, y: number, z: number) => ShadowMapReuseController.casterKey({ resident: {}, placeIn: { tile: { x, y, z }, worldWrap: 0 }, quarters: 0b1111 });
+const keyOf = (x: number, y: number, z: number) => ShadowMapReuseController.casterKey({ resident: {}, placeIn: { tile: { x, y, z }, worldWrap: 0 }, cells: allCells });
 // A light straight down over the square from -64 to 64 in world xy: clip x and y are the world's over 64.
 const lightProjectionView = Matrix.metalOrthographicMatrix(new Float64Array(16), -64, 64, -64, 64, -100, 100);
 

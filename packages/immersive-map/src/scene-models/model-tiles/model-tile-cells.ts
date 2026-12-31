@@ -6,13 +6,13 @@
  * `ModelTileCells`. A tile's models are one mesh and one draw call. They lie
  * in its indices in the order of the cells of a grid over the tile
  * (`ModelTileMeta.cells`), along a Z-order curve, so a tile at the view's
- * edge draws only the cells the camera may see (`visibleCellRuns`), and a
- * tile standing in for finer ones the cells of the quarters still its own
- * (`quarterCellRuns`), a call for every run of consecutive cells. No model is
- * culled or drawn by itself.
+ * edge draws only the cells the camera may see (`visibleCellRuns`), a call for
+ * every run of consecutive cells. A tile partly under finer ones draws the
+ * models of the ground they leave it, by the cells its buildings draw in
+ * (`buildingCellRuns`). No model is culled by itself.
  */
 
-import { quarterCount, quartersAll } from "../../tile/tile-quarters.ts";
+import { type CellMask, isWholeMask, maskHasCell } from "../../buildings/building-tile-cells.ts";
 import type { ModelTileCell } from "./model-tile-format.ts";
 
 /** A run of a tile's indices, one draw: its first index and the one past its last. */
@@ -50,28 +50,21 @@ export function visibleCellRuns(cells: readonly ModelTileCell[], isVisible: (cel
 }
 
 /**
- * The runs of the cells over the quarters of the tile in `mask`
- * (tile-quarters.ts), or `undefined` for every quarter: the tile then draws
- * whole. A quarter is a run of the cells of its own, since the cells lie
- * along a Z-order curve, and it holds the models of the finer tile over its
- * ground and no others, since a model lies in the cell of its origin: a tile
- * standing in for finer ones leaves out the quarters of those that are in,
- * models and buildings alike.
+ * The runs of the models that stand in the cells of `mask`
+ * (building-tile-cells.ts), or `undefined` when every one does: the tile then
+ * draws whole. The models are in the index buffer's order, each in the cell
+ * its origin is in, so a tile partly under finer ones leaves out the models
+ * of the ground those have, as it does the buildings.
  */
-export function quarterCellRuns(cells: readonly ModelTileCell[], mask: number): ModelTileRun[] | undefined {
-  const perQuarter = Math.floor(cells.length / quarterCount);
-  if ((mask & quartersAll) === quartersAll || perQuarter === 0) return undefined;
+export function buildingCellRuns(models: readonly { readonly firstIndex: number; readonly indexCount: number; readonly buildingCell: number }[], mask: CellMask): ModelTileRun[] | undefined {
+  if (isWholeMask(mask)) return undefined;
   const runs: ModelTileRun[] = [];
-  // In the curve's order: the southern quarters first, the western of each
-  // first. A quarter's bit counts its row from the north.
-  for (let onCurve = 0; onCurve < quarterCount; onCurve++) {
-    const quarter = (onCurve & 1) | ((1 - (onCurve >> 1)) << 1);
-    if ((mask & (1 << quarter)) === 0) continue;
-    const first = cells[onCurve * perQuarter]!;
-    const last = cells[(onCurve + 1) * perQuarter - 1]!;
-    appendRun(runs, first.firstIndex, last.firstIndex + last.indexCount);
+  let isWhole = true;
+  for (const { firstIndex, indexCount, buildingCell } of models) {
+    if (maskHasCell(mask, buildingCell)) appendRun(runs, firstIndex, firstIndex + indexCount);
+    else isWhole = false;
   }
-  return runs;
+  return isWhole ? undefined : runs;
 }
 
 /**

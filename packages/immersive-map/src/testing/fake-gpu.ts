@@ -56,11 +56,13 @@ export function makeFakeDevice(): { device: GPUDevice; buffers: FakeBuffer[]; te
     },
     queue: {
       writeTexture: () => undefined,
-      writeBuffer(buffer: FakeBuffer, _offset: number, data: ArrayBuffer | ArrayBufferView, start = 0, count?: number) {
+      writeBuffer(buffer: FakeBuffer & { getMappedRange(): ArrayBuffer }, offset: number, data: ArrayBuffer | ArrayBufferView, start = 0, count?: number) {
         const view = ArrayBuffer.isView(data) ? data : new Uint8Array(data);
         const stride = (view as Uint8Array).BYTES_PER_ELEMENT ?? 1;
         const from = view.byteOffset + start * stride;
-        writes.push({ buffer, data: view.buffer.slice(from, count === undefined ? view.byteOffset + view.byteLength : from + count * stride) as ArrayBuffer });
+        const written = view.buffer.slice(from, count === undefined ? view.byteOffset + view.byteLength : from + count * stride) as ArrayBuffer;
+        new Uint8Array(buffer.getMappedRange()).set(new Uint8Array(written), offset);
+        writes.push({ buffer, data: written });
       },
     },
   };

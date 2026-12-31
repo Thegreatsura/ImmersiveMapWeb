@@ -21,8 +21,8 @@ export interface TileTextLabels {
   readonly count: number;
   /** The anchor as a share of the tile, (0, 0) north-west, two per label. */
   readonly uv: Float32Array;
-  /** The building whose roof the label stands on, by its feature id, 0 for one on the ground. */
-  readonly buildingFeatureIds: BigUint64Array;
+  /** The height of the roof each label stands on, in metres, 0 for one on the ground. */
+  readonly roofMetres: Float32Array;
   /** The collision box in layout points, two per label. */
   readonly sizePoints: Float32Array;
   readonly ranks: BaseLabelRanks;
@@ -41,7 +41,7 @@ export function makeTileTextLabels(meta: TextLabelSetMeta): TileTextLabels {
   const inputs = meta.placementInputs;
   const count = inputs.length;
   const uv = new Float32Array(count * 2);
-  const buildingFeatureIds = new BigUint64Array(count);
+  const roofMetres = new Float32Array(count);
   const sizePoints = new Float32Array(count * 2);
   const ranks = makeBaseLabelRanks(count);
   const keys = new BigUint64Array(count);
@@ -52,7 +52,7 @@ export function makeTileTextLabels(meta: TextLabelSetMeta): TileTextLabels {
     const input = inputs[index]!;
     uv[index * 2] = input.uv[0];
     uv[index * 2 + 1] = input.uv[1];
-    buildingFeatureIds[index] = parseLabelKey(input.buildingFeatureId);
+    roofMetres[index] = input.roofMetres;
     sizePoints[index * 2] = input.labelSizePoints[0];
     sizePoints[index * 2 + 1] = input.labelSizePoints[1];
     const key = parseLabelKey(input.key);
@@ -66,5 +66,5 @@ export function makeTileTextLabels(meta: TextLabelSetMeta): TileTextLabels {
     maxCameraZoom[index] = input.maxCameraZoom ?? Infinity;
     isLocal[index] = input.isLocal ? 1 : 0;
   }
-  return { count, uv, buildingFeatureIds, sizePoints, ranks, keys, minCameraZoom, maxCameraZoom, isLocal, rankOrder: sortedRankOrder(ranks, count) };
+  return { count, uv, roofMetres, sizePoints, ranks, keys, minCameraZoom, maxCameraZoom, isLocal, rankOrder: sortedRankOrder(ranks, count) };
 }

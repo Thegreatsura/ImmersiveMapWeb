@@ -2,20 +2,17 @@
 // SPDX-License-Identifier: MIT
 
 //! The binding of what a frame does with the building tiles
-//! (`map_frame::buildings`): which tiles it draws, in which quarters, the roofs over a point of the ground, the trees off those
-//! roofs, and a tile's indices without the buildings a model stands in for.
-//! The squares and the draws cross as flat Int32Arrays, whose records
-//! `map_frame::buildings::coverage` states. The TypeScript side is
+//! (`map_frame::buildings`): which tiles it draws and in which of their
+//! cells, which closer tiles it asks for, and a tile's indices without the
+//! buildings a model stands in for. The squares and the draws cross as flat
+//! Int32Arrays, whose records `map_frame::buildings::coverage` states. The TypeScript side is
 //! packages/immersive-map/src/buildings.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
-use map_frame::buildings::coverage::{self, BuildingPlacement};
-use map_frame::buildings::{hidden, roofs, trees};
-use map_frame::planner::{Slot, T};
+use map_frame::buildings::{closer, coverage, hidden};
+use map_visibility::FlatRenderState;
 use tile_parse::buildings::packing::ModelRanges;
-use tile_parse::buildings::roofs::BuildingRoofs;
 use wasm_bindgen::prelude::*;
 
 /// The coarsest tile zoom whose buildings rise, for a camera that raises them from `minimum_zoom` on.
@@ -24,22 +21,76 @@ pub fn coarsest_raised_building_zoom(minimum_zoom: f64) -> i32 {
     coverage::coarsest_raised_zoom(minimum_zoom)
 }
 
-/// The frame's draws. `wanted` are squares of which no two share ground
-/// (`pyramid::pyramid_squares`), of any zooms. `states` is a byte for each wanted square (0 on the
-/// GPU, 1 known to be empty, 2 not in), `shown` the squares the last frame
-/// drew, `held` every building tile on the GPU.
-#[wasm_bindgen(js_name = placeBuildingTiles)]
-pub fn place_building_tiles(wanted: &[i32], states: &[u8], shown: &[i32], held: &[i32]) -> Vec<i32> {
-    coverage::placements_flat(wanted, states, shown, held)
+/// The buildings of the frame's ground, no two on the same ground. `ground`
+/// is seven ints a placement, the tile drawn and the square it is placed in,
+/// `carrying` the tiles on the GPU with something to stand.
+#[wasm_bindgen(js_name = buildingsOnGround)]
+pub fn buildings_on_ground(ground: &[i32], carrying: &[i32]) -> Vec<i32> {
+    coverage::on_ground_flat(ground, carrying)
 }
 
-/// What the main thread reads of a building tile on the CPU: its roofs and
-/// where the buildings of each model lie in its indices.
+/// What stands in the tiles beside the view, by the `pieces` of ground they have (`pyramid::pyramid_piece_neighbours`).
+#[wasm_bindgen(js_name = buildingsBeside)]
+pub fn buildings_beside(pieces: &[i32], carrying: &[i32]) -> Vec<i32> {
+    coverage::beside_flat(pieces, carrying)
+}
+
+/// `placements` with the ground of each of the `closer` tiles given to it.
+#[wasm_bindgen(js_name = buildingsWithCloser)]
+pub fn buildings_with_closer(placements: &[i32], closer: &[i32]) -> Vec<i32> {
+    coverage::with_closer_flat(placements, closer)
+}
+
+/// Which closer building tiles the frames take (`map_frame::buildings::closer`).
+#[wasm_bindgen]
+#[derive(Default)]
+pub struct CloserBuildingTiles {
+    inner: closer::CloserBuildingTiles,
+}
+
+#[wasm_bindgen]
+impl CloserBuildingTiles {
+    #[wasm_bindgen(constructor)]
+    pub fn new() -> CloserBuildingTiles {
+        CloserBuildingTiles::default()
+    }
+
+    /// Takes none: off the plane, or without a source of buildings.
+    pub fn clear(&mut self) {
+        self.inner = closer::CloserBuildingTiles::new();
+    }
+
+    /// The next frame on the plane. `matrix` is the projection-view matrix,
+    /// column-major, and the eye is the camera's place over the ground, in
+    /// render world units. `base_zoom` is the zoom of the finest map tiles.
+    /// A matrix of another length takes none.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update(&mut self, matrix: &[f64], pan_x: f64, pan_y: f64, render_map_size: f64, eye_x: f64, eye_y: f64, camera_zoom: f64, base_zoom: i32) {
+        match matrix.try_into() {
+            Ok(matrix) => self.inner.update(matrix, &FlatRenderState { pan: [pan_x, pan_y], render_map_size }, [eye_x, eye_y], camera_zoom, base_zoom),
+            Err(_) => self.clear(),
+        }
+    }
+
+    /// The tiles to ask the store for, in order, three ints each: z, x, y.
+    #[wasm_bindgen(getter)]
+    pub fn taken(&self) -> Vec<i32> {
+        self.inner.taken().iter().flat_map(|tile| [tile.z, tile.x, tile.y]).collect()
+    }
+
+    /// Whether the camera is close enough for them to be drawn.
+    #[wasm_bindgen(getter, js_name = areShown)]
+    pub fn are_shown(&self) -> bool {
+        self.inner.are_shown()
+    }
+}
+
+/// What the main thread reads of a building tile on the CPU: where the
+/// buildings of each model lie in its indices.
 #[wasm_bindgen]
 pub struct BuildingTileContents {
-    roofs: Arc<BuildingRoofs>,
     model_ranges: ModelRanges,
-    quarter_index_starts: Vec<u32>,
+    cell_index_starts: Vec<u32>,
     index_count: u32,
 }
 
@@ -69,10 +120,10 @@ impl BuildingIndexLayout {
             .collect()
     }
 
-    /// Where each quarter starts in the working buffer, the count last. Empty for a tile kept whole.
-    #[wasm_bindgen(getter, js_name = quarterStarts)]
-    pub fn quarter_starts(&self) -> Vec<u32> {
-        self.inner.quarter_starts.clone()
+    /// Where each cell starts in the working buffer, the count last. Empty for a tile kept whole.
+    #[wasm_bindgen(getter, js_name = cellStarts)]
+    pub fn cell_starts(&self) -> Vec<u32> {
+        self.inner.cell_starts.clone()
     }
 
     /// The indices the buffer holds, zero when every building is hidden.
@@ -84,19 +135,11 @@ impl BuildingIndexLayout {
 
 #[wasm_bindgen]
 impl BuildingTileContents {
-    /// `roofs` is the tile's roofs as the worker wrote them, and
-    /// `model_ranges` the metadata's `modelRanges` as JSON. None when either
+    /// `model_ranges` is the metadata's `modelRanges` as JSON. None when it
     /// cannot be read.
-    pub fn read(roofs: &[u8], model_ranges: &str, quarter_index_starts: Vec<u32>, index_count: u32) -> Option<BuildingTileContents> {
-        let roofs = Arc::new(BuildingRoofs::from_bytes(roofs)?);
+    pub fn read(model_ranges: &str, cell_index_starts: Vec<u32>, index_count: u32) -> Option<BuildingTileContents> {
         let model_ranges = serde_json::from_str(model_ranges).ok()?;
-        Some(BuildingTileContents { roofs, model_ranges, quarter_index_starts, index_count })
-    }
-
-    /// The contents of a tile with no building, one that carries models
-    /// alone: no roof, and nothing a model stands in for.
-    pub fn empty() -> BuildingTileContents {
-        BuildingTileContents { roofs: Arc::default(), model_ranges: ModelRanges::new(), quarter_index_starts: Vec::new(), index_count: 0 }
+        Some(BuildingTileContents { model_ranges, cell_index_starts, index_count })
     }
 
     /// The indices to draw when the buildings of `models` are left out, none
@@ -105,79 +148,7 @@ impl BuildingTileContents {
     pub fn without_models(&self, models: Vec<String>) -> Option<BuildingIndexLayout> {
         let models: BTreeSet<String> = models.into_iter().collect();
         let runs = hidden::index_runs(&self.model_ranges, self.index_count, &models)?;
-        Some(BuildingIndexLayout { inner: hidden::working_layout(&runs, &self.quarter_index_starts) })
-    }
-}
-
-/// A map tile's trees off the buildings.
-#[wasm_bindgen]
-pub struct ClearedTrees {
-    inner: trees::ClearedTrees,
-}
-
-#[wasm_bindgen]
-impl ClearedTrees {
-    #[wasm_bindgen(getter)]
-    pub fn instances(&self) -> Vec<u8> {
-        self.inner.instances.clone()
-    }
-
-    #[wasm_bindgen(getter, js_name = quarterStarts)]
-    pub fn quarter_starts(&self) -> Vec<u32> {
-        self.inner.quarter_starts.clone()
-    }
-}
-
-/// The roofs of the buildings a frame draws (`map_frame::buildings::roofs`).
-#[wasm_bindgen]
-#[derive(Default)]
-pub struct BuildingRoofCoverage {
-    inner: roofs::BuildingRoofCoverage,
-}
-
-#[wasm_bindgen]
-impl BuildingRoofCoverage {
-    #[wasm_bindgen(constructor)]
-    pub fn new() -> BuildingRoofCoverage {
-        BuildingRoofCoverage::default()
-    }
-
-    /// Lets go of the last frame's buildings.
-    pub fn clear(&mut self) {
-        self.inner = roofs::BuildingRoofCoverage::new();
-    }
-
-    #[wasm_bindgen(getter, js_name = isEmpty)]
-    pub fn is_empty(&self) -> bool {
-        self.inner.is_empty()
-    }
-
-    /// Adds a drawn tile, risen by `rise`, 0 for one lying flat. `id` is the
-    /// host's, another one for each tile that landed.
-    #[allow(clippy::too_many_arguments)]
-    pub fn add(&mut self, z: i32, x: i32, y: i32, quarters: u8, id: u32, contents: &BuildingTileContents, rise: f32) {
-        // The world copies of a tile share its ground, so the copy drawn says nothing here.
-        let placement = BuildingPlacement { place_in: Slot { tile: T { z, x, y }, wrap: 0 }, quarters };
-        self.inner.add(&placement, u64::from(id), &contents.roofs, rise);
-    }
-
-    /// How high a label naming the building `feature_id` stands at `(u, v)`
-    /// of the map tile, v from the north edge, in that tile's units. Zero
-    /// where no building of that name draws.
-    #[wasm_bindgen(js_name = roofOfLabel)]
-    pub fn roof_of_label(&self, feature_id: u64, z: i32, x: i32, y: i32, u: f32, v: f32) -> f32 {
-        self.inner.roof_of_label(feature_id, T { z, x, y }, [u, v])
-    }
-
-    /// The building tiles drawn over a map tile's ground, an id and its quarters each, in the order of the ids.
-    pub fn sources(&self, z: i32, x: i32, y: i32) -> Vec<u32> {
-        self.inner.sources(T { z, x, y }).iter().flat_map(|source| [source.id as u32, u32::from(source.quarters)]).collect()
-    }
-
-    /// The trees of a map tile that stand in no building, none when the tile's own draw as they are.
-    #[wasm_bindgen(js_name = treesOffBuildings)]
-    pub fn trees_off_buildings(&self, z: i32, x: i32, y: i32, instances: &[u8], quarter_starts: &[u32]) -> Option<ClearedTrees> {
-        trees::trees_off_buildings(T { z, x, y }, instances, quarter_starts, &self.inner).map(|inner| ClearedTrees { inner })
+        Some(BuildingIndexLayout { inner: hidden::working_layout(&runs, &self.cell_index_starts) })
     }
 }
 
@@ -187,19 +158,24 @@ mod tests {
 
     #[test]
     fn a_layout_is_the_copy_the_shader_reads() {
-        let roofs = BuildingRoofs::default().to_bytes();
-        let contents = BuildingTileContents::read(&roofs, r#"{"mall":[[0,6]],"tower":[[9,12]]}"#, Vec::new(), 18).expect("a tile");
+        let contents = BuildingTileContents::read(r#"{"mall":[[0,6]],"tower":[[9,12]]}"#, Vec::new(), 18).expect("a tile");
         assert!(contents.without_models(vec!["theatre".into()]).is_none(), "the tile has none of its buildings");
         let layout = contents.without_models(vec!["tower".into()]).expect("a layout");
         assert_eq!(layout.runs(), [0, 0, 9, 0, 9, 12, 6, 0]);
         assert_eq!(layout.index_count(), 15);
-        assert!(layout.quarter_starts().is_empty());
+        assert!(layout.cell_starts().is_empty());
     }
 
     #[test]
     fn a_tile_that_cannot_be_read_is_refused() {
-        let roofs = BuildingRoofs::default().to_bytes();
-        assert!(BuildingTileContents::read(&roofs, "[", Vec::new(), 0).is_none());
-        assert!(BuildingTileContents::read(&[1], "{}", Vec::new(), 0).is_none());
+        assert!(BuildingTileContents::read("[", Vec::new(), 0).is_none());
+    }
+
+    #[test]
+    fn a_matrix_cut_short_takes_no_closer_tile() {
+        let mut tiles = CloserBuildingTiles::new();
+        tiles.update(&[1.0; 4], 0.0, 0.0, 1.0, 0.0, 0.0, 17.0, 15);
+        assert!(tiles.taken().is_empty());
+        assert!(!tiles.are_shown());
     }
 }

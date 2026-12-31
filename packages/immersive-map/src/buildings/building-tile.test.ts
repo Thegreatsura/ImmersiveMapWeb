@@ -11,11 +11,9 @@ import { ArchiveFailure } from "../tile/loading/archive-client.ts";
 import type { PreparedTileEntry } from "../tile/loading/prepared-tile-cache.ts";
 import type { Tile } from "../tile/tile.ts";
 import type { HeldVersionedTile } from "../tile/loading/versioned/versioned-tile-source.ts";
-import { buildingMvt, makeTestModels, makeTestParser, prepareBuildings, type TestBuilding, testModelBytes, testModelsReader, testModelTileMeta } from "../testing/building-tiles.ts";
+import { buildingMvt, makeBuildingTile, makeTestParser, prepareBuildings, type TestBuilding, testDecodedModels, testModelBytes, testModelsReader, testModelTileMeta } from "../testing/building-tiles.ts";
 import { makeFakeDevice } from "../testing/fake-gpu.ts";
 import type { TileParser } from "../wasm/worker_wasm/worker_wasm.js";
-import { BuildingRoofCoverage } from "./building-coverage.ts";
-import { BuildingTile } from "./building-tile.ts";
 import { BuildingTileLoader, buildingTileNamespace, type KeptBuildingTileMeta } from "./building-tile-loader.ts";
 
 let parser: TileParser;
@@ -33,55 +31,37 @@ const tiles: Tile[] = [
 
 describe("BuildingTile", () => {
   test.each(tiles)("of zoom $z leaves out the building its model stands in for, and nothing else", (tile) => {
-    const made = BuildingTile.make(makeFakeDevice().device, tile, prepareBuildings(parser, tile, [tower, house]))!;
+    const made = makeBuildingTile(makeFakeDevice().device, tile, { buildings: prepareBuildings(parser, tile, [tower, house]), models: undefined })!;
     const whole = made.geometry.indexCount;
+    expect(made.namedModels).toEqual(["tower"]);
     expect(made.isFlat).toBe(false);
-    expect(made.contents.withoutModels(["another", "Tower"]), "an id is taken letter for letter").toBeUndefined();
-    const layout = made.contents.withoutModels(["tower"])!;
+    expect(made.contents!.withoutModels(["another", "Tower"]), "an id is taken letter for letter").toBeUndefined();
+    const layout = made.contents!.withoutModels(["tower"])!;
     expect(layout.indexCount).toBeGreaterThan(0);
     expect(layout.indexCount).toBeLessThan(whole);
     made.destroy();
-    const alone = BuildingTile.make(makeFakeDevice().device, tile, prepareBuildings(parser, tile, [tower]))!;
+    const alone = makeBuildingTile(makeFakeDevice().device, tile, { buildings: prepareBuildings(parser, tile, [tower]), models: undefined })!;
     expect(layout.indexCount + alone.geometry.indexCount, "the house is whole").toBe(whole);
-    expect(alone.contents.withoutModels(["tower"])!.indexCount).toBe(0);
+    expect(alone.contents!.withoutModels(["tower"])!.indexCount).toBe(0);
     alone.destroy();
-  });
-
-  test("roofs stand a label on the building it names, as far as it has risen", () => {
-    const tile = tiles[2]!;
-    const made = BuildingTile.make(makeFakeDevice().device, tile, prepareBuildings(parser, tile, [tower, house]))!;
-    const roofs = new BuildingRoofCoverage();
-    const at = (id: bigint) => roofs.roofOfLabel(id, tile.z, tile.x, tile.y, 800 / 4096, 800 / 4096);
-    const { z, x, y } = tile;
-    roofs.add(z, x, y, 15, made.id, made.contents, 1);
-    const full = at(41n);
-    expect(full).toBeGreaterThan(0);
-    expect(at(42n), "the lower house has its own roof").toBeLessThan(full);
-    expect(at(43n), "no building of that name draws").toBe(0);
-    roofs.clear();
-    expect(roofs.isEmpty).toBe(true);
-    roofs.add(z, x, y, 15, made.id, made.contents, 0.5);
-    expect(at(41n)).toBeCloseTo(full / 2, 3);
-    made.destroy();
-    roofs.free();
   });
 
   test("whose spans do not fit its arena is none", () => {
     const tile = tiles[2]!;
     const prepared = prepareBuildings(parser, tile, [house]);
-    expect(BuildingTile.make(makeFakeDevice().device, tile, { ...prepared, arena: prepared.arena.slice(0, 64) })).toBeUndefined();
+    expect(makeBuildingTile(makeFakeDevice().device, tile, { buildings: { ...prepared, arena: prepared.arena.slice(0, 64) }, models: undefined })).toBeUndefined();
   });
 
   test("carries the models of its place, and goes with them", () => {
     const tile = tiles[2]!;
     const { device } = makeFakeDevice();
-    const models = makeTestModels(device, tile, 1000);
-    const alone = BuildingTile.make(device, tile, prepareBuildings(parser, tile, [house]))!;
-    const made = BuildingTile.make(device, tile, prepareBuildings(parser, tile, [house]), models, '"t1"')!;
-    expect(made.models).toBe(models);
+    const alone = makeBuildingTile(device, tile, { buildings: prepareBuildings(parser, tile, [house]), models: undefined })!;
+    const made = makeBuildingTile(device, tile, { buildings: prepareBuildings(parser, tile, [house]), models: testDecodedModels(tile, 1000), sourceETag: '"t1"' })!;
+    const models = made.models!;
+    expect(models.indexCount).toBe(6);
     expect(made.hasBuildings).toBe(true);
     expect(made.sourceETag).toBe('"t1"');
-    expect(made.costInBytes, "the budget counts the models too").toBe(alone.costInBytes + 2000);
+    expect(made.costInBytes, "the budget counts the models too").toBe(alone.costInBytes + 1000 + 24);
     made.destroy();
     expect(models.isDestroyed).toBe(true);
     alone.destroy();
@@ -90,14 +70,14 @@ describe("BuildingTile", () => {
   test("with models and no building is a tile with nothing of the buildings' to draw", () => {
     const tile = tiles[2]!;
     const { device } = makeFakeDevice();
-    const models = makeTestModels(device, tile);
-    const made = BuildingTile.make(device, tile, undefined, models)!;
-    expect(made.models).toBe(models);
+    const made = makeBuildingTile(device, tile, { buildings: undefined, models: testDecodedModels(tile) })!;
+    expect(made.models).toBeDefined();
     expect(made.hasBuildings).toBe(false);
     expect(made.geometry.indexCount).toBe(0);
-    expect(made.contents.withoutModels(["way/1"]), "no building names a model").toBeUndefined();
+    expect(made.contents, "no building names a model").toBeUndefined();
+    expect(made.namedModels).toEqual([]);
     made.destroy();
-    expect(BuildingTile.make(device, tile, undefined), "neither is no tile").toBeUndefined();
+    expect(makeBuildingTile(device, tile, { buildings: undefined, models: undefined }), "neither is no tile").toBeUndefined();
   });
 });
 
@@ -161,7 +141,7 @@ describe("BuildingTileLoader", () => {
     await loader(alone).load(tile);
     const [entry] = origin.kept;
     const buildingsByteCount = alone.kept[0]!.arena.byteLength;
-    expect(entry!.meta.arenaByteCount + entry!.meta.roofsByteCount).toBe(buildingsByteCount);
+    expect(entry!.meta.arenaByteCount).toBe(buildingsByteCount);
     expect([...new Uint8Array(entry!.arena, buildingsByteCount)], "after the buildings").toEqual([...testModelBytes(tile)]);
     expect(await loader(makeOrigin({ kind: "kept", entry: entry! })).load(tile)).toEqual(loaded);
   });
@@ -170,7 +150,7 @@ describe("BuildingTileLoader", () => {
     const origin = makeOrigin(fresh([], testModelBytes(tile)));
     const loaded = await loader(origin).load(tile);
     expect(loaded).toMatchObject({ kind: "tile", tile: { buildings: undefined, models: { meta: testModelTileMeta(tile) } } });
-    expect(origin.kept[0]!.meta).toEqual({ meta: null, arenaByteCount: 0, roofsByteCount: 0 });
+    expect(origin.kept[0]!.meta).toEqual({ meta: null, arenaByteCount: 0 });
     expect(await loader(makeOrigin({ kind: "kept", entry: origin.kept[0]! })).load(tile)).toEqual(loaded);
   });
 
@@ -188,7 +168,7 @@ describe("BuildingTileLoader", () => {
   });
 
   test("asks the source by the tile held, and says when it has not changed", async () => {
-    const origin = makeOrigin({ kind: "unchanged" }, { kind: "kept", entry: { arena: testModelBytes(tile).buffer, meta: { meta: null, arenaByteCount: 0, roofsByteCount: 0 }, sourceETag: '"t1"' }, isConfirmed: false });
+    const origin = makeOrigin({ kind: "unchanged" }, { kind: "kept", entry: { arena: testModelBytes(tile).buffer, meta: { meta: null, arenaByteCount: 0 }, sourceETag: '"t1"' }, isConfirmed: false });
     const held = { sourceETag: '"t1"' };
     expect(await loader(origin).load(tile, held)).toEqual({ kind: "unchanged" });
     expect(await loader(origin).load(tile), "a copy the source could not be asked about").toMatchObject({ kind: "tile", isConfirmed: false });

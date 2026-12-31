@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
+import { buildingTileSource } from "./building-tiles-settings.ts";
 import { type ProtomapsBasemapTheme, themesPrepareAlike } from "../style/theme.ts";
 import { deepEqual } from "./deep.ts";
 import { ImmersiveMapSettings } from "./immersive-map-settings.ts";
@@ -273,10 +274,8 @@ export function planSettingsApplication(
     }
   }
 
-  // Another archive or other budgets for it are another store of the
-  // models, made in place. The map's own tiles are untouched: they do not
-  // depend on the models. The depth bias and the zooms of the levels of
-  // detail are read per frame.
+  // The models are in the tiles whether they draw or not: whether they do,
+  // their zoom and the depth bias are read per frame.
   if (differ(previous.modelArchive, next.modelArchive)) {
     mark("modelArchive", ["liveApply"]);
   }
@@ -286,11 +285,14 @@ export function planSettingsApplication(
     mark("tileGrid", ["liveApply"]);
   }
 
-  // Another source of the buildings, other budgets or other limits of a
-  // tile's parts are another store of them, made in place. The limits of a
-  // frame's parts are read per frame. The map's own tiles hold no building
-  // either way.
-  if (differ(previous.buildingTiles, next.buildingTiles)) {
+  // Whether there are buildings at all is in the map's own tiles, which are
+  // parsed with them or without: they are prepared again behind the ones on
+  // screen. Another source of the closer buildings, other budgets or other
+  // limits of a tile's parts are another store of them, made in place, and
+  // the limits of a frame's parts are read per frame.
+  if ((buildingTileSource(previous.buildingTiles) === null) !== (buildingTileSource(next.buildingTiles) === null)) {
+    mark("buildingTiles", ["invalidateCaches", "rebuildPreparedData"]);
+  } else if (differ(previous.buildingTiles, next.buildingTiles)) {
     mark("buildingTiles", ["liveApply"]);
   }
 

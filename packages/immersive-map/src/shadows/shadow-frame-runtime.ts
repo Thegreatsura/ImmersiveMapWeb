@@ -32,7 +32,7 @@ import { type ShadowCasterKeyPlacement, type ShadowCasterPassPlan, ShadowMapReus
 import { ShadowPassGateResolver } from "./shadow-pass-gate.ts";
 import { ShadowUniform, ShadowUniformLayout, writeShadowUniform } from "./shadow-uniform.ts";
 
-/** A placement whose buildings cast this frame: its resident tile, where it draws, its quarters and the step of its rise. */
+/** A placement whose buildings cast this frame: its resident tile, where it draws, its cells and the step of its rise. */
 export type ShadowCasterPlacement = ShadowCasterKeyPlacement;
 
 /** What the gate and the reuse read of the casters a frame draws. */

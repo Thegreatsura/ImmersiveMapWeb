@@ -45,7 +45,7 @@ import type { GlobeUniform } from "../../globe/globe-uniform.ts";
 import type { Mat4 } from "../../math/matrix.ts";
 import type { Vec2, Vec3 } from "../../math/vec.ts";
 import type { FlatRenderState, ScreenSpaceProjectionMode } from "../../presentation/resolved-presentation-state.ts";
-import type { BuildingRoofs } from "../../buildings/building-coverage.ts";
+import { buildingUnitsPerMetre } from "../../buildings/building-coverage.ts";
 import type { PlaceTile, VisibleTile } from "../../tile/placement/place-tile.ts";
 import { BaseLabelCache, type LabelSourceTile, LabelFrameRecordLayout } from "../base/base-label-cache.ts";
 import { BaseLabelFadeState } from "../base/base-label-fade-state.ts";
@@ -84,9 +84,9 @@ export interface LabelFrameInput {
   readonly centerWorldMercator: Vec2;
   /** The frame's tile zoom, what a road tile's underzoom is counted from. */
   readonly tileZoomLevel: number;
-  /** The roofs of the buildings the frame draws, as far as they have risen: what a label naming one stands on. */
-  readonly roofs: BuildingRoofs;
-  /** Changes whenever the roofs do, so the labels on them are placed again. */
+  /** How far the buildings the frame draws over a tile have risen, 0 to 1: the share of its roof's height a label on one stands at. */
+  readonly riseOver: (tile: Tile) => number;
+  /** Changes whenever a building tile's height does, so the labels on them are placed again. */
   readonly roofsSignature: number;
   /** The frame's ground relief, `undefined` on a map without one: the labels ride it where the frame is on it. */
   readonly relief?: GroundReliefFrame | undefined;
@@ -461,7 +461,7 @@ export class BaseLabelPrepare {
       maximumDistanceScale: distanceScale,
     };
     if (frame.screenSpaceProjectionMode === "flat" || frame.globeConstants === undefined) {
-      projectFlatLabels(cache, { ...common, slotOrigins: this.writeSlotOrigins(frame), roofs: frame.roofs, groundLift: this.groundLift(frame) }, spans, out);
+      projectFlatLabels(cache, { ...common, slotOrigins: this.writeSlotOrigins(frame), riseOver: frame.riseOver, roofUnitsPerMetre: buildingUnitsPerMetre(frame.flatRenderState.renderMapSize), groundLift: this.groundLift(frame) }, spans, out);
     } else {
       projectGlobeLabels(cache, { ...common, globe: frame.globe, ...frame.globeConstants }, spans, out);
     }

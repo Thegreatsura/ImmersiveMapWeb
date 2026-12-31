@@ -20,7 +20,8 @@ export function clampedModelDepthBias(curve: ZoomCurveInput): ImmersiveMapZoomCu
 
 /**
  * Whether the map draws the 3D models of its buildings, and how. The models
- * come in the building tiles (`BuildingTilesSettings`): a tile carries every
+ * come with the buildings, in the map's own tiles and in the closer
+ * buildings' (`BuildingTilesSettings`): a tile carries every
  * model whose origin lies in it, merged into one mesh ready for the GPU, so
  * a tile's models are one draw, and they are asked for, kept and let go of
  * with their tile's buildings.
@@ -31,7 +32,7 @@ export function clampedModelDepthBias(curve: ZoomCurveInput): ImmersiveMapZoomCu
  * box. No store reads the addresses, the headers, the memory budget or the
  * disk quota. They stay for the style files that hold them.
  *
- * The models follow the buildings' tiles, at zooms 12 to 17 and lighter in
+ * The models follow the buildings' tiles, at zooms 12 to 16 and lighter in
  * the coarser ones.
  */
 export interface ModelArchiveSettings {
@@ -47,13 +48,13 @@ export interface ModelArchiveSettings {
    */
   readonly archiveURL: string | null;
   /**
-   * Read by nothing: the models come in the building tiles, whose requests
-   * carry the headers of `BuildingTilesSettings.requestHeaders`.
+   * Read by nothing: the models come in the map's tiles and the closer
+   * buildings', whose requests carry the headers of their own settings.
    */
   readonly requestHeaders: Readonly<Record<string, string>>;
-  /** Read by nothing: the models are counted in the building tiles' budget (`BuildingTilesSettings.memoryBudgetInBytes`). */
+  /** Read by nothing: the closer models are counted in their building tiles' budget (`BuildingTilesSettings.memoryBudgetInBytes`). */
   readonly memoryBudgetInBytes: number;
-  /** Read by nothing: the models are kept on disk with their building tiles (`BuildingTilesSettings.diskCacheSizeInBytes`). */
+  /** Read by nothing: the models are kept on disk with their tiles. */
   readonly diskCacheSizeInBytes: number;
   /**
    * How much nearer in depth than it stands a model is drawn, as a share of

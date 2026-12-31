@@ -8,7 +8,8 @@
  * once, and eviction is a key's deletion.
  *
  * An entry is a tile's arena (its GPU bytes, one blob laid out as the
- * renderer binds it) and its CPU metadata, keyed by the cache namespace (the
+ * renderer binds it) and its CPU metadata, and the bytes of the tile's
+ * buildings and models as they came (`buildings`), keyed by the cache namespace (the
  * format version and the identity of everything the parse depends on, the
  * Swift `PreparedTileCacheIdentity`) and the tile. An entry remembers the
  * source ETag it was parsed from, so the disk stage passes over the tiles of
@@ -27,6 +28,8 @@ export interface PreparedTileEntry<Meta> {
   arena: ArrayBuffer;
   /** Structured-cloneable CPU metadata. */
   meta: Meta;
+  /** The part of a map tile's bytes that holds its buildings and models, parsed each time the tile loads, `undefined` for a tile with neither. */
+  buildings?: ArrayBuffer | undefined;
   /** The archive's ETag and the tile id the entry was parsed from, `undefined` for a source without ETags. */
   sourceETag: string | undefined;
 }
@@ -45,6 +48,9 @@ export interface PreparedTileCachePolicy {
   /** Seconds from the last access after which an entry is a miss. */
   timeToLive: number;
 }
+
+/** The version of what an entry holds, a part of the prepared tiles' namespace: an entry of another version is not read. 2 keeps the building part. */
+export const preparedTileEntryVersion = 2;
 
 const DATABASE = "immersive-map-prepared-tiles";
 const VERSION = 1;
@@ -137,7 +143,7 @@ export class PreparedTileDiskCache<Meta> {
     }
     if (expectedSourceETag !== undefined && stored.sourceETag !== expectedSourceETag) return undefined;
     this.markAccessed(stored, now);
-    return { arena: stored.arena, meta: stored.meta, sourceETag: stored.sourceETag };
+    return { arena: stored.arena, meta: stored.meta, buildings: stored.buildings, sourceETag: stored.sourceETag };
   }
 
   /** LRU decisions tolerate coarse access times: a recently refreshed entry is left untouched. */
@@ -158,7 +164,7 @@ export class PreparedTileDiskCache<Meta> {
       key,
       namespace: this.namespace,
       tile: tileKey(tile),
-      bytes: entry.arena.byteLength + 512,
+      bytes: entry.arena.byteLength + (entry.buildings?.byteLength ?? 0) + 512,
       accessedAt: now,
     };
     const tx = this.db.transaction([TILES, STATE], "readwrite");

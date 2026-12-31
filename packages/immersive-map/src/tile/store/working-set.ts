@@ -1,12 +1,15 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
+import { type BuildingGroundTile, type BuildingPlacement, placementsBeside } from "../../buildings/building-coverage.ts";
+import { buildingZoomsBesideTheView } from "../../buildings/building-tile-zooms.ts";
 import type { ViewMode } from "../../camera/view-mode.ts";
 import { airHandover, type PresentationSettings } from "../../configuration/presentation-settings.ts";
 import type { Vec2 } from "../../math/vec.ts";
 import { TreeCoveragePlanner, type TreeSourceTile } from "../placement/tree-coverage-planner.ts";
 import { inOwnSlot, makePlaceTile, type PlaceTile, type ResidentTile, type TileDrawRules, type VisibleTile, visibleTileKey } from "../placement/place-tile.ts";
 import { PlaceTilesContext } from "../placement/place-tiles-context.ts";
+import { framePiecesBeside, type PyramidPiece } from "../placement/pyramid-coverage.ts";
 import { buildPlacements } from "../placement/tile-placement-planner.ts";
 import { type Tile, tileKey } from "../tile.ts";
 import type { TileDiagnostics } from "../visibility/tile-diagnostics.ts";
@@ -14,8 +17,8 @@ import { TileDemandPriorityMath } from "../visibility/tile-demand-priority-math.
 import type { VisibleContentState } from "../visibility/visible-content-state.ts";
 import { pinnedWorldCoverMaxZoomLevel, type TileWorkingSetStore } from "./tile-working-set-store.ts";
 
-/** What the working set needs of a resident tile past its identity and its trees. */
-export interface WorkingSetTile extends TreeSourceTile {
+/** What the working set needs of a resident tile past its identity, its buildings and its trees. */
+export interface WorkingSetTile extends TreeSourceTile, BuildingGroundTile {
   /**
    * Whether the tile's ground was flattened into one layer of triangles
    * (the Swift engine's `tileBuffers.ground.isFlattened`). A tile parsed in
@@ -84,6 +87,12 @@ export interface TileWorkingSetFrame {
   readonly presentation: PresentationSettings;
   /** Whether the ground relief draws this frame (`GroundReliefFrame.isActive`), false without one. */
   readonly reliefActive: boolean;
+  /**
+   * Whether the tiles beside the view are loaded too, after the ones in it:
+   * where the models draw, since a model reaches over its tile's edge, and
+   * its shadow further still.
+   */
+  readonly wantsBeside: boolean;
   readonly frameIndex?: number;
   readonly diagnostics?: TileDiagnostics | undefined;
 }
@@ -97,6 +106,8 @@ export interface TilePlacementState<R extends ResidentTile> {
    * no overlaps (`TreeCoveragePlanner`). Empty on the globe.
    */
   readonly treePlaceTilesContext: PlaceTilesContext<R>;
+  /** The tiles beside the view that are in, placed for their models alone (`TileWorkingSetFrame.wantsBeside`). */
+  readonly besideBuildings: readonly BuildingPlacement[];
   /** Moves whenever the placements were planned anew. */
   readonly placementVersion: number;
   readonly visibleTilesCount: number;
@@ -142,6 +153,7 @@ const horizonBackdropRules: TileDrawRules = Object.freeze({ drawsLines: false, d
  * slot's own tile loads.
  */
 const layeredTileRasterSize = 512;
+const noBuildings: readonly BuildingPlacement[] = [];
 const layeredTileRaster = Object.freeze({ size: layeredTileRasterSize });
 
 /**
@@ -149,7 +161,7 @@ const layeredTileRaster = Object.freeze({ size: layeredTileRasterSize });
  * demand side of the Swift engine's `TileWorkingSetSubsystem`. The walk
  * (`TileCulling`) says which tiles the frame wants, this turns that into
  * what the frame can have: it orders the wanted tiles from the store nearest
- * first and lets go of the rest, hands the loader what is missing, plans
+ * first, the ones beside the view after them, and lets go of the rest, hands the loader what is missing, plans
  * what draws in a wanted tile's place while it loads (`buildPlacements`,
  * `TreeCoveragePlanner`, over what is resident this frame), and
  * publishes the placements and the counts. One gate keeps it idle when
@@ -188,6 +200,9 @@ export class TileWorkingSet<R extends WorkingSetTile> {
    */
   private plannedPlacements: readonly PlaceTile<R>[] = [];
   private treePlaceTilesContext: PlaceTilesContext<R> = PlaceTilesContext.empty();
+  /** The pieces of ground beside the view (`framePiecesBeside`). */
+  private piecesBeside: readonly PyramidPiece[] = [];
+  private besideBuildings: readonly BuildingPlacement[] = noBuildings;
   private placementVersion = 0;
   /** The coverage and the working set the last placements were planned over, `undefined` until the first plan. */
   private plannedCoverageVersion: number | undefined;
@@ -195,6 +210,7 @@ export class TileWorkingSet<R extends WorkingSetTile> {
   private plannedReliefVersion: number | undefined;
   /** Whether the frame was on the terrain when the placements were last planned: a tile parsed in layers draws differently on it. */
   private plannedReliefActive: boolean | undefined;
+  private plannedBeside: boolean | undefined;
   /** The terrain tiles the last plan wanted and found out: asked for with the frame's demand until a plan no longer wants them. */
   private plannedMissingTerrain: readonly Tile[] = [];
   private latestRequestedTilesCount = 0;
@@ -313,11 +329,13 @@ export class TileWorkingSet<R extends WorkingSetTile> {
     const reliefActive = frame.reliefActive;
     const reliefVersion = terrainDemand?.version;
     const terrainInFlight = terrainDemand?.hasLoadsPending ?? false;
+    const wantsBeside = frame.wantsBeside && onFlatMap;
     if (
       coverageVersion === this.plannedCoverageVersion &&
       this.store.contentVersion === this.plannedContentVersion &&
       reliefActive === this.plannedReliefActive &&
       reliefVersion === this.plannedReliefVersion &&
+      wantsBeside === this.plannedBeside &&
       this.latestRequestedTilesCount === 0 &&
       !terrainInFlight
     ) {
@@ -331,7 +349,8 @@ export class TileWorkingSet<R extends WorkingSetTile> {
     // keeps its cover as a stand-in.
     const drawsBackdrop = TileWorkingSet.drawsHorizonBackdrop(frame.renderSurfaceMode, frame.transition, frame.presentation);
     const backdropZoomLevel = drawsBackdrop ? pinnedWorldCoverMaxZoomLevel : undefined;
-    // The demand is the targets, nothing else: no stand-in is asked for.
+    // The demand is the targets and, where the models draw, the tiles beside
+    // them. No stand-in is asked for.
     // What covers a loading target is what is resident already (the working
     // set keeps the tiles that stand in for one, see `TileWorkingSetStore`),
     // and beneath it the pinned world cover. `VisibleTile` includes
@@ -339,8 +358,18 @@ export class TileWorkingSet<R extends WorkingSetTile> {
     // (`Tile`): the list is deduplicated. Demand order is network and
     // parsing priority: tiles closest to the camera start first.
     const prioritizedTargets = TileDemandPriorityMath.sortedByCameraProximity(targets, visibleContent.centerWorldMercator, frame.renderSurfaceMode);
-    const demandedCount = TileWorkingSet.uniqueSourceTiles(targets).length;
-    const demand = TileWorkingSet.uniqueSourceTiles(prioritizedTargets);
+    if (coverageVersion !== this.plannedCoverageVersion || wantsBeside !== this.plannedBeside) {
+      this.piecesBeside = wantsBeside ? framePiecesBeside(visibleContent, buildingZoomsBesideTheView) : [];
+    }
+    // After every tile in view: the ones beside it are there for the few
+    // models that reach in.
+    const beside = TileDemandPriorityMath.sortedByCameraProximity(
+      this.piecesBeside.map((piece) => piece.tile),
+      visibleContent.centerWorldMercator,
+      frame.renderSurfaceMode,
+    );
+    const demand = TileWorkingSet.uniqueSourceTiles([...prioritizedTargets, ...beside]);
+    const demandedCount = demand.length;
     // The store keeps the demand and what the last frame showed, and
     // releases the rest.
     const shown = this.shownScratch;
@@ -359,9 +388,11 @@ export class TileWorkingSet<R extends WorkingSetTile> {
       coverageVersion !== this.plannedCoverageVersion ||
       contentVersion !== this.plannedContentVersion ||
       reliefVersion !== this.plannedReliefVersion ||
-      reliefActive !== this.plannedReliefActive;
+      reliefActive !== this.plannedReliefActive ||
+      wantsBeside !== this.plannedBeside;
     if (placementChanged) {
       const resident = this.store.residentTiles();
+      this.besideBuildings = this.piecesBeside.length === 0 ? noBuildings : placementsBeside(this.piecesBeside, (tile) => resident.get(tileKey(tile)));
       // The terrain the plan asks about and finds out: a stand-in's, which
       // no target demands. Asked for with the frame's demand.
       const missingTerrain: Tile[] = [];
@@ -422,6 +453,7 @@ export class TileWorkingSet<R extends WorkingSetTile> {
       this.plannedContentVersion = contentVersion;
       this.plannedReliefVersion = reliefVersion;
       this.plannedReliefActive = reliefActive;
+      this.plannedBeside = wantsBeside;
     }
 
     // The terrain the frame reads, asked for once a frame, as the map tiles
@@ -485,6 +517,7 @@ export class TileWorkingSet<R extends WorkingSetTile> {
     this.terrainDemand?.removeAll();
     this.placeTilesContext = PlaceTilesContext.empty();
     this.treePlaceTilesContext = PlaceTilesContext.empty();
+    this.besideBuildings = noBuildings;
     this.plannedCoverageVersion = undefined;
     this.plannedContentVersion = undefined;
     this.placementVersion += 1;
@@ -527,6 +560,7 @@ export class TileWorkingSet<R extends WorkingSetTile> {
     if (
       state.placeTilesContext !== this.placeTilesContext ||
       state.treePlaceTilesContext !== this.treePlaceTilesContext ||
+      state.besideBuildings !== this.besideBuildings ||
       state.placementVersion !== this.placementVersion ||
       state.visibleTilesCount !== visibleTilesCount ||
       state.readyTilesCount !== readyTilesCount ||
@@ -548,6 +582,7 @@ export class TileWorkingSet<R extends WorkingSetTile> {
     return {
       placeTilesContext: this.placeTilesContext,
       treePlaceTilesContext: this.treePlaceTilesContext,
+      besideBuildings: this.besideBuildings,
       placementVersion: this.placementVersion,
       visibleTilesCount,
       readyTilesCount,

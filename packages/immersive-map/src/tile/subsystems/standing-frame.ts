@@ -3,38 +3,41 @@
 
 /**
  * What the buildings and the trees read of a frame: the ground they stand
- * on and the tiles in view, the flat map's state and the clock their rise
+ * on, the flat map's state and the clock their rise
  * runs by, and their frame group (tile/shaders/standing-frame.wgsl): the
  * camera, the buildings' fog and look, the shadows and the trees' frame. The group is
  * built again when a shadow texture is made again
  * (`ShadowGpuResources.generation`).
  */
 
+import type { BuildingGroundTile, BuildingPlacement } from "../../buildings/building-coverage.ts";
 import type { GroundReliefFrame } from "../relief/frame/ground-relief-frame.ts";
 import type { BuildingHeightColor } from "../../configuration/scene-settings.ts";
 import type { Vector3 } from "../../configuration/color.ts";
 import type { ViewMode } from "../../camera/view-mode.ts";
 import type { Mat4 } from "../../math/matrix.ts";
 import { smoothstep } from "../../math/scalar.ts";
-import type { Vec2, Vec3 } from "../../math/vec.ts";
+import type { Vec3 } from "../../math/vec.ts";
 import type { FlatRenderState } from "../../presentation/resolved-presentation-state.ts";
 import type { ShadowFrameRuntime } from "../../shadows/shadow-frame-runtime.ts";
 import type { TreeStyles } from "../../style/theme.ts";
 import type { FlatResidentTile } from "../drawers/flat-map-surface-drawer.ts";
 import type { PlaceTile, VisibleTile } from "../placement/place-tile.ts";
 import { tilesShareGround } from "../tile.ts";
-import type { VisibleContentState } from "../visibility/visible-content-state.ts";
 import { BUILDING_HEIGHT_COLOR_COUNT, BUILDING_LOOK_UNIFORM_BYTES, TreeFrameUniformLayout, type StandingPipelines } from "../pipelines/standing-pipelines.ts";
 
+/** A tile of the map as what stands on it reads it. */
+export type StandingResidentTile = FlatResidentTile & BuildingGroundTile;
+
 export interface StandingFrameState {
-  /** The frame's targets, what the building tiles are asked for by (`VisibleContentState.visibleTiles`). */
-  readonly visibleTiles: readonly VisibleTile[];
   /** The zoom of the finest targets (`VisibleContentState.tileZoomLevel`). */
   readonly tileZoomLevel: number;
-  /** The camera's centre, normalized world Mercator: the nearest building tiles load first. */
-  readonly centerWorldMercator: Vec2;
-  /** The ground's placements (`TilePlacementState.placeTilesContext`): the terrain the buildings are lifted by is theirs. */
-  readonly groundPlacements: readonly PlaceTile<FlatResidentTile>[];
+  /** The ground's placements (`TilePlacementState.placeTilesContext`): the buildings of each are drawn with it and lifted by its terrain. */
+  readonly groundPlacements: readonly PlaceTile<StandingResidentTile>[];
+  /** Another number when `groundPlacements` are others (`TilePlacementState.placementVersion`). */
+  readonly placementVersion: number;
+  /** The tiles beside the view, placed for the models that reach into it (`TilePlacementState.besideBuildings`). */
+  readonly besideBuildings: readonly BuildingPlacement[];
   /** The tree coverage's placements (`TilePlacementState.treePlaceTilesContext`). */
   readonly treePlacements: readonly PlaceTile<FlatResidentTile>[];
   /** Heights for culling and park spacing for the transition to mapped trees. */
@@ -45,13 +48,6 @@ export interface StandingFrameState {
   readonly cameraEye: Vec3;
   /** The city's daylight on the buildings this frame, `undefined` with none: every strength zero, or the relief. */
   readonly buildingLighting?: BuildingLighting | undefined;
-  /**
-   * The rest of the frame's coverage, where the models draw
-   * (`hasModelTiles`), `undefined` where they do not: the building tiles next
-   * to those in view are wanted too then (`pyramidFrameNeighbours`), since a
-   * model reaches over its tile's edge, and its shadow further still.
-   */
-  readonly modelNeighbours?: Pick<VisibleContentState, "center" | "flatRingBands"> | undefined;
   /** The frame's clock in seconds, the rise's time. */
   readonly timeSeconds: number;
   /** The CPU camera matrix: the quarters out of its view draw nothing (`visibleQuarters`). */

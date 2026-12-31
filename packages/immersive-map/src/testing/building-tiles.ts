@@ -6,11 +6,11 @@
 // such a tile carries, which no test decodes: they stand for themselves.
 
 import { readFile } from "node:fs/promises";
-import type { PreparedBuildings } from "../buildings/building-tile-format.ts";
+import { BuildingTile } from "../buildings/building-tile.ts";
+import type { PreparedBuildings, PreparedBuildingTile } from "../buildings/building-tile-format.ts";
 import { tileParserConfig } from "../tile/loading/tile-parser-config.ts";
 import type { BuildingTileModelsReader } from "../buildings/building-tile-loader.ts";
 import type { DecodedModelTile, ModelTileMeta } from "../scene-models/model-tiles/model-tile-format.ts";
-import { ModelTileMesh } from "../scene-models/model-tiles/model-tile-mesh.ts";
 import type { Tile } from "../tile/tile.ts";
 import { buildingTileModels, initSync, TileParser } from "../wasm/worker_wasm/worker_wasm.js";
 import { daySettings } from "./day-settings.ts";
@@ -70,7 +70,7 @@ export function testModelTileMeta(tile: Tile): ModelTileMeta {
     positionMatrix: [4096, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 100, 0, 0, 0, 0, 1],
     cellsPerSide: 2,
     cells: [],
-    models: [{ id: "way/1", firstIndex: 0, indexCount: 6, ...bounds, latitude: 0, longitude: 0, altitudeMeters: 0 }],
+    models: [{ id: "way/1", firstIndex: 0, indexCount: 6, ...bounds, latitude: 0, longitude: 0, altitudeMeters: 0, buildingCell: 0 }],
   };
 }
 
@@ -90,10 +90,17 @@ export const testModelsReader: BuildingTileModelsReader = {
 /** The bytes `testModelsReader` reads as the models of `tile`. */
 export const testModelBytes = (tile: Tile): Uint8Array<ArrayBuffer> => Uint8Array.of(tile.z, tile.x % 256, tile.y % 256);
 
-/** The models of `tile` on a device, their buffers of `bytes` each. */
-export function makeTestModels(device: GPUDevice, tile: Tile, bytes = 16): ModelTileMesh {
-  const buffer = () => device.createBuffer({ size: bytes, usage: 0 });
-  return new ModelTileMesh(testModelTileMeta(tile), buffer(), buffer());
+/** The models of `tile` as a worker hands them over, their vertices of `bytes`. */
+export function testDecodedModels(tile: Tile, bytes = 16): DecodedModelTile {
+  return { meta: testModelTileMeta(tile), vertices: new Uint8Array(bytes), indices: new Uint8Array(24), shadowVertices: undefined, shadowIndices: undefined };
+}
+
+/** What stands in `tile` on a device, written at once. */
+export function makeBuildingTile(device: GPUDevice, tile: Tile, prepared: Omit<PreparedBuildingTile, "sourceETag"> & Partial<PreparedBuildingTile>): BuildingTile | undefined {
+  const job = BuildingTile.upload(device, tile, { sourceETag: undefined, ...prepared });
+  if (job === undefined) return undefined;
+  for (const { buffer, bytes } of job.writes) device.queue.writeBuffer(buffer, 0, bytes);
+  return job.finish();
 }
 
 /** The workers' parser on the day's style. `npm run build:wasm` writes the module. */
@@ -104,7 +111,7 @@ export async function makeTestParser(): Promise<TileParser> {
 
 export function prepareBuildings(parser: TileParser, tile: Tile, buildings: readonly TestBuilding[]): PreparedBuildings {
   const parsed = parser.parseBuildings(buildingMvt(buildings), tile.z, tile.x, tile.y)!;
-  const prepared = { arena: parsed.takeArena().slice().buffer as ArrayBuffer, meta: JSON.parse(parsed.meta), roofs: parsed.takeRoofs().slice() as Uint8Array<ArrayBuffer> };
+  const prepared = { arena: parsed.takeArena().slice().buffer as ArrayBuffer, meta: JSON.parse(parsed.meta) };
   parsed.free();
   return prepared;
 }

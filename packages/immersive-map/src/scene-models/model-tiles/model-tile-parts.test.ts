@@ -10,7 +10,7 @@ import type { DecodedModelTile, ModelTileCell, ModelTileInstanceRun, ModelTileMe
 import { deferredParts, type ModelPartCandidate, ModelTilePartLoad, ownerComplement, partBatches, readModelTileParts } from "./model-tile-parts.ts";
 
 const bounds = { boundsMinimum: [0, 0, 0] as const, boundsMaximum: [4096, 4096, 100] as const };
-const place = { latitude: 0, longitude: 0, altitudeMeters: 0 };
+const place = { latitude: 0, longitude: 0, altitudeMeters: 0, buildingCell: 0 };
 
 /** Two houses with parts around a landmark without any, each in a cell of its own. The second house casts by a part. */
 const models: ModelTileMeta["models"] = [

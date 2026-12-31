@@ -16,7 +16,8 @@
 
 import { treeHeights, treeSide, TreeSplit, treeSteppedEye } from "../../wasm/frame_wasm/frame_wasm.js";
 import { TREE_INSTANCE_STRIDE } from "../pipelines/standing-pipelines.ts";
-import type { StandingTrees } from "./tree-building-clearance.ts";
+import type { GpuTile } from "../store/tile-gpu.ts";
+import type { TreeInstances } from "../store/tree-instances.ts";
 
 /** A tile's trees as a frame draws them: the buffer its instances are read from, and the half-open runs drawn as models and as sprites. */
 export interface TreeRuns {
@@ -27,9 +28,12 @@ export interface TreeRuns {
   readonly sprites: readonly [number, number][];
 }
 
+/** What the split reads of a map tile: the arena the trees draw from and their bytes. */
+export type TreeTile = Pick<GpuTile, "buffer" | "treeBytes">;
+
 interface Entry {
-  /** The trees the heights and the split were read from. */
-  source: StandingTrees;
+  /** The tile the heights and the split were read from. */
+  source: TreeTile;
   heights: Float32Array;
   key: string;
   buffer: GPUBuffer | undefined;
@@ -48,18 +52,18 @@ export class TreeDetailSplit {
   }
 
   /**
-   * The runs of `ranges` of `standing` by their detail. `key` names the
+   * The runs of `ranges` of `tile`'s trees by their detail. `key` names the
    * tile's place in the frame, `eye` is in the tile's own units, and `ratio`
    * is how many times its distance a tree's height must be (`treeDetailRatio`).
    */
-  runs(key: string, standing: StandingTrees, ranges: readonly [number, number][], eye: readonly [number, number, number], ratio: number): TreeRuns {
-    const { buffer, trees, bytes } = standing;
+  runs(key: string, tile: TreeTile, trees: TreeInstances, ranges: readonly [number, number][], eye: readonly [number, number, number], ratio: number): TreeRuns {
+    const { buffer, treeBytes: bytes } = tile;
     const whole = (models: boolean): TreeRuns => ({ buffer, byteOffset: trees.byteOffset, count: trees.count, models: models ? [...ranges] : [], sprites: models ? [] : [...ranges] });
     if (!(ratio > 0) || !Number.isFinite(ratio)) return whole(true);
     let entry = this.kept.get(key) ?? this.entries.get(key);
-    if (entry === undefined || entry.source !== standing) {
+    if (entry === undefined || entry.source !== tile) {
       entry?.buffer?.destroy();
-      entry = { source: standing, heights: treeHeights(bytes), key: "", buffer: undefined, runs: undefined };
+      entry = { source: tile, heights: treeHeights(bytes), key: "", buffer: undefined, runs: undefined };
     }
     this.entries.delete(key);
     this.kept.set(key, entry);

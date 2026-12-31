@@ -7,6 +7,7 @@
  * a prepared tile the workers hand over (`PreparedTilePayload`).
  */
 
+import type { BuildingTile } from "../../buildings/building-tile.ts";
 import { makeTileTextLabels } from "../../labels/base/tile-text-labels.ts";
 import type { LabelSourceTile } from "../../labels/base/base-label-cache.ts";
 import type { FlatResidentTile } from "../drawers/flat-map-surface-drawer.ts";
@@ -18,6 +19,15 @@ import { createGpuTile, type GpuTile, type TileArenaMeta } from "./tile-gpu.ts";
 export interface MapTile extends WorkingSetTile, FlatResidentTile, LabelSourceTile {
   readonly tile: Tile;
   readonly gpu: GpuTile;
+  /** The buildings and the models that came in the tile, `undefined` for a tile with neither. They go with it. */
+  readonly buildings: BuildingTile | undefined;
+  /** What the buildings were put together with (`BuildingTilesRuntime.contentsTag`). */
+  readonly buildingsTag: string;
+}
+
+/** What a tile holds in GPU memory, its buildings and models with it. */
+export function mapTileBytes({ gpu, buildings }: MapTile): number {
+  return gpu.byteLength + (buildings?.costInBytes ?? 0);
 }
 
 /** The parser's metadata beside the arena: the arena's own, and what the planners read. */
@@ -47,8 +57,8 @@ export function readPreparedTileMeta(meta: unknown): PreparedTileMeta | undefine
   return { ...(meta as TileArenaMeta), groundIsFlattened: m.groundIsFlattened === true };
 }
 
-/** Uploads a prepared tile, `undefined` when its metadata or its arena cannot be read. */
-export function makeMapTile(device: GPUDevice, stylesLayout: GPUBindGroupLayout, tile: Tile, arena: ArrayBuffer, rawMeta: unknown): MapTile | undefined {
+/** Uploads a prepared tile beside the buildings already on the GPU, `undefined` when its metadata or its arena cannot be read. The buildings are the caller's until then. */
+export function makeMapTile(device: GPUDevice, stylesLayout: GPUBindGroupLayout, tile: Tile, arena: ArrayBuffer, rawMeta: unknown, { buildings, tag }: { readonly buildings: BuildingTile | undefined; readonly tag: string }): MapTile | undefined {
   const meta = readPreparedTileMeta(rawMeta);
   if (meta === undefined) return undefined;
   let gpu: GpuTile;
@@ -60,6 +70,8 @@ export function makeMapTile(device: GPUDevice, stylesLayout: GPUBindGroupLayout,
   return {
     tile,
     gpu,
+    buildings,
+    buildingsTag: tag,
     // The screen labels' columns and their rank order, made once with the tile.
     textLabels: makeTileTextLabels(meta.labels.text),
     groundIsFlattened: meta.groundIsFlattened,

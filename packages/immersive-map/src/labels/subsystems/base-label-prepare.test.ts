@@ -53,7 +53,7 @@ const straightRoad: RoadLabelsMeta = {
 function sourceTile(tile: Tile, labels: readonly Label[], road: RoadLabelsMeta = emptyRoad): LabelSourceTile {
   const placementInputs: TextLabelPlacementInput[] = labels.map((label) => ({
     uv: label.uv,
-    buildingFeatureId: "0",
+    roofMetres: 0,
     key: String(label.key),
     sortKey: 0,
     collisionPriority: label.priority ?? 0,
@@ -94,7 +94,7 @@ function frame(placements: PlaceTile<LabelSourceTile>[], timeSeconds: number, ov
     globeConstants: undefined,
     centerWorldMercator: [0.25, 0.25],
     tileZoomLevel: 1,
-    roofs: { isEmpty: true, roofOfLabel: () => 0 },
+    riseOver: () => 0,
     roofsSignature: 0,
     ...overrides,
   };

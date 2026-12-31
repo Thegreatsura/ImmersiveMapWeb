@@ -19,6 +19,7 @@ class FakeTile implements HiddenBuildingOwner {
   isDestroyed = false;
   asked = 0;
   freed = 0;
+  constructor(readonly namedModels: readonly string[] = Object.keys(ranges)) {}
   readonly contents = {
     withoutModels: (models: string[]): BuildingIndexLayout | undefined => {
       this.asked++;
@@ -30,7 +31,7 @@ class FakeTile implements HiddenBuildingOwner {
         runs.push(written, start, end - start, 0);
         written += end - start;
       }
-      return { runs: Uint32Array.from(runs), indexCount: written, quarterStarts: new Uint32Array(0), free: () => void this.freed++ } as unknown as BuildingIndexLayout;
+      return { runs: Uint32Array.from(runs), indexCount: written, cellStarts: new Uint32Array(0), free: () => void this.freed++ } as unknown as BuildingIndexLayout;
     },
   };
 }
@@ -77,8 +78,9 @@ describe("HiddenBuildingIndexBuffers", () => {
     const tile = new FakeTile();
     expect(hiding(tile, []).kind).toBe("whole");
     expect(tile.asked).toBe(0);
-    // A model of another tile changes nothing here.
+    // A model of another tile changes nothing here, and the tile is not asked.
     expect(hiding(tile, ["elsewhere"]).kind).toBe("whole");
+    expect(tile.asked).toBe(0);
   });
 
   it("leaves a hidden building out of the working buffer", () => {
@@ -118,6 +120,17 @@ describe("HiddenBuildingIndexBuffers", () => {
     expect(rebuilt.buffer).not.toBe(first);
     expect(first.destroyed).toBe(true);
     expect(rebuilt.indices).toEqual([0, 1, 2]);
+  });
+
+  it("asks only the tiles that name a model that came or went", () => {
+    const { buffers, hiding } = makeBuffers();
+    const near = new FakeTile(["a"]);
+    const far = new FakeTile(["c"]);
+    hiding(near, ["a", "c"]);
+    buffers.indices(far);
+    hiding(near, ["a"]);
+    expect(buffers.indices(far).kind).toBe("whole");
+    expect([near.asked, far.asked]).toEqual([1, 1]);
   });
 
   it("drops the working buffers of released tiles on a sweep", () => {

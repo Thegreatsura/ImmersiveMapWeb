@@ -4,25 +4,27 @@
 /**
  * Draws the models of the map's tiles, a port of the Swift
  * `ModelTileRenderSubsystem` and `ModelTileDrawer`. The models of a place
- * come in its building tile (`BuildingTile.models`), so they have no tiles,
+ * come with its buildings (`BuildingTile.models`), so they have no tiles,
  * no store and no planner of their own: each frame the subsystem takes the
- * building tiles the buildings' coverage placed
+ * tiles the buildings' coverage placed
  * (`BuildingExtrusionSubsystem.placements`) and draws the models of each in
- * the scene models' layer, over the ground and in the quarters its tile's
- * buildings draw in. Like the buildings, they draw on the flat map only.
+ * the scene models' layer, over the ground and in the cells its tile's
+ * buildings draw in. Of the tiles beside the view it draws the models that
+ * reach into it (`besidePlacements`). Like the buildings, they draw on the
+ * flat map only.
  *
  * A tile's models are one mesh in the tile's space, so a tile is one draw
  * call under the matrix the map's own buildings of that tile take. No model
  * is drawn or culled by itself. A tile at the view's edge draws only the
- * cells of it the camera may see, and a tile standing in for finer ones the
- * cells of the quarters still its own, a call for every run of consecutive
- * cells (model-tile-cells.ts).
+ * cells of it the camera may see, and a tile partly under finer ones the
+ * models of the ground they leave it, a call for every run of consecutive
+ * ones (model-tile-cells.ts).
  *
  * The parts a tile's generated houses repeat (`ModelTileInstanceMesh`) draw
  * in place of those houses' painted pieces, a draw for every run of
  * placements of one shape, under the tile's own record: a house draws its
  * parts where the runs the frame draws hold its first index, so the cells,
- * the quarters and the hidden models choose the parts as they choose the
+ * the finer tiles and the hidden models choose the parts as they choose the
  * pieces. A frame takes the parts within its limits
  * (`ModelPartLimits`, `deferredParts`), the tiles in view first and the
  * nearest first. The houses of a tile past a limit are left out that frame,
@@ -53,6 +55,7 @@
 
 import { Frustum } from "../../camera/frustum.ts";
 import type { ViewMode } from "../../camera/view-mode.ts";
+import { type CellMask, cellMaskKey, maskHasCell } from "../../buildings/building-tile-cells.ts";
 import { deepestLayeredBuildingZoom } from "../../buildings/building-tile-zooms.ts";
 import type { ModelPartLimits } from "../../configuration/building-tiles-settings.ts";
 import type { SceneSettings } from "../../configuration/scene-settings.ts";
@@ -71,19 +74,18 @@ import { boxMayShow } from "../../tile/visibility/quarter-frustum.ts";
 import { ExtrusionRise } from "../../utils/extrusion-rise.ts";
 import type { ModelPipelines } from "../pipelines/model-pipelines.ts";
 import { ModelTileFrameLighting } from "./lighting/model-tile-frame-lighting.ts";
-import { type ModelTileRun, quarterCellRuns, runIntersection, runsWithin, visibleCellRuns } from "./model-tile-cells.ts";
+import { type ModelTileRun, buildingCellRuns, runIntersection, runsWithin, visibleCellRuns } from "./model-tile-cells.ts";
 import { type ModelTileCut, ModelTileCuts } from "./model-tile-hiding.ts";
 import type { ModelTileInstanceMesh, ModelTileMesh } from "./model-tile-mesh.ts";
 import { deferredParts, type ModelPartBatch, type ModelPartCandidate } from "./model-tile-parts.ts";
 import { modelTilePlacement } from "./model-tile-placement.ts";
 import { modelShadowRuns } from "./model-tile-shadow-runs.ts";
-import { modelTileZooms } from "./model-tile-zooms.ts";
 
-/** A building tile as the models read it: the square it is drawn in, the quarters of it that draw, and the models it carries. */
+/** A building tile as the models read it: the square it is drawn in, the cells of it that draw, and the models it carries. */
 export interface ModelTilePlacement {
   readonly placeIn: VisibleTile;
-  /** The quarters the tile draws in (tile-quarters.ts): fewer than all for a tile standing in for finer ones. */
-  readonly quarters: number;
+  /** The cells the tile draws in (building-tile-cells.ts): fewer than all for a tile partly under finer ones. */
+  readonly cells: CellMask;
   readonly tile: { readonly models: ModelTileMesh | undefined };
 }
 
@@ -98,6 +100,8 @@ export interface ModelTileFrameInput {
   readonly timeSeconds: number;
   /** The building tiles the frame places, the models of each with it (`BuildingExtrusionSubsystem.placements`). */
   readonly placements: readonly ModelTilePlacement[];
+  /** The tiles beside the view, drawn for the models that reach into it and the shadows they throw there (`BuildingExtrusionSubsystem.besidePlacements`). */
+  readonly besidePlacements: readonly ModelTilePlacement[];
   /** The building tiles standing this frame, and since when (`BuildingExtrusionSubsystem.standing`). */
   readonly standingBuildings: readonly StandingBuildings[];
 }
@@ -152,7 +156,8 @@ interface DrawItem {
 /** The tile's bounds are in tile space, its vertices relative to the box. */
 interface CasterItem {
   readonly mesh: ModelTileMesh;
-  readonly cut: ModelTileCut | undefined;
+  /** The models of the tile that draw: without the hidden ones, in the cells the tile draws in. */
+  readonly models: ModelTileMesh["models"];
   readonly tileToWorld: Mat4;
   readonly model: Mat4;
   /** The parts that cast for some of the tile's models, `undefined` for none. */
@@ -240,7 +245,7 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     // Below their zoom, and on a map with the models off, they draw nothing
     // and stand in for no building: the buildings stay whole.
     const isRaised = settings.isOn && input.renderSurfaceMode === "flat" && context.planningZoom >= settings.minimumZoom;
-    const placed = isRaised ? input.placements.flatMap(({ placeIn, quarters, tile }) => (tile.models === undefined || tile.models.isDestroyed ? [] : [{ placeIn, quarters, mesh: tile.models }])) : [];
+    const placed = isRaised ? [...input.placements, ...input.besidePlacements].flatMap(({ placeIn, cells, tile }) => (tile.models === undefined || tile.models.isDestroyed ? [] : [{ placeIn, cells, mesh: tile.models }])) : [];
     let drawn = placed;
     const hiddenModelIDs = this.hiddenModelIDs();
     const deferred = this.deferredParts(drawn, input, context.planningZoom, settings.partLimits, hiddenModelIDs);
@@ -274,12 +279,13 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
       deferred,
     );
     state.hiddenDrawnModelIDs = hiddenModelIDs.size === 0 ? noModelIDs : new Set([...hiddenModelIDs].filter((id) => state.drawnModelIDs.has(id)));
-    for (const { placeIn, quarters, mesh } of drawn) {
+    for (const { placeIn, cells, mesh } of drawn) {
       // Without the models the app has hidden, and not at all when those are all it holds.
       const cut = this.cuts.cut(mesh);
       if (cut?.models.length === 0) continue;
-      // Of a tile standing in for finer ones, the quarters the buildings draw in.
-      const own = runsWithin(cut?.runs, quarterCellRuns(mesh.cells, quarters));
+      // Of a tile partly under finer ones, the models in the cells the buildings draw in.
+      const inCells = buildingCellRuns(mesh.models, cells);
+      const own = runsWithin(cut?.runs, inCells);
       if (own?.length === 0) continue;
       const worldWrap = placeIn.worldWrap;
       const placement = modelTilePlacement(mesh.tile, worldWrap, input.flatRenderState);
@@ -301,9 +307,11 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
       // for buildings, which cast for them (`BuildingExtrusionSubsystem`).
       // The parts a frame leaves out neither draw nor cast.
       const parts = deferred.has(mesh) ? undefined : mesh.instances;
-      if (!isRising && mesh.shadow !== undefined && (cut?.models ?? mesh.models).some((m) => m.shadow !== undefined)) {
-        this.casterItems.push({ mesh, cut, tileToWorld: placement.modelMatrix, model, parts: parts?.casts === true ? parts : undefined });
-        casterKeys.add(`${this.meshIdentity(cut ?? mesh)}|${worldWrap}`);
+      const left = cut?.models ?? mesh.models;
+      const casting = inCells === undefined ? left : left.filter((m) => maskHasCell(cells, m.buildingCell));
+      if (!isRising && mesh.shadow !== undefined && casting.some((m) => m.shadow !== undefined)) {
+        this.casterItems.push({ mesh, models: casting, tileToWorld: placement.modelMatrix, model, parts: parts?.casts === true ? parts : undefined });
+        casterKeys.add(`${this.meshIdentity(cut ?? mesh)}|${worldWrap}|${cellMaskKey(cells)}`);
       }
       if (!this.frustum.isSphereVisible(center, radius)) continue;
       // Of a tile at the view's edge, the cells the camera may see. The
@@ -424,9 +432,9 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     const plan = ShadowFrameState.casterPass(shadows, slot);
     if (plan?.added !== undefined && plan.region === undefined) return;
     const culling = plan?.region?.cullingProjectionView ?? lightProjectionView;
-    for (const { mesh, cut, tileToWorld, model, parts } of this.casterItems) {
+    for (const { mesh, models, tileToWorld, model, parts } of this.casterItems) {
       if (mesh.isDestroyed || mesh.shadow === undefined) continue;
-      const casting = modelShadowRuns(cut?.models ?? mesh.models, mat4Multiply(this.composed, culling, tileToWorld), tileToWorld, plan?.hole);
+      const casting = modelShadowRuns(models, mat4Multiply(this.composed, culling, tileToWorld), tileToWorld, plan?.hole);
       if (casting.length === 0) continue;
       // The models that cast by parts leave their own shadow meshes out.
       const runs = parts === undefined ? casting : runIntersection(casting, parts.ordinaryShadows);

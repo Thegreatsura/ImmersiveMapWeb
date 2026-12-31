@@ -97,9 +97,9 @@ describe("BuildingTilesRuntime", () => {
     workers.loadBuilding.mockImplementation(() => Promise.resolve(models(tile, '"t1"')));
     runtime.connect(workers, settings);
     runtime.store!.contents([tile]);
-    await vi.waitFor(() => expect(runtime.modelUploads.isUploading).toBe(true));
+    await vi.waitFor(() => expect(runtime.uploads.isUploading).toBe(true));
     expect(runtime.store!.contents([tile]).ready, "not before its models are whole").toEqual([]);
-    runtime.modelUploads.pump();
+    runtime.uploads.pump();
     await vi.waitFor(() => expect(runtime.store!.contents([tile]).ready).toHaveLength(1));
     const [landed] = runtime.store!.contents([tile]).ready;
     expect(landed!.hasBuildings, "a tile with models alone is a tile").toBe(false);
@@ -117,7 +117,7 @@ describe("BuildingTilesRuntime", () => {
   const landedModels = async (runtime: BuildingTilesRuntime, tile: { z: number; x: number; y: number }, held?: object) => {
     runtime.store!.contents([tile]);
     await vi.waitFor(() => {
-      runtime.modelUploads.pump();
+      runtime.uploads.pump();
       const { ready } = runtime.store!.contents([tile]);
       expect(ready).toHaveLength(1);
       expect(ready[0]!.models).not.toBe(held);
@@ -164,8 +164,8 @@ describe("BuildingTilesRuntime", () => {
     workers.loadBuilding.mockImplementation(() => Promise.resolve(models(tile, '"t1"')));
     runtime.connect(workers, settings);
     runtime.store!.contents([tile]);
-    await vi.waitFor(() => expect(runtime.modelUploads.isUploading).toBe(true));
-    runtime.modelUploads.pump();
+    await vi.waitFor(() => expect(runtime.uploads.isUploading).toBe(true));
+    runtime.uploads.pump();
     await vi.waitFor(() => expect(runtime.store!.contents([tile]).ready).toHaveLength(1));
     const [held] = runtime.store!.contents([tile]).ready;
 
@@ -186,6 +186,30 @@ describe("BuildingTilesRuntime", () => {
     runtime.applySettings(settings.buildingTilesSettings({ requestHeaders: { Authorization: "two" } }));
     expect(runtime.store).toBe(store);
     expect(workers.setBuildingSource).toHaveBeenLastCalledWith(expect.objectContaining({ requestHeaders: { Authorization: "two" } }), true);
+  });
+
+  test("a map tile is put together again for other limits of a tile and for a tile the app gave", async () => {
+    const { workers, requestFrame } = make();
+    const local = new LocalTiles();
+    const runtime = new BuildingTilesRuntime(makeFakeDevice().device, requestFrame, page, local);
+    runtime.connect(workers, settings);
+    const tile = { z: 15, x: 21415, y: 14010 };
+    const { signal } = new AbortController();
+    const tags = [runtime.contentsTag(tile)];
+    expect((await runtime.upload(tile, undefined, undefined, signal)).tag).toBe(tags[0]);
+    expect(runtime.applySettings(settings.modelPartLimits({ frameTriangles: 5 })), "a frame's limits are the frame's").toBe(false);
+    expect(runtime.contentsTag(tile)).toBe(tags[0]);
+    expect(runtime.applySettings(settings.modelPartLimits({ tilePlacements: 2 }))).toBe(true);
+    tags.push(runtime.contentsTag(tile));
+    local.set([{ ...tile, bytes: Uint8Array.of(1) }]);
+    tags.push(runtime.contentsTag(tile));
+    expect(new Set(tags).size).toBe(3);
+    expect(runtime.hasLocalContents(tile, tags[1])).toBe(true);
+    local.set([]);
+    expect(runtime.contentsTag(tile)).toBe(tags[1]);
+    expect(runtime.hasLocalContents(tile, tags[2]), "drawn until the tile's own is back").toBe(true);
+    expect(runtime.hasLocalContents(tile, tags[1])).toBe(false);
+    expect(runtime.contentsTag({ z: 10, x: 1, y: 1 }), "no buildings there").toBe("");
   });
 
   test("a map without a source of buildings has nothing to refresh", async () => {

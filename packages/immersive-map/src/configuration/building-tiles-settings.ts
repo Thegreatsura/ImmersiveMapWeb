@@ -5,16 +5,16 @@ import { deepFreeze, mergeOptions } from "./deep.ts";
 import type { Options } from "./deep.ts";
 
 /**
- * Where the tiles of the map's buildings come from: each at an address of
- * its own, or all of them in one PMTiles archive
- * (`ImmersiveMapSettings.buildingTiles`).
+ * Where the tiles of the map's closer buildings come from: each at an
+ * address of its own, or all of them in one PMTiles archive
+ * (`ImmersiveMapSettings.buildingTiles`). The map takes zoom 16 of it, one
+ * past its own deepest tiles.
  *
- * A tile is MVT with one layer, `buildings`, of polygons, at zooms 11 to
- * 17. At zooms 11 and 12 a tile holds whole blocks stacked by height, already
+ * The buildings are of one format in these tiles and in the map's own: MVT
+ * with a layer `buildings` of polygons, from zoom 11 on. At zooms 11 and 12 a tile holds whole blocks stacked by height, already
  * resolved by the server. At zooms 13 and 14 the buildings of a block may be
  * one shape, and one with a model is always a shape of its own. From zoom 15
- * on each building is. A shape's id is its OSM element as the map's own tiles have it, which
- * is how a name finds the roof it stands on. Its tags:
+ * on each building is. A shape's id is its OSM element. Its tags:
  *
  * - `kind`: `building`, or `building_part` for a part of one.
  * - `height`, `min_height`: where it ends and starts, metres over the
@@ -50,7 +50,7 @@ export type ImmersiveMapBuildingTileSource =
     };
 
 /**
- * How much of the modelled parts the engine takes. A building tile may carry
+ * How much of the modelled parts the engine takes. A tile may carry
  * the parts its generated houses repeat (a window's surround, a rail, a fire
  * escape), each shape once with the places it stands at, and a house without
  * its parts is drawn by its painted walls.
@@ -85,12 +85,14 @@ export interface ModelPartLimits {
 }
 
 /**
- * Where the map's buildings come from, and the models that stand in for
- * some of them: tiles of their own, zooms 11 to 17, read apart from the
- * map's tiles. A tile brings its buildings and its models in one request,
- * and whether the models draw is `ModelArchiveSettings`'. From zoom 11 on the buildings of the map's own
- * tiles are never drawn, so a map with no source here stands no building
- * there. Under zoom 11 the map's tiles still paint theirs flat.
+ * The map's buildings from zoom 11 on. They come in the map's own tiles,
+ * with the models that stand in for some of them, and are drawn with the
+ * ground of their tile. The source here adds the closer ones: tiles of zoom
+ * 16, of buildings and models alone, that take the place of the map tile's
+ * where the view falls, the nearest to the camera, each once it is in.
+ * Without a source the map stands no building at all. Under zoom 11 the
+ * buildings are painted flat into the ground either way. Whether the models
+ * draw is `ModelArchiveSettings`'.
  *
  * A building may name the model that stands in for it. While that model is
  * drawn the building is not, and in every other case it is drawn as any
@@ -98,12 +100,12 @@ export interface ModelPartLimits {
  */
 export interface BuildingTilesSettings {
   /**
-   * The tiles by their address, a URL with `{z}`, `{x}` and `{y}` in it
+   * The closer tiles by their address, a URL with `{z}`, `{x}` and `{y}` in it
    * (`ImmersiveMapBuildingTileSource`). Null with no `archiveURL` is a map
    * without buildings from zoom 11 on.
    */
   readonly tileURLTemplate: string | null;
-  /** The tiles in one PMTiles archive, read in place of the addresses. Null reads the addresses. */
+  /** The closer tiles in one PMTiles archive, read in place of the addresses. Null reads the addresses. */
   readonly archiveURL: string | null;
   /**
    * HTTP header fields added to every request, for credentials that travel
@@ -113,14 +115,14 @@ export interface BuildingTilesSettings {
    */
   readonly requestHeaders: Readonly<Record<string, string>>;
   /**
-   * The GPU memory the loaded building tiles may hold, their models with
+   * The GPU memory the loaded closer tiles may hold, their models with
    * them. The tiles in view
    * stay whatever they cost. The ones left behind stay too, for a quick
    * return, until the total passes this budget, and then the longest unused
    * go first.
    */
   readonly memoryBudgetInBytes: number;
-  /** The byte quota of the building tiles kept on disk, where a tile seen before comes back from without the network. */
+  /** The byte quota of the closer tiles kept on disk, where a tile seen before comes back from without the network. */
   readonly diskCacheSizeInBytes: number;
   /** How much of the modelled parts of a tile's houses the engine takes. */
   readonly partLimits: ModelPartLimits;

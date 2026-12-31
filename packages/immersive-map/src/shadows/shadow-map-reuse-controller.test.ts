@@ -6,6 +6,7 @@
 // of the caster part of `ShadowPassGateResolverTests`.
 
 import { describe, expect, test } from "vitest";
+import { allCells, type CellMask, cellsOfQuarters } from "../buildings/building-tile-cells.ts";
 import type { SceneSettings } from "../configuration/scene-settings.ts";
 import { type ImmersiveMapZoomCurve, zoomCurve } from "../configuration/zoom-curve.ts";
 import { ImmersiveMapProjection } from "../geo/immersive-map-projection.ts";
@@ -54,7 +55,7 @@ function resolve(controller: ShadowMapReuseController, options: { eye?: Vec3; pa
   });
 }
 
-const keysOf = (residents: object[]) => ShadowMapReuseController.casterKeys(residents.map((resident) => ({ resident, placeIn: { tile: { x: 0, y: 0, z: 14 }, worldWrap: 0 }, quarters: 0b1111 })));
+const keysOf = (residents: object[]) => ShadowMapReuseController.casterKeys(residents.map((resident) => ({ resident, placeIn: { tile: { x: 0, y: 0, z: 14 }, worldWrap: 0 }, cells: allCells })));
 
 function plan(controller: ShadowMapReuseController, casterKeys: ReadonlySet<string>, options: { models?: boolean; texture?: number; slot?: ShadowCascadeSlot; rise?: [number, number] } = {}): boolean {
   return controller.planShadowRender({
@@ -254,13 +255,13 @@ describe("ShadowMapReuseController", () => {
     expect(plan(controller, keys, { texture: 2 })).toBe(true);
   });
 
-  test("a caster key names the object, the slot, the world copy and the quarters", () => {
+  test("a caster key names the object, the slot, the world copy and the cells", () => {
     const resident = {};
-    const placement = (worldWrap: number, quarters: number) => ({ resident, placeIn: { tile: { x: 3, y: 5, z: 15 }, worldWrap }, quarters });
-    const keys = ShadowMapReuseController.casterKeys([placement(0, 0b1111), placement(1, 0b1111), placement(0, 0b0011), placement(0, 0b1111)]);
+    const placement = (worldWrap: number, cells: CellMask) => ({ resident, placeIn: { tile: { x: 3, y: 5, z: 15 }, worldWrap }, cells });
+    const keys = ShadowMapReuseController.casterKeys([placement(0, allCells), placement(1, allCells), placement(0, cellsOfQuarters(0b0011)), placement(0, allCells)]);
     expect(keys.size).toBe(3);
-    expect(ShadowMapReuseController.casterKeys([placement(0, 0b1111)])).toEqual(ShadowMapReuseController.casterKeys([placement(0, 0b1111)]));
-    expect(ShadowMapReuseController.casterKeys([{ ...placement(0, 0b1111), resident: {} }])).not.toEqual(ShadowMapReuseController.casterKeys([placement(0, 0b1111)]));
+    expect(ShadowMapReuseController.casterKeys([placement(0, allCells)])).toEqual(ShadowMapReuseController.casterKeys([placement(0, allCells)]));
+    expect(ShadowMapReuseController.casterKeys([{ ...placement(0, allCells), resident: {} }])).not.toEqual(ShadowMapReuseController.casterKeys([placement(0, allCells)]));
     expect(ShadowMapReuseController.casterKeys([]).size).toBe(0);
   });
 });
@@ -340,7 +341,7 @@ describe("ShadowMapReuseController, the travel slack", () => {
 
 describe("ShadowMapReuseController, a change of the casters alone", () => {
   const tileOf = (x: number) => ({ x, y: 0, z: 14 });
-  const keyOf = (resident: object, x: number, riseStep = 1) => ShadowMapReuseController.casterKey({ resident, placeIn: { tile: tileOf(x), worldWrap: 0 }, quarters: 0b1111, riseStep });
+  const keyOf = (resident: object, x: number, riseStep = 1) => ShadowMapReuseController.casterKey({ resident, placeIn: { tile: tileOf(x), worldWrap: 0 }, cells: allCells, riseStep });
 
   test("casters that arrive are drawn over the kept slice", () => {
     const controller = new ShadowMapReuseController();
@@ -402,7 +403,7 @@ describe("ShadowMapReuseController, a change of the casters alone", () => {
   });
 
   test("a key says where its caster stands", () => {
-    expect(ShadowMapReuseController.casterPlace(ShadowMapReuseController.casterKey({ resident: {}, placeIn: { tile: { x: 9648, y: 12318, z: 15 }, worldWrap: -1 }, quarters: 0b0110 }))).toEqual({
+    expect(ShadowMapReuseController.casterPlace(ShadowMapReuseController.casterKey({ resident: {}, placeIn: { tile: { x: 9648, y: 12318, z: 15 }, worldWrap: -1 }, cells: cellsOfQuarters(0b0110) }))).toEqual({
       tile: { x: 9648, y: 12318, z: 15 },
       worldWrap: -1,
     });

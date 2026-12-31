@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * The models of a building tile as a tile worker decodes them and hands
- * them over (`BuildingTileLoader`, the workers' Wasm
+ * The models of a tile, the map's own or a closer building tile, as a tile
+ * worker decodes them and hands them over (`parseBuildingPart`, the workers' Wasm
  * `decodeBuildingTileModels`): a model tile of version 7 of the format
  * (`CompactTile` in the core), which has its colours in its vertices and no
  * texture. Its blocks cross transferred, and its metadata as a plain object.
@@ -75,6 +75,8 @@ export interface ModelTileMeta {
     readonly shadowIndexCount?: number;
     readonly boundsMinimum: readonly [number, number, number];
     readonly boundsMaximum: readonly [number, number, number];
+    /** The cell of the tile's buildings its origin is in, 0 to 63 (building-tile-cells.ts). */
+    readonly buildingCell: number;
     readonly latitude: number;
     readonly longitude: number;
     readonly altitudeMeters: number;
