@@ -120,7 +120,6 @@ import { type PinFrameInput, PinRenderSubsystem } from "../pins/pin-render-subsy
 import { type ImmersiveMapPinTapEvent, PinSelection } from "../pins/selection/pin-selection.ts";
 import { ImmersiveMapAnnotations } from "../annotations/immersive-map-annotations.ts";
 import { AttributionBadge } from "./attribution/attribution-badge.ts";
-import { hasModelTiles } from "../configuration/model-archive-settings.ts";
 import type { RoadTileFrameInput } from "../roads/road-tile-render-subsystem.ts";
 import { ImmersiveMapModelRuntime } from "./immersive-map-model-runtime.ts";
 import { RoadTileRuntime } from "../roads/road-tile-runtime.ts";
@@ -1681,7 +1680,7 @@ export class ImmersiveMapRenderer {
       transition,
       presentation: settings.presentation,
       reliefActive: reliefFrame?.isActive ?? false,
-      wantsBeside: this.buildingTiles.store !== undefined && hasModelTiles(settings.data.modelArchive),
+      wantsBeside: this.buildingTiles.store !== undefined && settings.data.buildingModels.isEnabled,
       frameIndex: this.frameNumber,
     });
     this.localTileWaiters.settle(

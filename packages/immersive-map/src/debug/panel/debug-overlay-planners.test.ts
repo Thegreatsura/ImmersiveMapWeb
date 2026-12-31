@@ -7,7 +7,7 @@
 // smaller planners' edits and the panel's number formats.
 
 import { describe, expect, test } from "vitest";
-import { maximumModelDepthBias } from "../../configuration/model-archive-settings.ts";
+import { maximumModelDepthBias } from "../../configuration/building-models-settings.ts";
 import { zoomCurve, zoomCurveStops, zoomCurveValue } from "../../configuration/zoom-curve.ts";
 import { DebugOverlayHUDContentRequest } from "../../render/debug/debug-overlay-hud-snapshot-store.ts";
 import { DebugOverlayAtmosphereSettingsPlanner, DebugOverlaySkySettingsPlanner } from "./debug-overlay-atmosphere-settings-planner.ts";
@@ -15,7 +15,7 @@ import { DebugOverlayColor } from "./debug-overlay-color.ts";
 import { DebugOverlayValueText, formatG } from "./debug-overlay-geometry.ts";
 import { DebugOverlayGlobeLightSettingsPlanner } from "./debug-overlay-globe-light-settings-planner.ts";
 import { DebugOverlayLabelOpacitySettingsPlanner } from "./debug-overlay-label-opacity-settings-planner.ts";
-import { DebugOverlayModelArchiveSettingsPlanner } from "./debug-overlay-model-archive-settings-planner.ts";
+import { DebugOverlayBuildingModelsSettingsPlanner } from "./debug-overlay-building-models-settings-planner.ts";
 import { DebugOverlayOcclusionPlanner } from "./debug-overlay-occlusion-planner.ts";
 import { DebugOverlayPanelCategory } from "./debug-overlay-panel-category.ts";
 import { DebugOverlayTerrainSurroundingsSettingsPlanner } from "./debug-overlay-terrain-surroundings-settings-planner.ts";
@@ -135,12 +135,11 @@ describe("the smaller planners", () => {
   test("the labels' opacity, the models' depth bias and their darkness", () => {
     expect(DebugOverlayLabelOpacitySettingsPlanner.namesTitle(zoomCurve({ 2: 1, 6: 0.5 }), 4)).toBe("Names opacity 0.75");
     expect(DebugOverlayLabelOpacitySettingsPlanner.poisTitle(zoomCurve(1), 12)).toBe("POI opacity 1.00");
-    const planner = DebugOverlayModelArchiveSettingsPlanner;
+    const planner = DebugOverlayBuildingModelsSettingsPlanner;
     expect(planner.depthBiasAxes.valueRange.upperBound).toBe(maximumModelDepthBias);
     expect(planner.depthBiasTitle(zoomCurve(0.05), 14)).toBe("Depth bias 0.050");
-    expect(planner.depthBias(daySettings.data.modelArchive)).toEqual(daySettings.data.modelArchive.depthBias);
-    expect(planner.depthBias(daySettings.modelArchive("/models.pmtiles").data.modelArchive)).toEqual(daySettings.data.modelArchive.depthBias);
-    expect(planner.depthBias(daySettings.modelArchive(null).data.modelArchive)).toBeUndefined();
+    expect(planner.depthBias(daySettings.data.buildingModels)).toEqual(daySettings.data.buildingModels.depthBias);
+    expect(planner.depthBias(daySettings.buildingModels(false).data.buildingModels)).toBeUndefined();
     expect(planner.edited(zoomCurve(1))).toEqual(zoomCurve(maximumModelDepthBias));
     expect(planner.darknessTitle(0.4)).toBe("Darkness 0.40");
   });

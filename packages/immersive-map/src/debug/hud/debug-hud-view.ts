@@ -20,7 +20,7 @@ import { DebugOverlayGlobeLightSettingsPlanner } from "../panel/debug-overlay-gl
 import { type DebugOverlayAirs, DebugOverlayGroundFogSettingsPlanner } from "../panel/debug-overlay-ground-fog-settings-planner.ts";
 import { DebugOverlayHUDTextComposer, DebugOverlayTileCard } from "../panel/debug-overlay-hud-content.ts";
 import { DebugOverlayLabelOpacitySettingsPlanner } from "../panel/debug-overlay-label-opacity-settings-planner.ts";
-import { DebugOverlayModelArchiveSettingsPlanner } from "../panel/debug-overlay-model-archive-settings-planner.ts";
+import { DebugOverlayBuildingModelsSettingsPlanner } from "../panel/debug-overlay-building-models-settings-planner.ts";
 import { DebugOverlayOcclusionPlanner } from "../panel/debug-overlay-occlusion-planner.ts";
 import { DebugOverlayPanelCategory } from "../panel/debug-overlay-panel-category.ts";
 import { DebugOverlayLabelSettingsPlanner, DebugOverlayRingRuleEditing, type DebugOverlayRingRuleField } from "../panel/debug-overlay-rule-editing.ts";
@@ -741,17 +741,17 @@ export class DebugHudView {
   // MARK: 3D buildings
 
   private buildModels(): void {
-    const planner = DebugOverlayModelArchiveSettingsPlanner;
+    const planner = DebugOverlayBuildingModelsSettingsPlanner;
     const body = this.group("buildingModels", planner.groupTitle);
     const absent = debugHudHint(planner.absentTitle);
     body.append(absent);
-    const depthBias = () => planner.depthBias(this.settingsOf().data.modelArchive);
+    const depthBias = () => planner.depthBias(this.settingsOf().data.buildingModels);
     this.curve(
       body,
       planner.depthBiasAxes,
       planner.depthBiasText,
-      (zoom) => planner.depthBiasTitle(planner.displayedDepthBias(this.settingsOf().data.modelArchive), zoom),
-      () => planner.displayedDepthBias(this.settingsOf().data.modelArchive),
+      (zoom) => planner.depthBiasTitle(planner.displayedDepthBias(this.settingsOf().data.buildingModels), zoom),
+      () => planner.displayedDepthBias(this.settingsOf().data.buildingModels),
       (curve) => this.context.publish({ modelDepthBias: planner.edited(curve) }),
       () => depthBias() !== undefined,
     );

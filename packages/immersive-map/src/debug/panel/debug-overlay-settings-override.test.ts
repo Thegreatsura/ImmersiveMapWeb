@@ -93,7 +93,7 @@ describe("DebugOverlaySettingsOverride", () => {
     expect(applied.scene.groundFog.baseAltitudeMeters).toBe(300);
     expect(applied.tiles.groundRelief.surroundings.plainBelowMetres).toBe(99);
     expect(applied.tiles.groundRelief.isEnabled).toBe(settings.tiles.groundRelief.isEnabled);
-    expect(applied.data.modelArchive.depthBias).toEqual(zoomCurve({ 14: 0.25 }));
+    expect(applied.data.buildingModels.depthBias).toEqual(zoomCurve({ 14: 0.25 }));
     expect(applied.scene.modelLighting).toEqual({ ...settings.scene.modelLighting, darkness: 0.4 });
   });
 

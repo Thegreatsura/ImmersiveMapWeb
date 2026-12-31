@@ -110,7 +110,7 @@ test("the models a map tile carries draw on its ground, a tile a draw", async ({
   const runs: (number | null)[] = await page.evaluate(() => (window as any).map.renderer.models.modelTiles.drawItems.map((item: any) => item.runs?.length ?? null));
   expect(runs.length).toBeGreaterThan(0);
   // With the models off the same tiles stand as boxes.
-  await page.evaluate(() => (window as any).map.setSettings((s: any) => s.modelArchive(null)));
+  await page.evaluate(() => (window as any).map.setSettings((s: any) => s.buildingModels(false)));
   await settledModelFrame(page, 0);
   expect(await page.evaluate(() => (window as any).map.renderer.models.state.drawnModelIDs.size)).toBe(0);
   expect(await page.evaluate(() => (window as any).map.renderer.buildings.standing.length)).toBeGreaterThan(0);

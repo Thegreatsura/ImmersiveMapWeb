@@ -22,8 +22,8 @@ import type { LabelSettings } from "./label-settings.ts";
 import { withBuildingTilesOptions, withBuildingTileSource, withModelPartLimits } from "./building-tiles-settings.ts";
 import type { BuildingTilesSettings, ImmersiveMapBuildingTileSource, ModelPartLimits } from "./building-tiles-settings.ts";
 import { closerBuildingZoom } from "../buildings/building-tile-zooms.ts";
-import { clampedModelDepthBias, withModelArchiveOptions } from "./model-archive-settings.ts";
-import type { ModelArchiveSettings } from "./model-archive-settings.ts";
+import { clampedModelDepthBias, withBuildingModelsOptions } from "./building-models-settings.ts";
+import type { BuildingModelsSettings } from "./building-models-settings.ts";
 import { withRoadArchiveOptions } from "./road-archive-settings.ts";
 import type { RoadArchiveSettings } from "./road-archive-settings.ts";
 import { clampedModelDarkness } from "./model-lighting-settings.ts";
@@ -81,12 +81,10 @@ export interface ImmersiveMapSettingsData {
   /** The controls drawn over the map, see `ControlsSettings`. */
   readonly controls: ControlsSettings;
   /**
-   * Whether the map's building models draw, and how. They come with the
-   * buildings (`buildingTiles`), and draw when an address of model
-   * tiles is named here, as in the day's file
-   * (`ModelArchiveSettings.tileURLTemplate`). See `ModelArchiveSettings`.
+   * Whether the 3D models of the map's buildings are drawn, and how. See
+   * `BuildingModelsSettings`.
    */
-  readonly modelArchive: ModelArchiveSettings;
+  readonly buildingModels: BuildingModelsSettings;
   /**
    * The grid of tiles an app's user picks tiles on, shown while an
    * `ImmersiveMapTileGridController` is attached (`ImmersiveMap.tileGrid`).
@@ -153,11 +151,11 @@ const curveField = (value: ZoomCurveInput) => zoomCurve(value);
 
 /** The data with the invariants the Swift value keeps by itself (a property observer, a clamp) restored, and frozen. */
 function normalized(data: ImmersiveMapSettingsData): ImmersiveMapSettingsData {
-  const depthBias = clampedModelDepthBias(data.modelArchive.depthBias);
-  const modelArchive = deepEqual(depthBias, data.modelArchive.depthBias) ? data.modelArchive : { ...data.modelArchive, depthBias };
+  const depthBias = clampedModelDepthBias(data.buildingModels.depthBias);
+  const buildingModels = deepEqual(depthBias, data.buildingModels.depthBias) ? data.buildingModels : { ...data.buildingModels, depthBias };
   const darkness = clampedModelDarkness(data.scene.modelLighting.darkness) ?? 0;
   const scene = darkness === data.scene.modelLighting.darkness ? data.scene : { ...data.scene, modelLighting: { ...data.scene.modelLighting, darkness } };
-  return deepFreeze({ ...data, modelArchive, scene });
+  return deepFreeze({ ...data, buildingModels, scene });
 }
 
 /** What a map is given to draw by: settings, or the bytes of the style file they are made of. */
@@ -193,14 +191,14 @@ export type ImmersiveMapSettingsSource = ImmersiveMapSettings | Uint8Array | Arr
  * `ImmersiveMapSettings.from(data)` takes it back. The groups are read on
  * the data, and through getters of the same names on the settings, but for
  * the six whose names are modifiers too (`mapStyle`, `labels`, `viewReuse`,
- * `modelArchive`, `buildingTiles`, `postProcessing`), which are read on
+ * `buildingModels`, `buildingTiles`, `postProcessing`), which are read on
  * `settings.data` alone.
  */
 export class ImmersiveMapSettings {
   /**
    * The settings as plain data: what is sent to a worker (`postMessage(settings.data)`)
    * and written as JSON. The groups whose names are also modifiers
-   * (`mapStyle`, `labels`, `viewReuse`, `modelArchive`, `buildingTiles`,
+   * (`mapStyle`, `labels`, `viewReuse`, `buildingModels`, `buildingTiles`,
    * `postProcessing`) are read here, the others also through the getters below.
    */
   readonly data: ImmersiveMapSettingsData;
@@ -684,13 +682,14 @@ export class ImmersiveMapSettings {
   }
 
   /**
-   * Turns the models on by naming an address of model tiles, as the day's
-   * file does (`ImmersiveMapTilesService.modelTileURLTemplate`). Nothing is
-   * read from the address or with `headers`: the models come in the map's
-   * tiles and the closer buildings' (`buildingTiles`), a tile's models with
-   * its buildings in one request. The address takes the place of an archive named before
-   * (`modelArchive`), and how the models draw stays as set
-   * (`modelArchiveSettings`), whichever order the two are written in.
+   * Draws the 3D models of the map's buildings, or leaves them out:
+   * `buildingModels(false)` is a map without models, which reads the same
+   * tiles and stands every building as a plain box. The models come in the
+   * map's tiles and the closer buildings' (`buildingTiles`), a tile's
+   * models with its buildings in one request, so there is nothing else to
+   * load. On in the day's file, and it applies live. How the models draw
+   * stays as set (`buildingModelsSettings`), whichever order the two are
+   * written in.
    *
    * A model stands in for the building that names it: the two arrive
    * together, and from the frame the model draws the building is left out, so
@@ -699,39 +698,23 @@ export class ImmersiveMapSettings {
    * (`ImmersiveMapBuildingTileSource`). The models show on the flat map,
    * lighter toward the horizon.
    */
-  modelTileURLTemplate(template: string, headers: Readonly<Record<string, string>> = {}): ImmersiveMapSettings {
-    return this.with({ modelArchive: { ...this.data.modelArchive, tileURLTemplate: template, archiveURL: null, requestHeaders: headers } });
+  buildingModels(isEnabled: boolean): ImmersiveMapSettings {
+    return this.buildingModelsSettings({ isEnabled });
   }
 
   /**
-   * Turns the models off with null: `modelArchive(null)` is a map without
-   * models, which reads the same tiles and stands every building
-   * as a plain box. An archive named turns them on as an address does
-   * (`modelTileURLTemplate`), and nothing is read from it or with `headers`.
-   * How the models draw stays as set (`modelArchiveSettings`), whichever
-   * order the two are written in.
-   */
-  modelArchive(archiveURL: string | null, headers: Readonly<Record<string, string>> = {}): ImmersiveMapSettings {
-    return this.with({ modelArchive: { ...this.data.modelArchive, tileURLTemplate: null, archiveURL, requestHeaders: headers } });
-  }
-
-  /**
-   * How the models draw, an omitted value left as configured, and the
-   * values hold whatever `modelTileURLTemplate(...)` or `modelArchive(...)`
-   * names, before or after it. A full `ModelArchiveSettings` replaces the
-   * group.
+   * Whether the models are drawn and how, an omitted value left as
+   * configured. A full `BuildingModelsSettings` replaces the group.
    *
-   * `memoryBudgetInBytes` and `diskCacheSizeInBytes` are read by nothing:
-   * the models are kept with their tile's buildings. `depthBias`
-   * draws the models nearer in depth than they stand, by a share of their
-   * distance from the camera, by the camera zoom, so a model covers a
-   * building that names no model and reaches a little into it, and a building
-   * well in front of it still covers the model. It is zero in the day's file,
-   * and it applies live. `minimumZoom` is the camera zoom the models draw
-   * from, 12 in the day's file, and it applies live too.
+   * `depthBias` draws the models nearer in depth than they stand, by a share
+   * of their distance from the camera, by the camera zoom, so a model covers
+   * a building that names no model and reaches a little into it, and a
+   * building well in front of it still covers the model. It is zero in the
+   * day's file. `minimumZoom` is the camera zoom the models draw from, 12 in
+   * the day's file. Everything here applies live.
    */
-  modelArchiveSettings(options: Options<ModelArchiveSettings, "depthBias">): ImmersiveMapSettings {
-    return this.with({ modelArchive: withModelArchiveOptions(this.data.modelArchive, options) });
+  buildingModelsSettings(options: Options<BuildingModelsSettings, "depthBias">): ImmersiveMapSettings {
+    return this.with({ buildingModels: withBuildingModelsOptions(this.data.buildingModels, options) });
   }
 
   /**

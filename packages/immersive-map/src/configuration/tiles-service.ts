@@ -7,15 +7,13 @@ import { ImmersiveMapAttribution } from "./attribution.ts";
  * The hosted ImmersiveMap tiles: vector tiles built from OpenStreetMap data,
  * under ODbL, each with the ground, the names, the buildings and the models
  * of its place. A map of the style files
- * the engine ships renders with them, `.modelArchive(null)` leaves the
+ * the engine ships renders with them, `.buildingModels(false)` leaves the
  * models out and `.buildingTiles(null)` the buildings. The ground
  * relief on Mapterhorn's open terrain is off until a map asks for it
  * (`.groundRelief({ isEnabled: true })`, `ImmersiveMapTerrainSource.mapterhorn`).
  * Pointing the map elsewhere is one
  * `.tileURLTemplate(template, maximumZoom, headers)`,
- * `.tileArchive(url, headers)`, `.buildingTiles(source, headers)`,
- * `.modelTileURLTemplate(template, headers)` or `.modelArchive(url, headers)`
- * call.
+ * `.tileArchive(url, headers)` or `.buildingTiles(source, headers)` call.
  */
 export const ImmersiveMapTilesService = Object.freeze({
   /**
@@ -48,14 +46,6 @@ export const ImmersiveMapTilesService = Object.freeze({
    * (`TileSettings.CoverageSettings`, `provisionalMaximumZoomLevel`).
    */
   maximumTileZoomLevel: 15,
-
-  /**
-   * The tiles of the hosted building models by address, at zooms 12 to 17,
-   * what the style files the engine ships name
-   * (`ModelArchiveSettings.tileURLTemplate`). No map reads them: the models
-   * come in the map's tiles, and naming this address turns them on.
-   */
-  modelTileURLTemplate: "https://tiles.immersivemap.dev/models/{z}/{x}/{y}.tile",
 
   /**
    * The hosted closer buildings by address, zoom 16, with their models

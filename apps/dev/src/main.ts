@@ -143,7 +143,7 @@ function settingsOfThePanel(includeCity = !input("hideCity").checked): Immersive
     });
   }
   // The models are the style file's.
-  if (!input("models").checked) settings = settings.modelArchive(null);
+  if (!input("models").checked) settings = settings.buildingModels(false);
   return settings;
 }
 

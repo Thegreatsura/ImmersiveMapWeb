@@ -1,17 +1,17 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
-// The page on GitHub Pages: the globe, and the city's 3D models from the
-// hosted model tiles, named here whatever the style file holds. Nothing
+// The page on GitHub Pages: the globe, and the city's 3D models,
+// turned on here whatever the style file holds. Nothing
 // else: no panel, no samples.
 //   npm run dev -w github-app-page
 
-import { ImmersiveMap, ImmersiveMapSettings, ImmersiveMapTilesService, dayStyleFile } from "@artembobkin/immersive-map";
+import { ImmersiveMap, ImmersiveMapSettings, dayStyleFile } from "@artembobkin/immersive-map";
 
 await ImmersiveMap.create({
   container: document.getElementById("map")!,
   settings: ImmersiveMapSettings.fromStyleFile(dayStyleFile)
-    .modelTileURLTemplate(ImmersiveMapTilesService.modelTileURLTemplate)
+    .buildingModels(true)
     // No corner zones on touch: a drag there moves the map like anywhere else.
     .cameraControlZones({ pitch: false, zoom: false }),
   // Moscow, from far enough to see the globe.

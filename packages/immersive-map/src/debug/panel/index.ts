@@ -14,7 +14,7 @@ export * from "./debug-overlay-globe-light-settings-planner.ts";
 export * from "./debug-overlay-ground-fog-settings-planner.ts";
 export * from "./debug-overlay-hud-content.ts";
 export * from "./debug-overlay-label-opacity-settings-planner.ts";
-export * from "./debug-overlay-model-archive-settings-planner.ts";
+export * from "./debug-overlay-building-models-settings-planner.ts";
 export * from "./debug-overlay-occlusion-planner.ts";
 export * from "./debug-overlay-panel-category.ts";
 export * from "./debug-overlay-panel-layout.ts";

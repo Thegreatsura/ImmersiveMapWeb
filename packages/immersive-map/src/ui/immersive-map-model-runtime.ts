@@ -14,7 +14,7 @@
  * since a model takes the height of the buildings it comes in over.
  */
 
-import { hasModelTiles, modelDepthBias } from "../configuration/model-archive-settings.ts";
+import { modelDepthBias } from "../configuration/building-models-settings.ts";
 import type { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts";
 import type { GpuContext } from "../render/core/gpu-context.ts";
 import { SceneModelFrameState } from "../render/core/scene-model-frame-state.ts";
@@ -101,12 +101,12 @@ export class ImmersiveMapModelRuntime {
       options.standingFrame,
       () => {
         const settings = options.settings();
-        const modelArchive = settings.data.modelArchive;
+        const models = settings.data.buildingModels;
         return {
-          isOn: hasModelTiles(modelArchive),
-          minimumZoom: modelArchive.minimumZoom,
+          isOn: models.isEnabled,
+          minimumZoom: models.minimumZoom,
           riseSeconds: settings.scene.extrusion.riseSeconds,
-          depthBias: (zoom) => modelDepthBias(modelArchive, zoom),
+          depthBias: (zoom) => modelDepthBias(models, zoom),
           scene: settings.scene,
           darkness: options.darkness?.appDarkness ?? settings.scene.modelLighting.darkness,
           partLimits: settings.data.buildingTiles.partLimits,

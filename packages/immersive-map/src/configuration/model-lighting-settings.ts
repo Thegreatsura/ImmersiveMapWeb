@@ -26,7 +26,7 @@ export interface ModelLight {
 
 /**
  * The evening and the night of the models of the model tiles
- * (`ModelArchiveSettings`): their walls darken evenly with `darkness`, and
+ * (`BuildingModelsSettings`): their walls darken evenly with `darkness`, and
  * the lights in their windows and signs switch on and off at thresholds of
  * it. Only those models: the extruded buildings, the ground, the roads and
  * the app's own scene models take the colours of the style and do not

@@ -31,8 +31,8 @@
  * and the buildings' boxes stand for them, as they do in a tile of a layered
  * zoom and in one finer than the camera's zoom.
  *
- * The models draw where the settings turn them on (`hasModelTiles`), from
- * their zoom on (`ModelArchiveSettings.minimumZoom`). A tile comes up out of
+ * The models draw where the settings turn them on (`BuildingModelsSettings.isEnabled`), from
+ * their zoom on (`BuildingModelsSettings.minimumZoom`). A tile comes up out of
  * the ground whole (`ExtrusionRise`), and one taking over the ground of
  * standing models, another zoom's, or of standing buildings keeps their
  * height. The ids of the models of a drawn tile go
@@ -108,9 +108,9 @@ export interface ModelTileFrameInput {
 
 /** How the models draw, read each frame so a change of the bias, of the zoom or of the hour applies live. */
 export interface ModelTileDrawSettings {
-  /** Whether the models draw at all (`hasModelTiles`). With them off every building stands as a plain box. */
+  /** Whether the models draw at all (`BuildingModelsSettings.isEnabled`). With them off every building stands as a plain box. */
   readonly isOn: boolean;
-  /** The camera zoom the models draw from (`ModelArchiveSettings.minimumZoom`). */
+  /** The camera zoom the models draw from (`BuildingModelsSettings.minimumZoom`). */
   readonly minimumZoom: number;
   /** `ExtrusionSettings.riseSeconds`. */
   readonly riseSeconds: number;

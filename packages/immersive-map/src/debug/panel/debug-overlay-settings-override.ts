@@ -86,9 +86,9 @@ export const DebugOverlaySettingsOverride = {
     if (override.terrainSurroundings !== undefined) {
       tiles = { ...tiles, groundRelief: { ...tiles.groundRelief, surroundings: override.terrainSurroundings } };
     }
-    let modelArchive = data.modelArchive;
-    if (override.modelDepthBias !== undefined) modelArchive = { ...modelArchive, depthBias: override.modelDepthBias };
-    return settings.withData({ ...data, scene, tiles, modelArchive });
+    let buildingModels = data.buildingModels;
+    if (override.modelDepthBias !== undefined) buildingModels = { ...buildingModels, depthBias: override.modelDepthBias };
+    return settings.withData({ ...data, scene, tiles, buildingModels });
   },
 
   /** The override the panel keeps for incoming settings: everything while the panel is on, nothing once it is off. */

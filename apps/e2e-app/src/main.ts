@@ -92,12 +92,12 @@ if (terrain) settings = settings.terrain(ImmersiveMapTerrainSource.make({ tileUR
 // hosted tiles, `buildings=<url>` an archive of them
 // (`/fixtures/buildings.pmtiles` the local fixtures), and one with `{z}` in
 // it tiles at those addresses. The models draw as the style file says, and
-// `modelArchive=none` turns them off: every building then stands as a box.
+// `buildingModels=0` turns them off: every building then stands as a box.
 const buildings = params.get("buildings");
 if (buildings === "hosted") settings = settings.buildingTiles({ tileURLTemplate: ImmersiveMapTilesService.buildingTileURLTemplate });
 else if (buildings?.includes("{z}")) settings = settings.buildingTiles({ tileURLTemplate: buildings });
 else if (buildings) settings = settings.buildingTiles({ archiveURL: buildings });
-if (params.get("modelArchive") === "none") settings = settings.modelArchive(null);
+if (params.get("buildingModels") === "0") settings = settings.buildingModels(false);
 // The roads as meshes: `roadArchive=<url>` reads an archive of road tiles
 // (`/fixtures/roads.pmtiles`), and `roads=0` turns them off with the
 // archive still named.

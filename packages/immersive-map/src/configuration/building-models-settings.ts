@@ -26,36 +26,15 @@ export function clampedModelDepthBias(curve: ZoomCurveInput): ImmersiveMapZoomCu
  * a tile's models are one draw, and they are asked for, kept and let go of
  * with their tile's buildings.
  *
- * Of the two addresses here the map takes only whether one is named
- * (`hasModelTiles`): with either the models draw, each standing in for the
- * building that names it, and with neither every building stands as a plain
- * box. No store reads the addresses, the headers, the memory budget or the
- * disk quota. They stay for the style files that hold them.
+ * With the models off every building stands as a plain box, out of the same
+ * tiles.
  *
  * The models follow the buildings' tiles, at zooms 12 to 16 and lighter in
  * the coarser ones.
  */
-export interface ModelArchiveSettings {
-  /**
-   * An address of model tiles, null for none. Naming one turns the models
-   * on, and nothing is read from it. The hosted tiles' in the day's file
-   * (`ImmersiveMapTilesService.modelTileURLTemplate`).
-   */
-  readonly tileURLTemplate: string | null;
-  /**
-   * An archive of model tiles, null for none, as in the day's file. Naming
-   * one turns the models on as an address does, and nothing is read from it.
-   */
-  readonly archiveURL: string | null;
-  /**
-   * Read by nothing: the models come in the map's tiles and the closer
-   * buildings', whose requests carry the headers of their own settings.
-   */
-  readonly requestHeaders: Readonly<Record<string, string>>;
-  /** Read by nothing: the closer models are counted in their building tiles' budget (`BuildingTilesSettings.memoryBudgetInBytes`). */
-  readonly memoryBudgetInBytes: number;
-  /** Read by nothing: the models are kept on disk with their tiles. */
-  readonly diskCacheSizeInBytes: number;
+export interface BuildingModelsSettings {
+  /** Whether the models are drawn. On in the day's file. Applies live. */
+  readonly isEnabled: boolean;
   /**
    * How much nearer in depth than it stands a model is drawn, as a share of
    * its distance from the camera, by the camera zoom: 0.05 draws a model two
@@ -81,25 +60,16 @@ export interface ModelArchiveSettings {
   readonly minimumZoom: number;
 }
 
-/**
- * Whether the models draw: the settings name an address of model tiles or an
- * archive of them (the Swift `ModelArchiveSettings.hasSource`). The address
- * itself is read by no store.
- */
-export function hasModelTiles(settings: ModelArchiveSettings): boolean {
-  return settings.archiveURL !== null || settings.tileURLTemplate !== null;
-}
-
 /** `base` with the fields given set in place, the depth bias kept within its range. */
-export function withModelArchiveOptions(
-  base: ModelArchiveSettings,
-  options: Options<ModelArchiveSettings, "depthBias">,
-): ModelArchiveSettings {
+export function withBuildingModelsOptions(
+  base: BuildingModelsSettings,
+  options: Options<BuildingModelsSettings, "depthBias">,
+): BuildingModelsSettings {
   return deepFreeze(mergeOptions(base, options, { depthBias: clampedModelDepthBias }));
 }
 
 /** The bias at a camera zoom, within its range. */
-export function modelDepthBias(archive: ModelArchiveSettings, zoom: number): number {
-  return clampedDepthBiasValue(zoomCurveValue(archive.depthBias, zoom));
+export function modelDepthBias(models: BuildingModelsSettings, zoom: number): number {
+  return clampedDepthBiasValue(zoomCurveValue(models.depthBias, zoom));
 }
 

@@ -92,7 +92,7 @@ export interface ModelPartLimits {
  * where the view falls, the nearest to the camera, each once it is in.
  * Without a source the map stands no building at all. Under zoom 11 the
  * buildings are painted flat into the ground either way. Whether the models
- * draw is `ModelArchiveSettings`'.
+ * draw is `BuildingModelsSettings`'.
  *
  * A building may name the model that stands in for it. While that model is
  * drawn the building is not, and in every other case it is drawn as any

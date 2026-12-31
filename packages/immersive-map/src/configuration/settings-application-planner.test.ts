@@ -8,66 +8,37 @@
 import { describe, expect, test } from "vitest";
 import { applyTheme, protomapsBasemapMapStyle } from "../style/theme.ts";
 import { ImmersiveMapSettings } from "./immersive-map-settings.ts";
-import { maximumModelDepthBias, modelDepthBias } from "./model-archive-settings.ts";
+import { maximumModelDepthBias, modelDepthBias } from "./building-models-settings.ts";
 import { planSettingsApplication } from "./settings-application-planner.ts";
 import type { ImmersiveMapSettingsApplyAction, ImmersiveMapSettingsChangeDomain } from "./settings-application-planner.ts";
 import { ImmersiveMapTilesService } from "./tiles-service.ts";
 import { zoomCurve } from "./zoom-curve.ts";
-import { daySettings, modelArchiveSettings, nightSettings, withBuildingTones } from "../testing/day-settings.ts";
+import { daySettings, buildingModelsSettings, nightSettings, withBuildingTones } from "../testing/day-settings.ts";
 
 const settings = daySettings;
 const domains = (...values: ImmersiveMapSettingsChangeDomain[]) => new Set(values);
 const actions = (...values: ImmersiveMapSettingsApplyAction[]) => new Set(values);
 
 describe("planSettingsApplication", () => {
-  /** Another archive or other budgets are another store of the models, made in place, and the map's own tiles do not depend on the models. */
-  test("a model archive change applies live and keeps the tiles", () => {
-    const next = settings.modelArchive("https://tiles.example.com/models.pmtiles");
+  /** The models come in the map's own tiles, which are the same with them on or off. */
+  test("turning the building models off applies live and keeps the tiles", () => {
+    expect(settings.data.buildingModels.isEnabled).toBe(true);
+    const next = settings.buildingModels(false);
+    expect(next.data.buildingModels.isEnabled).toBe(false);
     const plan = planSettingsApplication(settings, next);
-    expect(plan.changedDomains).toEqual(domains("modelArchive"));
+    expect(plan.changedDomains).toEqual(domains("buildingModels"));
     expect(plan.actions).toEqual(actions("liveApply"));
-
-    const resized = next.edit((draft) => {
-      draft.modelArchive.memoryBudgetInBytes = 32 * 1024 * 1024;
-    });
-    expect(planSettingsApplication(next, resized).actions).toEqual(actions("liveApply"));
     expect(planSettingsApplication(next, next).actions.size).toBe(0);
   });
 
-  /** The modifier names the source alone and keeps how the models load and draw, set before it or after. */
-  test("the model archive modifier keeps the budgets", () => {
-    const value = settings
-      .modelArchiveSettings(
-        modelArchiveSettings({ archiveURL: "https://tiles.example.com/a.pmtiles", memoryBudgetInBytes: 1000, diskCacheSizeInBytes: 2000 }),
-      )
-      .modelArchive("https://tiles.example.com/b.pmtiles", { Authorization: "Bearer x" });
-    expect(value.data.modelArchive.archiveURL?.endsWith("/b.pmtiles")).toBe(true);
-    expect(value.data.modelArchive.requestHeaders).toEqual({ Authorization: "Bearer x" });
-    expect(value.data.modelArchive.memoryBudgetInBytes).toBe(1000);
-    expect(value.data.modelArchive.diskCacheSizeInBytes).toBe(2000);
-    // The hosted tiles in the day's file, as in every engine.
-    expect(settings.data.modelArchive).toMatchObject({ tileURLTemplate: ImmersiveMapTilesService.modelTileURLTemplate, archiveURL: null });
-
-    const tunedFirst = settings
-      .modelArchiveSettings({ depthBias: 0.02, minimumZoom: 15 })
-      .modelArchive("https://tiles.example.com/b.pmtiles");
-    expect(tunedFirst.data.modelArchive.depthBias).toEqual(zoomCurve(0.02));
-    expect(tunedFirst.data.modelArchive.minimumZoom).toBe(15);
-    expect(settings.modelArchive(null).modelTileURLTemplate(ImmersiveMapTilesService.modelTileURLTemplate).data.modelArchive).toEqual(modelArchiveSettings());
-  });
-
-  /** The map has one source of models: naming one lets go of the other, and null is none. */
-  test("the model tiles' addresses and the archive replace each other", () => {
-    const template = "https://tiles.example.com/models/{z}/{x}/{y}.tile";
-    const archived = settings.modelArchive("https://tiles.example.com/models.pmtiles");
-    expect(archived.data.modelArchive).toMatchObject({ tileURLTemplate: null, archiveURL: "https://tiles.example.com/models.pmtiles" });
-    const addressed = archived.modelTileURLTemplate(template, { Authorization: "Bearer x" });
-    expect(addressed.data.modelArchive).toMatchObject({ tileURLTemplate: template, archiveURL: null, requestHeaders: { Authorization: "Bearer x" } });
-    expect(addressed.modelArchive(null).data.modelArchive).toMatchObject({ tileURLTemplate: null, archiveURL: null, requestHeaders: {} });
-
-    const plan = planSettingsApplication(settings, settings.modelTileURLTemplate(template));
-    expect(plan.changedDomains).toEqual(domains("modelArchive"));
-    expect(plan.actions).toEqual(actions("liveApply"));
+  /** The switch keeps how the models draw, set before it or after. */
+  test("the building models switch keeps how they draw", () => {
+    const tuned = settings.buildingModelsSettings({ depthBias: 0.02, minimumZoom: 15 });
+    expect(tuned.data.buildingModels.isEnabled).toBe(true);
+    const off = tuned.buildingModels(false);
+    expect(off.data.buildingModels.depthBias).toEqual(zoomCurve(0.02));
+    expect(off.data.buildingModels.minimumZoom).toBe(15);
+    expect(off.buildingModels(true).data.buildingModels).toEqual(tuned.data.buildingModels);
   });
 
   /** Hiding the controls hides views over the map: nothing is rebuilt, and the debug panel stays enabled. */
@@ -218,47 +189,39 @@ describe("planSettingsApplication", () => {
 
   /** The depth bias of the models is a curve over the zoom whose every stop is kept within its range. */
   test("the model depth bias is kept within its range", () => {
-    const url = "https://tiles.example.com/models.pmtiles";
-    expect(modelArchiveSettings({ archiveURL: url }).depthBias).toEqual(daySettings.data.modelArchive.depthBias);
-    expect(modelArchiveSettings({ archiveURL: url, depthBias: -1 }).depthBias).toEqual(zoomCurve(0));
-    expect(modelArchiveSettings({ archiveURL: url, depthBias: 3 }).depthBias).toEqual(zoomCurve(maximumModelDepthBias));
-    expect(modelArchiveSettings({ archiveURL: url, depthBias: { 12: Number.NaN, 16: 9 } }).depthBias).toEqual(
+    expect(buildingModelsSettings().depthBias).toEqual(daySettings.data.buildingModels.depthBias);
+    expect(buildingModelsSettings({ depthBias: -1 }).depthBias).toEqual(zoomCurve(0));
+    expect(buildingModelsSettings({ depthBias: 3 }).depthBias).toEqual(zoomCurve(maximumModelDepthBias));
+    expect(buildingModelsSettings({ depthBias: { 12: Number.NaN, 16: 9 } }).depthBias).toEqual(
       zoomCurve({ 12: 0, 16: maximumModelDepthBias }),
     );
     const edited = settings.edit((draft) => {
-      draft.modelArchive.depthBias = { 0: 9 };
+      draft.buildingModels.depthBias = { 0: 9 };
     });
-    expect(edited.data.modelArchive.depthBias).toEqual(zoomCurve(maximumModelDepthBias));
-
-    const kept = settings.modelArchive(url).modelArchiveSettings({ depthBias: 0.02 }).modelArchive(url);
-    expect(kept.data.modelArchive.depthBias).toEqual(zoomCurve(0.02));
+    expect(edited.data.buildingModels.depthBias).toEqual(zoomCurve(maximumModelDepthBias));
   });
 
   /** No building stands under a drawn model, so there is nothing to bring it in front of. */
   test("the default model depth bias is none at every zoom", () => {
-    const archive = modelArchiveSettings({ archiveURL: "https://tiles.example.com/models.pmtiles" });
-    for (const zoom of [13, 14.75, 15.5, 18]) expect(modelDepthBias(archive, zoom)).toBe(0);
+    const models = buildingModelsSettings();
+    for (const zoom of [13, 14.75, 15.5, 18]) expect(modelDepthBias(models, zoom)).toBe(0);
   });
 
   /** A change of the bias alone applies live. */
   test("a change of the model depth bias alone applies live", () => {
-    const previous = settings.modelArchive("https://tiles.example.com/models.pmtiles");
-    const plan = planSettingsApplication(previous, previous.modelArchiveSettings({ depthBias: { 14: 0.1, 16: 0 } }));
-    expect(plan.changedDomains).toEqual(domains("modelArchive"));
+    const plan = planSettingsApplication(settings, settings.buildingModelsSettings({ depthBias: { 14: 0.1, 16: 0 } }));
+    expect(plan.changedDomains).toEqual(domains("buildingModels"));
     expect(plan.actions).toEqual(actions("liveApply"));
     expect(plan.requiresRendererRecreation).toBe(false);
   });
 
-  /** The zoom the models draw from is read each frame, as the bias is, and the budget trims the store in place. */
-  test("a change of the models' zoom or the archive's budget applies live", () => {
-    const previous = settings.modelArchive("https://tiles.example.com/models.pmtiles");
-    expect(previous.data.modelArchive).toMatchObject({ minimumZoom: 12 });
-    const zoom = planSettingsApplication(previous, previous.modelArchiveSettings({ minimumZoom: 14 }));
-    expect(zoom.changedDomains).toEqual(domains("modelArchive"));
-    expect(zoom.actions).toEqual(actions("liveApply"));
-    expect(zoom.requiresRendererRecreation).toBe(false);
-    const budget = planSettingsApplication(previous, previous.modelArchiveSettings({ minimumZoom: 15, memoryBudgetInBytes: 1000 }));
-    expect(budget.actions).toEqual(actions("liveApply"));
+  /** The zoom the models draw from is read each frame, as the bias is. */
+  test("a change of the models' zoom applies live", () => {
+    expect(settings.data.buildingModels.minimumZoom).toBe(12);
+    const plan = planSettingsApplication(settings, settings.buildingModelsSettings({ minimumZoom: 14 }));
+    expect(plan.changedDomains).toEqual(domains("buildingModels"));
+    expect(plan.actions).toEqual(actions("liveApply"));
+    expect(plan.requiresRendererRecreation).toBe(false);
   });
 
   /** The transparent space is a per-frame uniform and a pass-plan flag. */

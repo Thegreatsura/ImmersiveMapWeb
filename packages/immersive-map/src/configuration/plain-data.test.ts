@@ -15,7 +15,7 @@ import { cameraBounds, daySettings } from "../testing/day-settings.ts";
 const tuned = ImmersiveMapSettings.fromStyleFile(nightStyleFile)
   .shadows({ strength: 0.6 })
   .groundRelief({ isEnabled: true })
-  .modelArchiveSettings({ depthBias: { 14: 0.08, 15.5: 0.01 } })
+  .buildingModelsSettings({ depthBias: { 14: 0.08, 15.5: 0.01 } })
   .pinSettings({ shape: PinShape.roundedRectangle(0.2, true) })
   .cameraBounds(cameraBounds({ southWest: { latitude: 55.57, longitude: 37.36 }, northEast: { latitude: 55.92, longitude: 37.86 } }));
 

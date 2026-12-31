@@ -14,8 +14,8 @@ import { ImmersiveMapSettings } from "../configuration/immersive-map-settings.ts
 import type { AtmosphereOptions, GlobeLightOptions, ShadowOptions } from "../configuration/immersive-map-settings.ts";
 import { withBuildingTilesOptions } from "../configuration/building-tiles-settings.ts";
 import type { BuildingTilesSettings } from "../configuration/building-tiles-settings.ts";
-import { withModelArchiveOptions } from "../configuration/model-archive-settings.ts";
-import type { ModelArchiveSettings } from "../configuration/model-archive-settings.ts";
+import { withBuildingModelsOptions } from "../configuration/building-models-settings.ts";
+import type { BuildingModelsSettings } from "../configuration/building-models-settings.ts";
 import type { PresentationSettings } from "../configuration/presentation-settings.ts";
 import { atmosphereCurveFields, globeLightCurveFields, groundFogCurveFields, shadowCurveFields } from "../configuration/scene-settings.ts";
 import type {
@@ -117,9 +117,9 @@ export function globeLightSettings(options: GlobeLightOptions = {}): GlobeLightS
   return deepFreeze(mergeOptions(day.scene.globeLight, options, globeLightCurveFields));
 }
 
-/** The day's model archive with the values given. */
-export function modelArchiveSettings(options: Options<ModelArchiveSettings, "depthBias"> = {}): ModelArchiveSettings {
-  return withModelArchiveOptions(day.modelArchive, options);
+/** The day's building models with the values given. */
+export function buildingModelsSettings(options: Options<BuildingModelsSettings, "depthBias"> = {}): BuildingModelsSettings {
+  return withBuildingModelsOptions(day.buildingModels, options);
 }
 
 /** The day's building tiles with the values given. */

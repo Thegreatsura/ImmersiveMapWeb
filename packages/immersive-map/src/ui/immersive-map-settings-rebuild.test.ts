@@ -46,7 +46,7 @@ describe("resolveSettingsRebuild", () => {
     expect(rebuild(base.edit((s) => void (s.scene.trees.fullDensityZoom = base.scene.trees.fullDensityZoom + 1)))).toBe("live");
     expect(rebuild(base.edit((s) => void (s.scene.starfield.starCount = 10)))).toBe("live");
     expect(rebuild(base.edit((s) => void (s.pins.sizeScale = 2)))).toBe("live");
-    expect(rebuild(base.modelArchive(null))).toBe("live");
+    expect(rebuild(base.buildingModels(false))).toBe("live");
     expect(rebuild(base.edit((s) => void (s.tiles.rasterization.maximumAnisotropy = 2)))).toBe("live");
   });
 

@@ -24,7 +24,7 @@ export type ImmersiveMapSettingsChangeDomain =
   | "postProcessing"
   | "debug"
   | "controls"
-  | "modelArchive"
+  | "buildingModels"
   | "tileGrid"
   | "buildingTiles"
   | "roadArchive";
@@ -43,7 +43,7 @@ export const settingsChangeDomains: readonly ImmersiveMapSettingsChangeDomain[] 
   "postProcessing",
   "debug",
   "controls",
-  "modelArchive",
+  "buildingModels",
   "tileGrid",
   "buildingTiles",
   "roadArchive",
@@ -276,8 +276,8 @@ export function planSettingsApplication(
 
   // The models are in the tiles whether they draw or not: whether they do,
   // their zoom and the depth bias are read per frame.
-  if (differ(previous.modelArchive, next.modelArchive)) {
-    mark("modelArchive", ["liveApply"]);
+  if (differ(previous.buildingModels, next.buildingModels)) {
+    mark("buildingModels", ["liveApply"]);
   }
 
   // The grid is worked out anew every frame from its settings.
