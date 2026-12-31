@@ -4,7 +4,7 @@
 //! Packs the fixture tiles (fixtures/tiles/<z>-<x>-<y>.mvt.gz, as fetched by
 //! scripts/fetch-fixtures.mjs) into fixtures/fixtures.pmtiles, the local
 //! archive the e2e tests and the e2e app read with no network, and the
-//! fixture building tiles, which carry the models of their place
+//! fixture tiles of the closer buildings, which carry the models of their place
 //! (fixtures/buildings/<z>-<x>-<y>.mvt, decompressed), into
 //! fixtures/buildings.pmtiles, a local archive of building tiles (gzip
 //! tiles):

@@ -4,8 +4,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { expect, type Page, test } from "@playwright/test";
 
-// The fixture map archive, the fixture building tiles
-// (fixtures/buildings.pmtiles, the hosted building tiles over the Kremlin
+// The fixture map archive, whose tiles carry their buildings and models, the
+// fixture tiles of the closer buildings
+// (fixtures/buildings.pmtiles, the hosted zoom 16 over the Kremlin
 // with the models they carry, packed by `cargo run -p fixture-archive`) and
 // the e2e app's own glTF and OBJ models (`models=1`): nothing leaves the
 // machine.
@@ -99,9 +100,8 @@ test("the app's glTF models draw on the flat map, and a tap on a model selects i
   expect(errors).toEqual([]);
 });
 
-test("the models a building tile carries draw on the ground of its zoom, a tile a draw", async ({ page }) => {
+test("the models a map tile carries draw on its ground, a tile a draw", async ({ page }) => {
   const errors = collectErrors(page);
-  // The fixture's building tiles are of zoom 14 alone, so the camera is at that zoom over the Kremlin.
   await page.goto(`/?archive=${ARCHIVE}&buildings=${BUILDINGS}&lon=37.6175&lat=55.752&zoom=14.4&pitch=40&globe=0&hud=0`);
   await settledModelFrame(page, 0);
   // The Kremlin's models stand in for its buildings: the frame names the models drawn.
@@ -125,7 +125,7 @@ test("the app's models draw on the globe and through its unroll with no error", 
   expect(errors).toEqual([]);
 });
 
-/** The fixture's building tiles by address, as a host that knows their ETags: what it answers with, and what it was asked. */
+/** The fixture's closer building tiles by address, as a host that knows their ETags: what it answers with, and what it was asked. */
 async function hostBuildingTiles(page: Page): Promise<{ version: number; status: number | undefined; asked: { tile: string; etag: string | undefined; version: string | undefined; answer: number }[] }> {
   const host = { version: 1, status: undefined as number | undefined, asked: [] as { tile: string; etag: string | undefined; version: string | undefined; answer: number }[] };
   await page.context().route(/\/hosted-buildings\/(\d+)\/(\d+)\/(\d+)\.mvt$/, async (route) => {
@@ -143,7 +143,7 @@ async function hostBuildingTiles(page: Page): Promise<{ version: number; status:
 test("a model hidden by its id leaves its tile's draw and comes back, and a refresh swaps the tiles with no frame without them", async ({ page }) => {
   const errors = collectErrors(page);
   const host = await hostBuildingTiles(page);
-  await page.goto(`/?archive=${ARCHIVE}&lon=37.6175&lat=55.752&zoom=14.4&pitch=40&globe=0&hud=0`);
+  await page.goto(`/?archive=${ARCHIVE}&lon=37.6175&lat=55.752&zoom=16.4&pitch=40&globe=0&hud=0`);
   // The page's element of that name stands there until the map does.
   await page.waitForFunction(() => (window as any).map?.setSettings !== undefined);
   await page.evaluate(() => (window as any).map.setSettings((s: any) => s.buildingTiles({ tileURLTemplate: "/hosted-buildings/{z}/{x}/{y}.mvt" })));
@@ -161,18 +161,19 @@ test("a model hidden by its id leaves its tile's draw and comes back, and a refr
   await settledModelFrame(page, 0);
   expect(await page.evaluate(() => (window as any).map.renderer.models.modelTiles.drawItems.filter((item: any) => item.cut !== undefined).length), "every tile draws whole again").toBe(0);
 
-  // Every frame of a refresh draws the tiles standing, by the old contents or the new.
+  // Every frame of a refresh draws the closer tiles standing, by the old contents or the new. The map's own tiles are not asked about.
   const refresh = (version: string) =>
     page.evaluate(async (value) => {
       const map = (window as any).map;
       const { modelTiles } = map.renderer.models;
-      const meshes = () => new Set(modelTiles.drawItems.map((item: any) => item.mesh));
+      const closer = () => modelTiles.drawItems.filter((item: any) => item.mesh.tile.z === 16);
+      const meshes = () => new Set(closer().map((item: any) => item.mesh));
       const before = meshes();
       let bare = 0;
       let frames = 0;
       const off = map.onFrame(() => {
         frames++;
-        if (modelTiles.drawItems.length < before.size || modelTiles.drawItems.some((item: any) => item.isRising)) bare++;
+        if (closer().length < before.size || closer().some((item: any) => item.isRising)) bare++;
       });
       const outcome = await map.refreshModelTiles({ requestHeaders: { "X-Archive-Version": value } });
       off();
@@ -196,13 +197,15 @@ test("a model hidden by its id leaves its tile's draw and comes back, and a refr
   host.status = 204;
   expect((await refresh("4")).outcome).toBe("current");
   await settledModelFrame(page, 0);
-  expect(await page.evaluate(() => (window as any).map.renderer.models.state.drawnModelIDs.size)).toBe(0);
+  const closerCount = () => page.evaluate(() => (window as any).map.renderer.models.modelTiles.drawItems.filter((item: any) => item.mesh.tile.z === 16).length);
+  expect(await closerCount(), "the map's own tiles have the ground back").toBe(0);
+  expect(await page.evaluate(() => (window as any).map.renderer.models.state.drawnModelIDs.size)).toBeGreaterThan(0);
 
   // The tiles filled again come up as tiles new to the view do.
   host.status = undefined;
   expect((await refresh("5")).outcome).toBe("current");
   await settledModelFrame(page, 0);
-  expect(await page.evaluate(() => (window as any).map.renderer.models.state.drawnModelIDs.size)).toBeGreaterThan(0);
+  expect(await closerCount()).toBeGreaterThan(0);
   // The browser itself reports the failures the host was told to answer with.
   expect(errors.filter((error) => !error.includes("500"))).toEqual([]);
 });
@@ -210,7 +213,7 @@ test("a model hidden by its id leaves its tile's draw and comes back, and a refr
 test("a stand-in takes a hidden model's place and gives it back to the new tile in one frame each", async ({ page }) => {
   const errors = collectErrors(page);
   const host = await hostBuildingTiles(page);
-  await page.goto(`/?archive=${ARCHIVE}&lon=37.6175&lat=55.752&zoom=14.4&pitch=40&globe=0&hud=0`);
+  await page.goto(`/?archive=${ARCHIVE}&lon=37.6175&lat=55.752&zoom=16.4&pitch=40&globe=0&hud=0`);
   // The page's element of that name stands there until the map does.
   await page.waitForFunction(() => (window as any).map?.setSettings !== undefined);
   await page.evaluate(() => (window as any).map.setSettings((s: any) => s.buildingTiles({ tileURLTemplate: "/hosted-buildings/{z}/{x}/{y}.mvt" })));
@@ -256,7 +259,7 @@ test("a stand-in takes a hidden model's place and gives it back to the new tile 
 test("a tile the app gives draws in place of the server's with no bare frame, and goes back to it", async ({ page }) => {
   const errors = collectErrors(page);
   const host = await hostBuildingTiles(page);
-  await page.goto(`/?archive=${ARCHIVE}&lon=37.6175&lat=55.752&zoom=14.4&pitch=40&globe=0&hud=0`);
+  await page.goto(`/?archive=${ARCHIVE}&lon=37.6175&lat=55.752&zoom=16.4&pitch=40&globe=0&hud=0`);
   await page.waitForFunction(() => (window as any).map?.setSettings !== undefined);
   await page.evaluate(() => (window as any).map.setSettings((s: any) => s.buildingTiles({ tileURLTemplate: "/hosted-buildings/{z}/{x}/{y}.mvt" })));
   await settledModelFrame(page, 0);
@@ -265,11 +268,12 @@ test("a tile the app gives draws in place of the server's with no bare frame, an
   const seen = await page.evaluate(async () => {
     const map = (window as any).map;
     const { modelTiles } = map.renderer.models;
-    const { z, x, y } = modelTiles.drawItems[0].mesh.tile;
-    const drawn = modelTiles.drawItems.length;
+    const closer = () => modelTiles.drawItems.filter((item: any) => item.mesh.tile.z === 16);
+    const { z, x, y } = closer()[0].mesh.tile;
+    const drawn = closer().length;
     const bytes = new Uint8Array(await (await fetch(`/hosted-buildings/${z}/${x}/${y}.mvt`)).arrayBuffer());
     let bare = 0;
-    const off = map.onFrame(() => void (modelTiles.drawItems.length < drawn && bare++));
+    const off = map.onFrame(() => void (closer().length < drawn && bare++));
     // The models are their building tile's, and so is the ETag.
     const etagOf = () => map.renderer.buildings.placements.map((placement: any) => placement.tile).find((tile: any) => tile.tile.z === z && tile.tile.x === x && tile.tile.y === y)?.sourceETag;
     const given = await map.setLocalTiles({ buildings: [{ z, x, y, bytes }] });
@@ -279,7 +283,7 @@ test("a tile the app gives draws in place of the server's with no bare frame, an
     const after = etagOf();
     off();
     const emptied = await map.setLocalTiles({ buildings: [{ z, x, y, bytes: new Uint8Array() }] });
-    const without = modelTiles.drawItems.length;
+    const without = closer().length;
     const back = await map.setLocalTiles({});
     return { given, own, after, bare, emptied, gone: drawn - without, back, etag: etagOf() };
   });

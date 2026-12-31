@@ -47,8 +47,8 @@ function render(map: ImmersiveMap): void {
 const archive = params.get("archive");
 
 // Both styles name hosted sources. Keep fixture runs local across a style
-// change too. The fixture vector tiles include the buildings layer, and no
-// models: those come in the building tiles of `buildings=`.
+// change too. The fixture vector tiles carry their buildings and models, and
+// the closer ones come in the building tiles of `buildings=`.
 function settingsFromStyleFile(file: Uint8Array): ImmersiveMapSettings {
   const style = ImmersiveMapSettings.fromStyleFile(file);
   if (archive !== "/fixtures/fixtures.pmtiles") return style;
@@ -88,8 +88,8 @@ if (fallback === "localFirst" || fallback === "international") settings = settin
 if (glyphs === "baked" || glyphs === "system") settings = settings.labelSettings({ glyphs });
 const terrain = params.get("terrain");
 if (terrain) settings = settings.terrain(ImmersiveMapTerrainSource.make({ tileURLTemplate: terrain, encoding: "terrarium", credit: null }));
-// The buildings, and the models they carry: `buildings=hosted` reads the
-// hosted building tiles, `buildings=<url>` an archive of them
+// The closer buildings, and the models they carry: `buildings=hosted` reads the
+// hosted tiles, `buildings=<url>` an archive of them
 // (`/fixtures/buildings.pmtiles` the local fixtures), and one with `{z}` in
 // it tiles at those addresses. The models draw as the style file says, and
 // `modelArchive=none` turns them off: every building then stands as a box.

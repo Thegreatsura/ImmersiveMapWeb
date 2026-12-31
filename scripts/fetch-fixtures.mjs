@@ -5,22 +5,23 @@
 // fixtures/ (git-ignored), so neither ever touches the network. Run once:
 //   node scripts/fetch-fixtures.mjs
 // The map tiles are stored as the archive serves them (gzip), the terrain
-// tiles as Mapterhorn serves them (WebP), the building tiles, which carry
-// the models of their place, inflated (the bytes the building tile parser
-// reads). fixtures/manifest.json lists all.
+// tiles as Mapterhorn serves them (WebP), the closer building tiles, of
+// buildings and models alone, inflated (the bytes the building tile parser
+// reads). fixtures/manifest.json lists all. Tiles of another archive than
+// the script's are dropped and fetched again.
 
 import { execFile } from "node:child_process";
-import { mkdir, readFile, writeFile, access } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile, access } from "node:fs/promises";
 import { promisify } from "node:util";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import init, { Archive, LocateKind } from "../packages/immersive-map/src/wasm/worker_wasm/worker_wasm.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const ARCHIVE = "https://tiles.immersivemap.dev/20260922.pmtiles";
+const ARCHIVE = "https://tiles.immersivemap.dev/20261231.pmtiles";
 const TERRAIN = "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp";
-// The hosted building tiles, by address, each with its models in it. The fixtures take zoom 14 alone, so their buildings and models show on the ground the map shows at zoom 14 and nowhere else.
-const BUILDINGS = "https://tiles.immersivemap.dev/buildings/2/{z}/{x}/{y}.mvt";
+// The hosted closer building tiles, by address, each with its models in it: zoom 16, one past the map tiles, which carry their own.
+const BUILDINGS = "https://tiles.immersivemap.dev/map/{z}/{x}/{y}.mvt";
 const out = join(root, "fixtures");
 
 function tileAt(lon, lat, z) {
@@ -60,11 +61,8 @@ const mapTiles = [
   ...block("ocean", -140, 0, [8], 0),
 ];
 const terrainTiles = [...block("zermatt-terrain", 7.653, 45.977, [10, 11, 12], 1)];
-// The Kremlin, the heaviest geometry, and the tile north of it.
-const buildingTiles = [
-  { set: "moscow-buildings", z: 14, x: 9904, y: 5120 },
-  { set: "kremlin-buildings", z: 14, x: 9904, y: 5121 },
-];
+// The Kremlin and the ground around it.
+const buildingTiles = block("kremlin-buildings", 37.6175, 55.752, [16], 2);
 
 async function exists(path) {
   try { await access(path); return true; } catch { return false; }
@@ -90,6 +88,10 @@ async function gunzip(bytes) {
 }
 
 await init({ module_or_path: await readFile(join(root, "packages/immersive-map/src/wasm/worker_wasm/worker_wasm_bg.wasm")) });
+const last = await readFile(join(out, "manifest.json"), "utf8").then(JSON.parse, () => undefined);
+if (last !== undefined && last.archive !== ARCHIVE) {
+  for (const folder of ["tiles", "buildings"]) await rm(join(out, folder), { recursive: true, force: true });
+}
 await mkdir(join(out, "tiles"), { recursive: true });
 await mkdir(join(out, "terrain"), { recursive: true });
 await mkdir(join(out, "buildings"), { recursive: true });
