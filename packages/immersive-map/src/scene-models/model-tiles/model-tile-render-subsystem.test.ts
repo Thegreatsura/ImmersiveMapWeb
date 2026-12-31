@@ -253,12 +253,15 @@ describe("the cells of a tile", () => {
   test("of the quarters a finer tile has taken are left out", () => {
     const scene = standing(makeMesh(table, cells), { quarters: southWest | southEast });
     expect(scene.counts("sceneModels"), "the southern quarters follow one another").toEqual([["tile", 0, 15]]);
+    expect([...scene.state.drawnModelIDs]).toEqual(["way/1", "way/2"]);
     scene.setQuarters(northWest);
     scene.frame(4);
     expect(scene.counts("sceneModels")).toEqual([["tile", 15, 12]]);
+    expect([...scene.state.drawnModelIDs], "the building of a model the tile does not draw stays").toEqual(["way/1"]);
     scene.setQuarters(northEast);
     scene.frame(5);
     expect(scene.counts("sceneModels"), "a quarter with no model").toEqual([]);
+    expect(scene.state.drawnModelIDs.size).toBe(0);
     scene.setQuarters(northWest | southWest | southEast);
     scene.hidden.setModelIDs(["way/2"]);
     scene.frame(6);

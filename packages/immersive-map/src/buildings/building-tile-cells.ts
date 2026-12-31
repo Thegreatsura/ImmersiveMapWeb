@@ -38,6 +38,10 @@ export function cellMaskIntersection(a: CellMask, b: CellMask): CellMask {
   return { low: (a.low & b.low) >>> 0, high: (a.high & b.high) >>> 0 };
 }
 
+export function cellMaskUnion(a: CellMask, b: CellMask): CellMask {
+  return { low: (a.low | b.low) >>> 0, high: (a.high | b.high) >>> 0 };
+}
+
 /** Whether the mask has the finest cell `cell`. */
 export function maskHasCell({ low, high }: CellMask, cell: number): boolean {
   return (((cell < 32 ? low : high) >>> (cell & 31)) & 1) === 1;

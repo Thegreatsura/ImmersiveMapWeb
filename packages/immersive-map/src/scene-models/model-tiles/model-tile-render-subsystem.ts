@@ -55,7 +55,7 @@
 
 import { Frustum } from "../../camera/frustum.ts";
 import type { ViewMode } from "../../camera/view-mode.ts";
-import { type CellMask, cellMaskKey, maskHasCell } from "../../buildings/building-tile-cells.ts";
+import { cellMaskUnion, type CellMask, cellMaskKey, maskHasCell } from "../../buildings/building-tile-cells.ts";
 import { deepestLayeredBuildingZoom } from "../../buildings/building-tile-zooms.ts";
 import type { ModelPartLimits } from "../../configuration/building-tiles-settings.ts";
 import type { SceneSettings } from "../../configuration/scene-settings.ts";
@@ -139,6 +139,15 @@ function sameSet<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
   return true;
 }
 
+function sameCells(a: ReadonlyMap<ModelTileMesh, CellMask>, b: ReadonlyMap<ModelTileMesh, CellMask>): boolean {
+  if (a.size !== b.size) return false;
+  for (const [mesh, { low, high }] of a) {
+    const other = b.get(mesh);
+    if (other === undefined || other.low !== low || other.high !== high) return false;
+  }
+  return true;
+}
+
 interface DrawItem {
   readonly mesh: ModelTileMesh;
   /** The stored positions into the flat world, lowered while the tile comes up out of the ground. */
@@ -198,8 +207,8 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
   /** The frame's hour as the shader takes it, written in `prepareGPU`. */
   private readonly lighting = new Float32Array(ModelTileFrameLighting.byteLength / 4);
   private readonly cuts = new ModelTileCuts();
-  /** The models' ids of the meshes last drawn (`modelIDs`). */
-  private namedModels: { readonly meshes: ReadonlySet<ModelTileMesh>; readonly deferred: ReadonlySet<ModelTileMesh>; readonly ids: ReadonlySet<string> } = { meshes: new Set(), deferred: noMeshes, ids: new Set() };
+  /** The models' ids of the meshes last drawn (`modelIDs`), each mesh with the cells it drew in. */
+  private namedModels: { readonly cells: ReadonlyMap<ModelTileMesh, CellMask>; readonly deferred: ReadonlySet<ModelTileMesh>; readonly ids: ReadonlySet<string> } = { cells: new Map(), deferred: noMeshes, ids: new Set() };
 
   constructor(
     private readonly pipelines: ModelPipelines,
@@ -273,11 +282,10 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
     this.depthBias = settings.depthBias(context.planningZoom);
     this.cuts.update(hiddenModelIDs, deferred);
     // Drawn, in view or not: their buildings go. The houses whose parts
-    // the frame leaves out keep theirs.
-    state.drawnModelIDs = this.modelIDs(
-      drawn.map((p) => p.mesh),
-      deferred,
-    );
+    // the frame leaves out keep theirs. A tile partly under finer ones
+    // answers for the models of its own cells alone, or a building over a
+    // finer tile without its model would go with nothing in its place.
+    state.drawnModelIDs = this.modelIDs(drawn, deferred);
     state.hiddenDrawnModelIDs = hiddenModelIDs.size === 0 ? noModelIDs : new Set([...hiddenModelIDs].filter((id) => state.drawnModelIDs.has(id)));
     for (const { placeIn, cells, mesh } of drawn) {
       // Without the models the app has hidden, and not at all when those are all it holds.
@@ -369,19 +377,20 @@ export class ModelTileRenderSubsystem implements RenderSubsystem {
 
   /**
    * The ids of the models `meshes` draw, joined once and kept while the same
-   * tiles draw with the same ones deferred. Only the houses a frame takes
+   * tiles draw in the same cells with the same ones deferred. Only the houses a frame takes
    * the parts of leave their buildings out.
    */
-  private modelIDs(meshes: readonly ModelTileMesh[], deferred: ReadonlySet<ModelTileMesh>): ReadonlySet<string> {
-    const unique = new Set(meshes);
+  private modelIDs(drawn: readonly { readonly cells: CellMask; readonly mesh: ModelTileMesh }[], deferred: ReadonlySet<ModelTileMesh>): ReadonlySet<string> {
+    const cells = new Map<ModelTileMesh, CellMask>();
+    for (const { mesh, cells: own } of drawn) cells.set(mesh, cellMaskUnion(cells.get(mesh) ?? own, own));
     const last = this.namedModels;
-    if (!sameSet(unique, last.meshes) || !sameSet(deferred, last.deferred)) {
+    if (!sameCells(cells, last.cells) || !sameSet(deferred, last.deferred)) {
       const ids = new Set<string>();
-      for (const mesh of unique) {
+      for (const [mesh, own] of cells) {
         const owners = deferred.has(mesh) ? mesh.partLoad?.owners : undefined;
-        for (const id of mesh.modelIDs) if (owners?.has(id) !== true) ids.add(id);
+        for (const { id, buildingCell } of mesh.models) if (maskHasCell(own, buildingCell) && owners?.has(id) !== true) ids.add(id);
       }
-      this.namedModels = { meshes: unique, deferred, ids };
+      this.namedModels = { cells, deferred, ids };
     }
     return this.namedModels.ids;
   }
