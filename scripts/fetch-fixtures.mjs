@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import init, { Archive, LocateKind } from "../packages/immersive-map/src/wasm/worker_wasm/worker_wasm.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
-const ARCHIVE = "https://tiles.immersivemap.dev/20261231.pmtiles";
+const ARCHIVE = "https://tiles.immersivemap.dev/map.pmtiles";
 const TERRAIN = "https://tiles.mapterhorn.com/{z}/{x}/{y}.webp";
 // The hosted closer building tiles, by address, each with its models in it: zoom 16, one past the map tiles, which carry their own.
 const BUILDINGS = "https://tiles.immersivemap.dev/map/{z}/{x}/{y}.mvt";

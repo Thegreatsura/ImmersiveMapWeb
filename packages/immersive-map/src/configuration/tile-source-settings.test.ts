@@ -52,7 +52,7 @@ describe("the tile source and the style", () => {
 
   test("the hosted archive is still read as an archive where it is asked for", () => {
     const value = settings.tileArchive(ImmersiveMapTilesService.tileArchiveURL);
-    expect(workerTileSource(value.tiles.network, page)).toBe("https://tiles.immersivemap.dev/20261231.pmtiles");
+    expect(workerTileSource(value.tiles.network, page)).toBe("https://tiles.immersivemap.dev/map.pmtiles");
   });
 
   test("an archive's depth is the one kept for it, and tiles by address come with theirs", () => {
