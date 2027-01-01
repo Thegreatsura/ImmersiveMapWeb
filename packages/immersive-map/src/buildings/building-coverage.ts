@@ -15,6 +15,7 @@
 
 import { buildingsBeside, buildingsOnGround, buildingsWithCloser, coarsestRaisedBuildingZoom } from "../wasm/frame_wasm/frame_wasm.js";
 import type { PlaceTile, VisibleTile } from "../tile/placement/place-tile.ts";
+import { ImmersiveMapProjection } from "../geo/immersive-map-projection.ts";
 import { flatPieces, type PyramidPiece, squareAt } from "../tile/placement/pyramid-coverage.ts";
 import { type Tile, tileKey, tilesShareGround } from "../tile/tile.ts";
 import type { CellMask } from "./building-tile-cells.ts";
@@ -95,9 +96,24 @@ export function placementsWithCloser<Contents extends { readonly tile: Tile }>(p
   return readPlacements(buildingsWithCloser(values, flatTiles(closer.map((c) => c.tile))), (tile) => byTile.get(tileKey(tile)));
 }
 
-/** World units a metre of a building is drawn at: its tile's heights are packed 8 units a metre at the scale of a z16 tile, whatever the latitude (the Swift `BuildingLook.worldUnitsPerMetre`). */
-export function buildingUnitsPerMetre(renderMapSize: number): number {
+/** World units a metre of a tile's packed heights spans, whatever the latitude: 8 units a metre at the scale of a z16 tile. */
+function packedUnitsPerMetre(renderMapSize: number): number {
   return (8 * renderMapSize) / (4096 * 2 ** 16);
+}
+
+/**
+ * World units a metre of a building of `tile` is drawn at: a metre of the
+ * ground at the tile's centre, so a building keeps its proportions at every
+ * latitude, as the trees and the models do.
+ */
+export function buildingUnitsPerMetre(tile: Tile, renderMapSize: number): number {
+  const latitude = ImmersiveMapProjection.latitudeFromNormalizedWorldY((tile.y + 0.5) / 2 ** tile.z);
+  return ImmersiveMapProjection.worldUnitsPerMeter(latitude, renderMapSize);
+}
+
+/** What the packed heights of `tile` are scaled by to stand at `buildingUnitsPerMetre`. */
+export function buildingHeightCorrection(tile: Tile): number {
+  return buildingUnitsPerMetre(tile, 1) / packedUnitsPerMetre(1);
 }
 
 /** How far the buildings of a square have risen, 0 for the ones lying flat. */

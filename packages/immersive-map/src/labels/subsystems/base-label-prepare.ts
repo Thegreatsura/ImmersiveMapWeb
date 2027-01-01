@@ -461,7 +461,7 @@ export class BaseLabelPrepare {
       maximumDistanceScale: distanceScale,
     };
     if (frame.screenSpaceProjectionMode === "flat" || frame.globeConstants === undefined) {
-      projectFlatLabels(cache, { ...common, slotOrigins: this.writeSlotOrigins(frame), riseOver: frame.riseOver, roofUnitsPerMetre: buildingUnitsPerMetre(frame.flatRenderState.renderMapSize), groundLift: this.groundLift(frame) }, spans, out);
+      projectFlatLabels(cache, { ...common, slotOrigins: this.writeSlotOrigins(frame), riseOver: frame.riseOver, roofUnitsPerMetre: (tile) => buildingUnitsPerMetre(tile, frame.flatRenderState.renderMapSize), groundLift: this.groundLift(frame) }, spans, out);
     } else {
       projectGlobeLabels(cache, { ...common, globe: frame.globe, ...frame.globeConstants }, spans, out);
     }

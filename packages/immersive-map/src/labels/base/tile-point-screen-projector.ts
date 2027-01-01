@@ -51,8 +51,8 @@ export interface FlatLabelProjectionFrame extends LabelProjectionFrame {
   readonly slotOrigins: Float64Array;
   /** How far the buildings the frame draws over a tile have risen, 0 to 1 (`BuildingExtrusionSubsystem.riseOver`): asked once a tile. */
   readonly riseOver: (tile: Tile) => number;
-  /** World units a metre of a building is drawn at (`buildingUnitsPerMetre`). */
-  readonly roofUnitsPerMetre: number;
+  /** World units a metre of a building over a tile is drawn at (`buildingUnitsPerMetre`): asked once a tile. */
+  readonly roofUnitsPerMetre: (tile: Tile) => number;
   /**
    * The ground relief's lift under a point of a tile, in world units
    * (`GroundReliefTileLift`), `undefined` on the plane: the relief under the
@@ -118,7 +118,10 @@ export function projectFlatLabels(cache: BaseLabelCache, frame: FlatLabelProject
       let z = groundLift === undefined ? 0 : groundLift(tiles[index * 3]!, tiles[index * 3 + 1]!, tiles[index * 3 + 2]!, u, v);
       const roof = roofMetres[index]!;
       if (roof > 0) {
-        if (Number.isNaN(roofUnits[slot]!)) roofUnits[slot] = frame.roofUnitsPerMetre * frame.riseOver({ z: tiles[index * 3]!, x: tiles[index * 3 + 1]!, y: tiles[index * 3 + 2]! });
+        if (Number.isNaN(roofUnits[slot]!)) {
+          const tile = { z: tiles[index * 3]!, x: tiles[index * 3 + 1]!, y: tiles[index * 3 + 2]! };
+          roofUnits[slot] = frame.roofUnitsPerMetre(tile) * frame.riseOver(tile);
+        }
         z += roof * roofUnits[slot]!;
       }
       const cx = m[0]! * x + m[4]! * y + m[8]! * z + m[12]!;

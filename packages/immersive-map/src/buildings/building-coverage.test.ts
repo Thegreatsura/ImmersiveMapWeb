@@ -9,7 +9,8 @@ import { describe, expect, test } from "vitest";
 import { makePlaceTile, type PlaceTile, type VisibleTile } from "../tile/placement/place-tile.ts";
 import { quarterChild } from "../tile/tile-quarters.ts";
 import { type Tile, tileKey } from "../tile/tile.ts";
-import { type BuildingGroundTile, coarsestRaisedZoom, placementsBeside, placementsOnGround, placementsWithCloser, riseOver } from "./building-coverage.ts";
+import { ImmersiveMapProjection } from "../geo/immersive-map-projection.ts";
+import { type BuildingGroundTile, buildingHeightCorrection, buildingUnitsPerMetre, coarsestRaisedZoom, placementsBeside, placementsOnGround, placementsWithCloser, riseOver } from "./building-coverage.ts";
 import { allCells, cellsOfQuarters } from "./building-tile-cells.ts";
 
 /** A tile's buildings, told apart by their tile. */
@@ -26,6 +27,33 @@ const inPlace = (resident: BuildingGroundTile<Contents>): PlaceTile<BuildingGrou
 
 test("buildings rise from the zoom of a camera that raises them there", () => {
   expect([11, 13, 15.9].map(coarsestRaisedZoom)).toEqual([11, 13, 15]);
+});
+
+describe("a building's metre", () => {
+  const tileAt = (latitudeDegrees: number, z: number): Tile => {
+    const [, y] = ImmersiveMapProjection.worldMercator((latitudeDegrees * Math.PI) / 180, 0);
+    return { z, x: 0, y: Math.floor(y * 2 ** z) };
+  };
+
+  test("is a metre of the ground under it, at every latitude and tile zoom", () => {
+    for (const latitude of [-54.8, 0, 13.75, 48.86, 55.75, 69.6]) {
+      for (const z of [14, 15, 16]) {
+        const ground = ImmersiveMapProjection.worldUnitsPerMeter((latitude * Math.PI) / 180, 1000);
+        // Within the height of a tile, whose centre speaks for all of it.
+        expect(buildingUnitsPerMetre(tileAt(latitude, z), 1000) / ground).toBeCloseTo(1, 2);
+      }
+    }
+  });
+
+  test("the packed heights, 8 units a metre of a z16 tile, are stretched to it", () => {
+    for (const latitude of [13.75, 55.75]) {
+      const tile = tileAt(latitude, 15);
+      // 90 m in a z15 tile: 8 units a metre, half as many as at z16.
+      const packed = 90 * 8 * 2 ** (15 - 16);
+      const drawn = packed * (1000 / 2 ** 15 / 4096) * buildingHeightCorrection(tile);
+      expect(drawn / buildingUnitsPerMetre(tile, 1000)).toBeCloseTo(90);
+    }
+  });
 });
 
 describe("placementsOnGround", () => {

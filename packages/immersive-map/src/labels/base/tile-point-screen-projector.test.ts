@@ -62,7 +62,7 @@ const slotOrigins = Float64Array.from([-500, -500, 1000]);
 const noBuildings = () => 0;
 
 function flatFrame(riseOver: (tile: Tile) => number = noBuildings, maximumDistanceScale = 1.5) {
-  return { projectionView: tilted, eye: [0, -2000, 1000] as [number, number, number], viewportWidth: 200, viewportHeight: 100, minimumPerspectiveScale: 0.75, maximumDistanceScale, slotOrigins, riseOver, roofUnitsPerMetre: 10 };
+  return { projectionView: tilted, eye: [0, -2000, 1000] as [number, number, number], viewportWidth: 200, viewportHeight: 100, minimumPerspectiveScale: 0.75, maximumDistanceScale, slotOrigins, riseOver, roofUnitsPerMetre: () => 10 };
 }
 
 describe("label perspective scale", () => {

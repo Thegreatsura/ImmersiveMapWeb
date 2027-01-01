@@ -79,7 +79,7 @@ import type { Tile } from "../tile/tile.ts";
 import { quartersOutsideDisc, visibleQuarters } from "../tile/visibility/quarter-frustum.ts";
 import { ExtrusionRise } from "../utils/extrusion-rise.ts";
 import { CloserBuildingTiles } from "../wasm/frame_wasm/frame_wasm.js";
-import { type BuildingPlacement, type BuildingRise, buildingUnitsPerMetre, coarsestRaisedZoom, placementsOnGround, placementsWithCloser, riseOver } from "./building-coverage.ts";
+import { type BuildingPlacement, type BuildingRise, buildingHeightCorrection, buildingUnitsPerMetre, coarsestRaisedZoom, placementsOnGround, placementsWithCloser, riseOver } from "./building-coverage.ts";
 import { BuildingIndexCopier } from "./building-index-copier.ts";
 import { type BuildingLifts, BuildingReliefLifts } from "./building-relief-lifts.ts";
 import type { BuildingTile } from "./building-tile.ts";
@@ -426,9 +426,6 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
   private drawBuildings(pass: GPURenderPassEncoder, context: FrameContext): void {
     const { flatRenderState, buildingLighting } = this.state();
     pass.setBindGroup(0, this.frame.bindGroup());
-    // The basemap's ExtrusionStyle packs 8 tile units per metre at z16.
-    // Its 2^(z-16) cancels the tile's 2^-z placement at every zoom.
-    const metersToWorldZ = buildingUnitsPerMetre(flatRenderState.renderMapSize);
     // The look of its own a frame asks for: the colours by height or the
     // city's daylight. Without either the plain pipelines draw, as ever.
     const colors = this.extrusion().buildingHeightColors;
@@ -438,7 +435,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
       const record = this.writeRecord(context, drawn, drawn.heightScale, undefined);
       // The gradient darkens toward the ground, and a building lying on it is
       // no wall's foot: with no scale any height is past the gradient's end.
-      context.drawParameters.f32[record.index + 16] = drawn.isFlat ? 0 : metersToWorldZ;
+      context.drawParameters.f32[record.index + 16] = drawn.isFlat ? 0 : buildingUnitsPerMetre(drawn.placeIn.tile, flatRenderState.renderMapSize);
       // The colour is of the finished roof's height, while the tile rises too.
       if (colorScale > 0 && !drawn.isFlat && drawn.heightScale > 0) context.drawParameters.f32[record.index + 18] = colorScale / drawn.heightScale;
       return record.instance;
@@ -543,8 +540,8 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
   }
 
   /**
-   * The placement's record: the tile's model matrix with the rise in its z
-   * scale, the light's projection-view times it for the casters (composed
+   * The placement's record: the tile's model matrix with the rise and the
+   * latitude's stretch (`buildingHeightCorrection`) in its z scale, the light's projection-view times it for the casters (composed
    * in double precision, the matrices' own).
    */
   private writeRecord(context: FrameContext, { placeIn }: DrawnTile, heightScale: number, lightProjectionView: Mat4 | undefined): { instance: number; index: number } {
@@ -556,7 +553,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
     m.fill(0);
     m[0] = scale;
     m[5] = scale;
-    m[10] = scale * heightScale;
+    m[10] = scale * heightScale * buildingHeightCorrection(placeIn.tile);
     m[12] = ox;
     m[13] = oy;
     m[15] = 1;
