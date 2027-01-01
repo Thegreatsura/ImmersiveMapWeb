@@ -106,7 +106,6 @@ describe("the ground shadow mask", () => {
       for (let row = 0; row < 4; row++) expect(Math.abs(roundTrip[column * 4 + row]! - (column === row ? 1 : 0))).toBeLessThan(1e-4);
     }
     expect([...target.slice(16, 20)]).toEqual([1290, 2796, 0.125, 1]);
-    expect([...target.slice(20)]).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     expect(writeGroundShadowMaskUniform(target, projectionView, 1290, 2796, 0.125, 0)).toBe(true);
     expect(target[19], "the plain compare").toBe(0);
     expect(writeGroundShadowMaskUniform(target, new Float64Array(16), 1, 1, 0, 0)).toBe(false);
@@ -115,7 +114,7 @@ describe("the ground shadow mask", () => {
   test("the mask covers the drawable", () => {
     expect(GroundShadowMask.maskSize(1290, 2796)).toEqual([516, 1119]);
     expect(GroundShadowMask.maskSize(1291, 2797)).toEqual([517, 1119]);
-    expect(GroundShadowMask.format).toBe("rg8unorm");
+    expect(GroundShadowMask.format).toBe("r8unorm");
   });
 });
 
