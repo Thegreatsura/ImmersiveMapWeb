@@ -29,7 +29,7 @@ export function clampedModelDepthBias(curve: ZoomCurveInput): ImmersiveMapZoomCu
  * With the models off every building stands as a plain box, out of the same
  * tiles.
  *
- * The models follow the buildings' tiles, at zooms 12 to 16 and lighter in
+ * The models follow the buildings' tiles, at zooms 11 to 16 and lighter in
  * the coarser ones.
  */
 export interface BuildingModelsSettings {

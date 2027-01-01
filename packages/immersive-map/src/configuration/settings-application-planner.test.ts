@@ -217,7 +217,7 @@ describe("planSettingsApplication", () => {
 
   /** The zoom the models draw from is read each frame, as the bias is. */
   test("a change of the models' zoom applies live", () => {
-    expect(settings.data.buildingModels.minimumZoom).toBe(12);
+    expect(settings.data.buildingModels.minimumZoom).toBe(11);
     const plan = planSettingsApplication(settings, settings.buildingModelsSettings({ minimumZoom: 14 }));
     expect(plan.changedDomains).toEqual(domains("buildingModels"));
     expect(plan.actions).toEqual(actions("liveApply"));

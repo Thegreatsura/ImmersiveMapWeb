@@ -702,7 +702,7 @@ export class ImmersiveMapSettings {
    * of their distance from the camera, by the camera zoom, so a model covers
    * a building that names no model and reaches a little into it, and a
    * building well in front of it still covers the model. It is zero in the
-   * day's file. `minimumZoom` is the camera zoom the models draw from, 12 in
+   * day's file. `minimumZoom` is the camera zoom the models draw from, 11 in
    * the day's file. Everything here applies live.
    */
   buildingModelsSettings(options: Options<BuildingModelsSettings, "depthBias">): ImmersiveMapSettings {

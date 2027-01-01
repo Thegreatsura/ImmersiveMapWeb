@@ -15,7 +15,7 @@ describe("the building tiles' settings", () => {
     for (const settings of [daySettings, nightSettings]) {
       expect(source(settings)).toMatchObject({ tileURLTemplate: expect.stringContaining("{z}/{x}/{y}") });
       expect(settings.data.scene.extrusion.buildingsMinimumZoom).toBe(11);
-      expect(settings.data.buildingModels.minimumZoom).toBe(12);
+      expect(settings.data.buildingModels.minimumZoom).toBe(11);
     }
   });
 

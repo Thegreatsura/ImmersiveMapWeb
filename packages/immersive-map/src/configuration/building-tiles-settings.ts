@@ -24,7 +24,7 @@ import type { Options } from "./deep.ts";
  *
  * Beside the layer a tile may carry the models of its place: a model tile
  * of version 7 of the format, whole, as the field 16 of the tile's message
- * (the core's `model_tile::building_tile`), from zoom 12 on. Beside the
+ * (the core's `model_tile::building_tile`), from zoom 11 on. Beside the
  * models it may carry, as the field 17, the parts its generated houses
  * repeat (a window's surround, a rail, a fire escape), each shape once with
  * the places it stands at (the core's `model_tile::instances`). A reader of
