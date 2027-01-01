@@ -52,7 +52,7 @@ import { type FlatResidentTile, visibleRunSpans } from "../drawers/flat-map-surf
 import { GroundStyleRunFlag, type GroundStyleRun } from "../store/tile-gpu.ts";
 import { GlobeSphereVertexPath, GlobeSurfaceTile } from "../../globe/globe-frame-constants.ts";
 import type { TileFrameState } from "../subsystems/flat-tile-subsystems.ts";
-import { rasterAtlasPages, grownRasterAtlasSize } from "./raster-tile-atlas.ts";
+import { grownRasterAtlasSize, rasterAtlasMaximumSide, rasterAtlasPages } from "./raster-tile-atlas.ts";
 import { RasterTileGrid, RasterTileGridMeshes, type RasterTileGridMesh } from "./raster-tile-grid.ts";
 import { RASTER_TILE_BAKE_SAMPLE_COUNT, RASTER_TILE_TEXTURE_FORMAT, type RasterTilePipeline } from "./raster-tile-pipeline.ts";
 import { rasterBakeSignature, rasterSources, type RasterSource } from "./raster-tile-sources.ts";
@@ -152,7 +152,7 @@ export class RasterTileSubsystem implements RenderSubsystem {
     if (drawn.length === 0) return;
     const pages = rasterAtlasPages(
       drawn.map((s) => s.source.size),
-      this.device.limits.maxTextureDimension2D,
+      rasterAtlasMaximumSide,
     );
     const atlas = this.ensureAtlas(
       pages.reduce((w, p) => Math.max(w, p.width), 0),

@@ -20,11 +20,13 @@ async function drawsWithoutError(page: Page, view: string, minimumTiles: number)
 async function expectTilesDrawn(page: Page, minimumTiles: number): Promise<void> {
   await page.waitForFunction((count) => (window as any).tileStats?.length >= count, minimumTiles, { timeout: 30_000 });
   // A frame asked for after the tiles landed draws them: the placements and their draws.
+  // On the relief that is once their terrain is in too, which may be some frames later.
   const frame = await page.evaluate(
     () =>
       new Promise<{ draws: number; renderedTiles: number; visibleTiles: number }>((resolve) => {
         const map = (window as any).map;
         const off = map.onFrame((e: { draws: number; renderedTiles: number; visibleTiles: number }) => {
+          if (e.renderedTiles === 0) return map.requestFrame();
           off();
           resolve({ draws: e.draws, renderedTiles: e.renderedTiles, visibleTiles: e.visibleTiles });
         });
@@ -117,6 +119,32 @@ test("replacing tile workers during startup lets the map become ready and draw t
   });
   await expectTilesDrawn(page, 4);
   await page.evaluate(() => (window as any).map.ready);
+});
+
+test("settings that build the tiles again resolve once the new workers serve the map", async ({ page }) => {
+  // Counts the pools of tile workers that are ready, each by its first worker.
+  await page.addInitScript(() => {
+    (window as any).readyPools = 0;
+    window.Worker = class extends Worker {
+      constructor(url: string | URL, options?: WorkerOptions) {
+        super(url, options);
+        if (options?.name === "tiles-0") this.addEventListener("message", (event) => event.data.type === "ready" && (window as any).readyPools++);
+      }
+    };
+  });
+  await page.goto(`/?archive=${ARCHIVE}&lon=37.6175&lat=55.752&zoom=14.2&globe=0`);
+  await expectTilesDrawn(page, 4);
+  const pools = await page.evaluate(async () => {
+    const map = (window as any).map;
+    const before = (window as any).readyPools;
+    const parses = map.settings.tiles.parsing.maximumConcurrentParses + 1;
+    const change = (s: any) => s.tileParsing({ maximumConcurrentParses: parses });
+    const after: number[] = [];
+    // The same settings again, while the first call's workers start, wait for them too.
+    await Promise.all([map.setSettings(change), map.setSettings(change)].map((taken: Promise<void>) => taken.then(() => after.push((window as any).readyPools))));
+    return { before, after };
+  });
+  expect(pools).toEqual({ before: 1, after: [2, 2] });
 });
 
 test("a tile worker whose script is not served leaves the map drawing without tiles, saying why, in place of hanging", async ({ page }) => {

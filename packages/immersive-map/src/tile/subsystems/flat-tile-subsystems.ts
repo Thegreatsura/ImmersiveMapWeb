@@ -8,7 +8,6 @@
  * read the frame's placements from the working set through `state()`.
  */
 
-import type { VisibleTile } from "../placement/place-tile.ts";
 import type { ViewMode } from "../../camera/view-mode.ts";
 import { ImmersiveMapProjection } from "../../geo/immersive-map-projection.ts";
 import { GlobeSphereVertexPath, GlobeSurfaceTile } from "../../globe/globe-frame-constants.ts";
@@ -262,8 +261,6 @@ export class FlatMapSurfaceSubsystem implements RenderSubsystem {
     pipelines: FlatTilePipelines,
     private readonly state: () => TileFrameState,
     private readonly reliefGpu: GroundReliefGpu,
-    /** The road tiles the frame draws as meshes, no flat road drawn inside their squares: none on a map without them. */
-    private readonly hiddenRoads: () => readonly VisibleTile[] = () => [],
   ) {
     this.drawer = new FlatMapSurfaceDrawer(pipelines);
   }
@@ -291,7 +288,6 @@ export class FlatMapSurfaceSubsystem implements RenderSubsystem {
         flatRenderState,
         reliefGpu: this.reliefGpu,
         reliefFrame,
-        hiddenRoads: layer === "flatMapRoads" ? this.hiddenRoads() : undefined,
       },
       sources,
       layer === "flatMapSurface" ? "ground" : "roads",

@@ -33,7 +33,7 @@ const pkg = join(root, "packages/immersive-map");
 const src = join(pkg, "src");
 const dist = join(pkg, "dist");
 const repository = "https://github.com/artembobkin/ImmersiveMapWeb";
-const runtimeWasm = ["worker_wasm", "frame_wasm", "layer_wasm", "model_wasm"];
+const runtimeWasm = ["worker_wasm", "frame_wasm", "layer_wasm"];
 
 function walk(directory, out = []) {
   for (const name of readdirSync(directory)) {

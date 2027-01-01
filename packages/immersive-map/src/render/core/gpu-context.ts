@@ -93,6 +93,8 @@ export async function acquireGpuDevice(
         maxBufferSize: adapter.limits.maxBufferSize,
         maxStorageBufferBindingSize: adapter.limits.maxStorageBufferBindingSize,
         maxTextureArrayLayers: adapter.limits.maxTextureArrayLayers,
+        // A still may be wider than the 8192 pixels a device has unless asked.
+        maxTextureDimension2D: adapter.limits.maxTextureDimension2D,
       };
       const device = await adapter.requestDevice({ requiredFeatures, requiredLimits });
       // A stale adapter gives a device that is lost from the start: its promise is already settled.

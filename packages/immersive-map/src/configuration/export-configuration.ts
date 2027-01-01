@@ -181,9 +181,9 @@ export function validateVideoExportConfiguration(configuration: ImmersiveMapVide
 
 /** How one still of the map is rendered. */
 export interface ImmersiveMapStillConfiguration {
-  /** Output width in pixels. Within 1...16384. */
+  /** Output width in pixels. Within 1...16384, and no more than the device draws (every one draws 8192): a capture past that rejects with `invalidConfiguration`. */
   readonly width: number;
-  /** Output height in pixels. Within 1...16384. */
+  /** Output height in pixels. Within 1...16384, as `width`. */
   readonly height: number;
   /**
    * Drawable pixels per layout point, the same number a screen reports as
@@ -261,5 +261,17 @@ export function validateStillConfiguration(configuration: ImmersiveMapStillConfi
   }
   if (!(configuration.settleTimeout >= 0)) {
     throw new ImmersiveMapInvalidConfigurationError("settleTimeout must not be negative");
+  }
+}
+
+/**
+ * @internal Throws an `ImmersiveMapInvalidConfigurationError` naming the side of a
+ * picture that is past the largest texture the device draws. Every WebGPU
+ * device draws 8192 pixels a side, and many 16384.
+ */
+export function checkPictureFitsDevice(picture: { readonly width: number; readonly height: number }, limits: Pick<GPUSupportedLimits, "maxTextureDimension2D">): void {
+  const limit = limits.maxTextureDimension2D;
+  for (const side of ["width", "height"] as const) {
+    if (picture[side] > limit) throw new ImmersiveMapInvalidConfigurationError(`${side} must be at most ${limit} on this device, got ${picture[side]}`);
   }
 }

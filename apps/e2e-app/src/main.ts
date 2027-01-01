@@ -98,12 +98,6 @@ if (buildings === "hosted") settings = settings.buildingTiles({ tileURLTemplate:
 else if (buildings?.includes("{z}")) settings = settings.buildingTiles({ tileURLTemplate: buildings });
 else if (buildings) settings = settings.buildingTiles({ archiveURL: buildings });
 if (params.get("buildingModels") === "0") settings = settings.buildingModels(false);
-// The roads as meshes: `roadArchive=<url>` reads an archive of road tiles
-// (`/fixtures/roads.pmtiles`), and `roads=0` turns them off with the
-// archive still named.
-const roadArchive = params.get("roadArchive");
-if (roadArchive) settings = settings.roadArchive(roadArchive);
-if (params.get("roads") === "0") settings = settings.roads3DEnabled(false);
 // `gridAtCreate=1` hands the tile grid's controller to the map as it is built, in place of attaching it after.
 const gridAtCreate = params.get("gridAtCreate") === "1" ? new ImmersiveMapTileGridController() : undefined;
 const map = await ImmersiveMap.create({

@@ -315,7 +315,13 @@ export class ImmersiveMap {
    * takes them in place on its next frame, builds its tiles again (the
    * style, the parse, the cache, the overview), or builds its renderer
    * again (the labels, the pins, the archive, MSAA), the camera kept where
-   * it is. Resolves once the settings are drawn by.
+   * it is.
+   *
+   * Resolves once the map runs by the settings: with its next frame when
+   * they apply in place, and when the tiles or the renderer are built again,
+   * once the new workers or the new renderer are there. The tiles land after
+   * that, and a frame counts them until they do
+   * (`ImmersiveMapFrameEvent.loadingTiles`).
    */
   setSettings(settings: ImmersiveMapSettingsSource | ((current: ImmersiveMapSettings) => ImmersiveMapSettings)): Promise<void> {
     const next = typeof settings === "function" ? settings(this.currentSettings) : ImmersiveMapSettings.of(settings);
@@ -328,7 +334,7 @@ export class ImmersiveMap {
     const withOverrides = this.debug.applyingOverrides(requested);
     const settings = withOverrides.resolvingArchiveDepth(tileSourceDepth(withOverrides.tiles.network, location.href, this.archiveDepths));
     const previous = this.currentSettings;
-    if (previous.equals(settings)) return this.recreation ?? Promise.resolve();
+    if (previous.equals(settings)) return this.settingsTaken();
     this.currentSettings = settings;
     this.debug.apply(settings);
     // While a renderer is being built, it takes the latest settings once it is.
@@ -338,17 +344,29 @@ export class ImmersiveMap {
     const rebuild = resolveSettingsRebuild(renderer.settings, settings, planSettingsApplication(renderer.settings, settings, stylesPrepareAlike));
     switch (rebuild) {
       case "none":
-        return Promise.resolve();
+        break;
       case "live":
         renderer.applyLiveSettings(settings);
-        return Promise.resolve();
+        break;
       case "tiles":
         renderer.applyLiveSettings(settings);
-        renderer.rebuildTiles(settings);
-        return Promise.resolve();
+        void renderer.rebuildTiles(settings);
+        break;
       case "renderer":
         return this.recreateRenderer();
     }
+    return this.settingsTaken();
+  }
+
+  /**
+   * Settles once everything the settings so far asked to build is built,
+   * also what an earlier call asked for: the renderer, or its tile workers.
+   * A renderer built again meanwhile is waited for in its place.
+   */
+  private async settingsTaken(): Promise<void> {
+    if (this.recreation !== null) return this.recreation;
+    await this.renderer?.tilesRebuilt;
+    if (this.recreation !== null) await this.recreation;
   }
 
   /**

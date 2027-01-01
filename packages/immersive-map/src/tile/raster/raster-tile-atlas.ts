@@ -7,11 +7,18 @@
  * window of one shared atlas, a square grid of cells as large as the
  * largest texture, then copied from there into their textures.
  *
- * WebGPU caps a texture's side (`maxTextureDimension2D`, 8192 by default),
- * so the windows go in pages of at most that side, drawn and copied one
+ * A page's side is capped (`rasterAtlasMaximumSide`), so the windows go in
+ * pages of at most that side, drawn and copied one
  * after the other through the same atlas. The Swift engine draws one page
  * of any size: a frame within the cap gives the same single page here.
  */
+
+/**
+ * The atlas's largest side: what every WebGPU device has. A device may go
+ * to 16384, which a large still asks for, but an atlas of that side would
+ * hold four times the memory for a pass fewer.
+ */
+export const rasterAtlasMaximumSide = 8192;
 
 export interface RasterAtlasWindow {
   /** The index of the texture in the sizes asked for. */

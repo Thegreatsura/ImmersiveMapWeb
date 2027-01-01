@@ -43,6 +43,35 @@ test("a still capture settles the scene offscreen and returns a PNG of the confi
   expect(errors).toEqual([]);
 });
 
+test("a still wider than 8192 pixels is drawn, and one wider than the device draws is refused", async ({ page }) => {
+  const errors = collectErrors(page);
+  // The page's devices are given no more than 8192 once the test says so, as on a smaller GPU.
+  await page.addInitScript(() => {
+    const request = GPUAdapter.prototype.requestDevice;
+    GPUAdapter.prototype.requestDevice = function (this: GPUAdapter, descriptor?: GPUDeviceDescriptor) {
+      if (!(window as any).smallDevices) return request.call(this, descriptor);
+      return request.call(this, { ...descriptor, requiredLimits: { ...descriptor?.requiredLimits, maxTextureDimension2D: 8192 } });
+    };
+  });
+  await page.goto(`/?archive=${ARCHIVE}&lon=37.6175&lat=55.752&zoom=15&hud=0`);
+  await page.waitForFunction(() => (window as any).tileStats?.length >= 1, null, { timeout: 30_000 });
+  const largest = await page.evaluate(async () => (await navigator.gpu.requestAdapter())!.limits.maxTextureDimension2D);
+  const capture = () =>
+    page.evaluate(async () => {
+      try {
+        const blob: Blob = await (window as any).map.captureStill({ configuration: { width: 8200, height: 256, pixelsPerPoint: 1, settleTimeout: 10 } });
+        const bitmap = await createImageBitmap(blob);
+        return { width: bitmap.width, height: bitmap.height };
+      } catch (error) {
+        return { code: (error as { code?: string }).code, message: (error as Error).message };
+      }
+    });
+  if (largest >= 8200) expect(await capture()).toEqual({ width: 8200, height: 256 });
+  await page.evaluate(() => ((window as any).smallDevices = true));
+  expect(await capture()).toEqual({ code: "invalidConfiguration", message: expect.stringContaining("width must be at most 8192") });
+  expect(errors).toEqual([]);
+});
+
 test("a short tour exports to an MP4 the browser plays at the configured size", async ({ page }) => {
   // The fixture archive lacks a few tiles the tour's far rings ask for, so a
   // frame that wants them waits its readiness timeout, kept short here.

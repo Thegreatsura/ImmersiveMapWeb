@@ -42,6 +42,17 @@ describe("acquireGpuDevice", () => {
     expect(browser.options).toEqual([{ powerPreference: "high-performance" }, { powerPreference: "high-performance" }, { powerPreference: "high-performance" }, {}]);
   });
 
+  it("asks for the largest textures the adapter has, for a still past 8192 pixels", async () => {
+    let asked: GPUDeviceDescriptor | undefined;
+    const requestDevice = (descriptor: GPUDeviceDescriptor) => {
+      asked = descriptor;
+      return Promise.resolve({ lost: never });
+    };
+    const browser = gpu([() => Promise.resolve({ features: new Set(), limits: { maxTextureDimension2D: 16384 }, requestDevice })]);
+    await acquireGpuDevice(browser.gpu, [], async () => undefined);
+    expect(asked?.requiredLimits?.maxTextureDimension2D).toBe(16384);
+  });
+
   it("throws the browser's reason once the attempts are spent", async () => {
     const browser = gpu([() => Promise.reject(new Error("first")), () => Promise.reject(new Error("second"))]);
     await expect(acquireGpuDevice(browser.gpu, [10], async () => undefined)).rejects.toThrow("second");

@@ -1,7 +1,7 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
-import { type ImmersiveMapStillConfiguration, type ImmersiveMapStillOptions, immersiveMapStillConfiguration, validateStillConfiguration } from "../configuration/export-configuration.ts";
+import { ImmersiveMapInvalidConfigurationError, type ImmersiveMapStillConfiguration, type ImmersiveMapStillOptions, immersiveMapStillConfiguration, validateStillConfiguration } from "../configuration/export-configuration.ts";
 import { ImmersiveMapSettings, type ImmersiveMapSettingsSource } from "../configuration/immersive-map-settings.ts";
 import type { ImmersiveMapLayersController } from "../layers/immersive-map-layers-controller.ts";
 import type { ImmersiveMapPin } from "../pins/immersive-map-pin.ts";
@@ -155,22 +155,31 @@ async function captureSettledStill<Output>(
       pixelsPerPoint: configuration.pixelsPerPoint,
     });
   } catch (error) {
-    throw new ImmersiveMapStillCaptureError("resourcesUnavailable", (error as Error).message, { cause: error });
+    // The device draws no picture this large (`checkPictureFitsDevice`).
+    const code = error instanceof ImmersiveMapInvalidConfigurationError ? "invalidConfiguration" : "resourcesUnavailable";
+    throw new ImmersiveMapStillCaptureError(code, (error as Error).message, { cause: error });
   }
   try {
     await settle(session, configuration, signal);
     // The frame read back, drawn at a time that does not depend on how long
     // settling took, and once more so what the last pass staged is in it.
     session.sceneTime = ImmersiveMapStillRecorder.finalSceneTime;
+    // A frame the GPU refuses (no memory for a picture this large) is a
+    // blank canvas and nothing thrown: the device is asked about it.
+    const { device } = session.map;
+    device.pushErrorScope("out-of-memory");
+    device.pushErrorScope("validation");
     renderOrThrow(session);
     renderOrThrow(session);
     // Read in the task of the frame's submit, while the canvas holds it.
-    try {
-      return await read(session.map.canvas);
-    } catch (error) {
-      if (error instanceof ImmersiveMapStillCaptureError) throw error;
-      throw new ImmersiveMapStillCaptureError("imageCreationFailure", (error as Error).message, { cause: error });
+    const [picture, ...refusals] = await Promise.allSettled([read(session.map.canvas), device.popErrorScope(), device.popErrorScope()]);
+    for (const refusal of refusals) {
+      if (refusal.status === "fulfilled" && refusal.value !== null) throw new ImmersiveMapStillCaptureError("renderFrameFailure", refusal.value.message);
     }
+    if (picture.status === "fulfilled") return picture.value;
+    const error: unknown = picture.reason;
+    if (error instanceof ImmersiveMapStillCaptureError) throw error;
+    throw new ImmersiveMapStillCaptureError("imageCreationFailure", (error as Error).message, { cause: error });
   } finally {
     session.destroy();
     pins?.dispose();

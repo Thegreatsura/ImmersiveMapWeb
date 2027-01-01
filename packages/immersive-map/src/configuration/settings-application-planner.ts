@@ -26,8 +26,7 @@ export type ImmersiveMapSettingsChangeDomain =
   | "controls"
   | "buildingModels"
   | "tileGrid"
-  | "buildingTiles"
-  | "roadArchive";
+  | "buildingTiles";
 
 /** Every change domain, in the order declared. */
 export const settingsChangeDomains: readonly ImmersiveMapSettingsChangeDomain[] = Object.freeze([
@@ -46,7 +45,6 @@ export const settingsChangeDomains: readonly ImmersiveMapSettingsChangeDomain[] 
   "buildingModels",
   "tileGrid",
   "buildingTiles",
-  "roadArchive",
 ]);
 
 /**
@@ -294,12 +292,6 @@ export function planSettingsApplication(
     mark("buildingTiles", ["invalidateCaches", "rebuildPreparedData"]);
   } else if (differ(previous.buildingTiles, next.buildingTiles)) {
     mark("buildingTiles", ["liveApply"]);
-  }
-
-  // Another source of the roads, or the roads turned on or off, is another
-  // store of them, made in place. Their colours are read per frame.
-  if (differ(previous.roadArchive, next.roadArchive)) {
-    mark("roadArchive", ["liveApply"]);
   }
 
   return { changedDomains, actions, requiresRendererRecreation: actions.has("recreateRenderer") };

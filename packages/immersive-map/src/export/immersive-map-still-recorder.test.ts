@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import { describe, expect, test } from "vitest";
+import { checkPictureFitsDevice } from "../configuration/export-configuration.ts";
 import { ImmersiveMapStillCaptureError, type ImmersiveMapStillCaptureErrorCode } from "./immersive-map-export-errors.ts";
 import { ImmersiveMapStillRecorder } from "./immersive-map-still-recorder.ts";
 import { daySettings } from "../testing/day-settings.ts";
@@ -44,6 +45,13 @@ describe("ImmersiveMapStillRecorder", () => {
     const recorder = new ImmersiveMapStillRecorder();
     expect(await captureError(recorder, { settings: daySettings, configuration: { width: 375, height: 667 } })).toBe("webGPUUnavailable");
     expect(recorder.isCapturing).toBe(false);
+  });
+
+  test("a picture past the device's largest texture is refused, naming the side and the limit", () => {
+    const limits = { maxTextureDimension2D: 8192 };
+    expect(() => checkPictureFitsDevice({ width: 8192, height: 8192 }, limits)).not.toThrow();
+    expect(() => checkPictureFitsDevice({ width: 8193, height: 16 }, limits)).toThrow(/width must be at most 8192/);
+    expect(() => checkPictureFitsDevice({ width: 16, height: 8193 }, limits)).toThrow(/height must be at most 8192/);
   });
 
   test("the final frame is drawn past every settle pass", () => {

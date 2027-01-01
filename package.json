@@ -15,7 +15,7 @@
     "test:rust": "cargo test --workspace",
     "fixtures": "node scripts/fetch-fixtures.mjs && cargo run -q -p fixture-archive",
     "test": "vitest run",
-    "lint:rust": "cargo clippy --workspace --all-targets -- -D warnings && cargo clippy --target wasm32-unknown-unknown -p worker-wasm -p frame-wasm -p layer-wasm -p model-wasm -- -D warnings",
+    "lint:rust": "cargo clippy --workspace --all-targets -- -D warnings && cargo clippy --target wasm32-unknown-unknown -p worker-wasm -p frame-wasm -p layer-wasm -- -D warnings",
     "e2e": "playwright test",
     "check": "npm run typecheck && npm run check:core && npm run lint:rust && npm run test:rust && npm run test && npm run build:package",
     "check:core": "cargo run -q -p core-sync -- --check && node scripts/check-shaders.mjs",
