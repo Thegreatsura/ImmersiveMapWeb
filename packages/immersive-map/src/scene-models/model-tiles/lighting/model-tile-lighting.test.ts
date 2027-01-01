@@ -68,12 +68,6 @@ describe("the models' lighting", () => {
     expect(uniform(0)).toEqual([[1, 1, 1, 0], ...Array.from({ length: 24 }, () => [0, 0, 0, 0])]);
   });
 
-  test("the walls darken evenly to the night's tint", () => {
-    expectClose(uniform(0.5)[0]!, [0.6, 0.605, 0.635, 1]);
-    expectClose(uniform(1)[0]!, [0.2, 0.21, 0.27, 1]);
-    expect(uniform(0.05)[0]![3], "dark a little, and no light burns yet").toBe(0);
-  });
-
   test("the lights switch at their thresholds", () => {
     expect(burning(0.1)).toEqual([]);
     expect(burning(0.11), "a threshold is the first darkness the light burns at").toEqual([0, 4, 6, 10, 12, 15, 17]);

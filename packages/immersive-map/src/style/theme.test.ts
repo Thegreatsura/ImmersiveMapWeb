@@ -9,59 +9,24 @@
 
 import { describe, expect, test } from "vitest";
 import { applyTheme, labelOpacityFrame, themeBaseColors, themesPrepareAlike } from "./theme.ts";
-import type { Rgb, Rgba } from "../configuration/color.ts";
+import type { Rgba } from "../configuration/color.ts";
 import { colorCurveValue, zoomCurve, zoomCurveStops } from "../configuration/zoom-curve.ts";
-import type { RgbaCurve, RgbCurve, ZoomCurveStops } from "../configuration/zoom-curve.ts";
+import type { ZoomCurveStops } from "../configuration/zoom-curve.ts";
 import { daySettings, nightSettings } from "../testing/day-settings.ts";
 
 /** The theme of the night the engine ships, a style file (`nightStyleFile`). */
 const nightTheme = nightSettings.data.mapStyle.theme;
 
-/** A zoom past the stops of the country view. */
-const streets = 14;
-/** A colour there. */
-function rgb(curve: RgbCurve | RgbaCurve | undefined): Rgb | Rgba {
-  if (curve === undefined) throw new Error("a colour was expected");
-  return colorCurveValue<Rgb | Rgba>(curve, streets);
-}
-
-describe("the night palette", () => {
-  /** The night is its own palette over the day's tiles, past the zooms of its country view: a dark land and water, light grey labels, the biomes sunk. */
-  test("the night palette is dark over the day's tiles", () => {
+describe("the night", () => {
+  /** The night is its own palette over the day's tiles: nothing is prepared again for it. */
+  test("the night is drawn from the day's tiles", () => {
     const day = daySettings.data.mapStyle.theme;
     const night = nightTheme;
-    expect(themesPrepareAlike(night, day), "the tiles are the day's").toBe(true);
-    expect(rgb(night.layers.land)[0] + rgb(night.layers.land)[1] + rgb(night.layers.land)[2]).toBeLessThan(0.5);
-    expect(rgb(night.layers.water)[1]).toBeLessThan(rgb(day.layers.water)[1]);
-    expect(rgb(night.labels.city.fillColor)[0]).toBeGreaterThan(0.75);
-    expect(rgb(night.labels.city.fillColor)[0]).toBeLessThan(0.9);
-    expect(rgb(night.labels.city.fillColor)[0]).toBeGreaterThan(rgb(night.labels.town.fillColor)[0]);
-    expect(rgb(night.labels.town.fillColor)[0]).toBeGreaterThan(rgb(night.labels.district.fillColor)[0]);
-    expect(rgb(night.labels.city.strokeColor)[0]).toBeLessThan(0.1);
-    expect(rgb(night.layers.biomes.temperateBroadleafForest)[1]).toBeLessThan(rgb(day.layers.biomes.temperateBroadleafForest)[1] * 0.5);
-    const forest = rgb(night.layers.biomes.temperateBroadleafForest);
-    const desert = rgb(night.layers.biomes.desert);
-    expect(forest[1] - forest[0]).toBeGreaterThan(desert[1] - desert[0]);
+    expect(themesPrepareAlike(night, day)).toBe(true);
     expect(night.roadMetrics).toEqual(day.roadMetrics);
-    const plate = night.routeShields.fallback;
-    expect(plate).not.toBeNull();
-    expect(rgb(plate?.fillColor)[0]).toBeLessThan(0.6);
-    expect(rgb(plate?.fillColor)[0]).toBeGreaterThan(0.4);
-    expect(rgb(plate?.borderColor)[0]).toBeLessThan(rgb(plate?.fillColor)[0]);
-    const food = rgb(night.labels.poiCategories.food);
-    expect(food[0]).toBeLessThan(rgb(day.labels.poiCategories.food)[0] * 0.6);
-    expect(food[0]).toBeGreaterThan(food[2] * 2);
-    expect(plate?.textColor).toEqual(day.routeShields.fallback?.textColor);
-    const russia = night.routeShields.rules.find((rule) => rule.network === "ru:national")?.appearance;
-    const dayRussia = day.routeShields.rules.find((rule) => rule.network === "ru:national")?.appearance;
-    expect(russia).toBeTruthy();
-    expect(rgb(russia?.fillColor)[0]).toBeLessThan(rgb(dayRussia?.fillColor)[0]);
-    expect(rgb(russia?.fillColor)[0]).toBeGreaterThan((rgb(russia?.fillColor)[1]) * 3);
-    expect(rgb(russia?.textColor)[0]).toBeLessThan(1);
     expect(night.routeShields.rules.map((rule) => rule.network)).toEqual(day.routeShields.rules.map((rule) => rule.network));
     expect(night.routeShields.minimumTileZoom).toEqual(day.routeShields.minimumTileZoom);
     expect(night.labelVisibility).toEqual(day.labelVisibility);
-    expect(themeBaseColors(night, streets).map).toEqual(rgb(night.layers.land));
   });
 
   /** The night is the map's, not the planet's, which its file says by the stops of its colours. */

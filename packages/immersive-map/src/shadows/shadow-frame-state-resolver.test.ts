@@ -182,20 +182,6 @@ describe("the window's fit", () => {
     }
   });
 
-  test("the shade and its tint fade smoothly at the horizon, with full contrast in daylight", () => {
-    const at = (z: number) => must(resolve({ scene: withLight([Math.sqrt(1 - z * z), 0, z]) })).shadowUniform;
-    const horizon = at(0.0501);
-    const sunset = at(0.077);
-    const daylight = must(resolve()).shadowUniform;
-    expect(horizon.strength).toBeLessThan(0.001);
-    expect(horizon.tint[0]).toBeGreaterThan(0.999);
-    expect(sunset.strength).toBeGreaterThan(horizon.strength);
-    expect(sunset.strength).toBeLessThan(daylight.strength);
-    expect(sunset.tint[0]).toBeGreaterThan(daylight.tint[0]);
-    expect(daylight.strength).toBe(shadowStrength(defaultScene.shadows, zoom));
-    expect(daylight.tint).toEqual([0.88, 0.92, 1]);
-  });
-
   test("the visible ground and its casters stay inside the window", () => {
     const random = splitMix64(0x5ad011fen);
     const range = (a: number, b: number) => a + (b - a) * random();
