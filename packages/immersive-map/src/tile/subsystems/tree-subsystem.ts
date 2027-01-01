@@ -82,6 +82,9 @@ function drawTreeRanges(pass: GPURenderPassEncoder, ranges: readonly [number, nu
   }
 }
 
+/** How far under the trees' zoom their models are asked for, so that they have landed when the camera gets there. */
+const TREE_MODEL_LOAD_LEAD_ZOOM = 1.5;
+
 export class TreeSubsystem implements RenderSubsystem {
   readonly name = "Trees";
   readonly layers: readonly RenderLayer[] = ["groundShadowMask", "buildingExtrusion"];
@@ -128,6 +131,7 @@ export class TreeSubsystem implements RenderSubsystem {
     const zoom = context.planningZoom;
     this.zoom = zoom;
     const settings = this.treeSettings();
+    if (settings.isEnabled && renderSurfaceMode === "flat" && zoom >= settings.minimumZoom - TREE_MODEL_LOAD_LEAD_ZOOM) this.modelStore.start();
     const isRaised = settings.isEnabled && renderSurfaceMode === "flat" && zoom >= settings.minimumZoom;
     const drawn = isRaised ? treePlacements.filter((p) => treeInstances(p.resident.gpu) !== undefined) : [];
     this.rise.advance(

@@ -4,7 +4,7 @@
 // The trees by the land: the kinds a tile stands, and what a frame draws of
 // them (the Swift `TreeZonesTests` and `TreeRenderSubsystemTests`).
 
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import zonesDataURL from "../../../assets/tree_zones.imtz?url&inline";
 import acaciaDataURL from "../../../assets/tree_acacia.immtree?url&inline";
 import broadleafDataURL from "../../../assets/tree_broadleaf.immtree?url&inline";
@@ -25,7 +25,7 @@ import { quartersAll } from "../tile-quarters.ts";
 import type { Tile } from "../tile.ts";
 import { arenaSlots, type GpuTile } from "../store/tile-gpu.ts";
 import { TreeModelContents } from "./tree-model.ts";
-import type { TreeModelMesh, TreeModelStore } from "./tree-model-store.ts";
+import { type TreeModelMesh, TreeModelStore } from "./tree-model-store.ts";
 import { treeStands, TreeZones } from "./tree-zones.ts";
 import { TreeBrush } from "../../wasm/frame_wasm/frame_wasm.js";
 
@@ -81,8 +81,8 @@ function treeTile(device: GPUDevice, count: number): GpuTile {
 }
 
 /** Draws a tile's trees. `spriteScreenHeight` is 0 unless given, which keeps every tree its model. */
-function drawTrees(tile: Tile, options: { landed?: readonly TreeKind[]; zoom?: number; isEnabled?: boolean; spriteScreenHeight?: number; projectionDirection?: readonly [number, number, number] } = {}) {
-  const { landed = treeKinds, zoom = 17, isEnabled = true, spriteScreenHeight = 0 } = options;
+function drawTrees(tile: Tile, options: { start?: () => void; landed?: readonly TreeKind[]; zoom?: number; isEnabled?: boolean; spriteScreenHeight?: number; projectionDirection?: readonly [number, number, number] } = {}) {
+  const { start = () => undefined, landed = treeKinds, zoom = 17, isEnabled = true, spriteScreenHeight = 0 } = options;
   const { device, writes } = makeFakeDevice();
   const meshes = new Map<TreeKind, TreeModelMesh>(landed.map((kind) => [kind, { contents: TreeModelContents.read(models[kind].slice().buffer), buffer: device.createBuffer({ label: kind, size: 4, usage: 0 }), bytes: models[kind], brush: TreeBrush.plain(), brushTexture: device.createTexture({ label: kind, size: [1, 1], format: "r8unorm", usage: 0 }) }]));
   const pipelines = new StandingPipelines({ device, colorFormat: "bgra8unorm", depthStencilFormat: "depth24plus-stencil8", sampleCount: 4 }, device.createBindGroupLayout({ entries: [] }));
@@ -100,7 +100,7 @@ function drawTrees(tile: Tile, options: { landed?: readonly TreeKind[]; zoom?: n
     device,
     pipelines,
     frame,
-    { meshes, zones } as unknown as TreeModelStore,
+    { meshes, zones, start } as unknown as TreeModelStore,
     () => ({ ...daySettings.data.scene.trees, isEnabled, spriteScreenHeight }),
     () => 0,
     () => daySettings.data.scene.light,
@@ -180,5 +180,33 @@ describe("TreeSubsystem", () => {
   test("under zoom 14 or switched off there are none", () => {
     expect(drawTrees(moscow, { zoom: 13.9 }).world).toEqual([]);
     expect(drawTrees(moscow, { isEnabled: false }).shadows).toEqual([]);
+  });
+
+  test("the models are asked for a little under the trees' zoom, and never with the trees off", () => {
+    const starts = (options: Parameters<typeof drawTrees>[1]) => {
+      const start = vi.fn();
+      drawTrees(moscow, { ...options, start });
+      return start.mock.calls.length;
+    };
+    expect(starts({ zoom: 12 })).toBe(0);
+    expect(starts({ zoom: 12.5 })).toBe(1);
+    expect(starts({ zoom: 17, isEnabled: false })).toBe(0);
+  });
+});
+
+describe("TreeModelStore", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  test("fetches nothing until it is started, and once however often it is", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(null, { status: 404 }));
+    const store = new TreeModelStore(makeFakeDevice().device, () => undefined);
+    expect([fetch.mock.calls.length, store.pendingCount]).toEqual([0, 0]);
+    store.start();
+    store.start();
+    const files = 2 * treeKinds.length + 1;
+    expect([fetch.mock.calls.length, store.pendingCount]).toEqual([files, treeKinds.length + 1]);
+    await vi.waitFor(() => expect(store.pendingCount, "what failed is not waited for").toBe(0));
+    store.destroy();
   });
 });

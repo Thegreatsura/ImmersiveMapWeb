@@ -19,7 +19,7 @@ export interface ImmersiveMapTileGridRuntimeOptions {
   readonly pipeline: TileGridPipelineContext;
   /** The bold label atlas's glyphs, `undefined` when the map could not read them: the grid then shows its borders alone. */
   readonly atlas: () => TileGridAtlas | undefined;
-  /** The bold label atlas as the labels hold it, `undefined` on a map whose labels are off: the grid then loads its own. */
+  /** The bold label atlas as the labels hold it, `undefined` on a map whose labels are off or drawn with the system's glyphs: the grid then loads its own. */
   readonly labelAtlasTexture: () => GPUTexture | undefined;
   readonly settings: () => TileGridSettings;
   /** What the grid reads of the frame being drawn. */
@@ -89,7 +89,7 @@ export class ImmersiveMapTileGridRuntime implements TileGridSelectionSource {
     this.ownAtlasTexture?.destroy();
   }
 
-  /** The texts' font, the first time a text is to be drawn: the labels' own atlas, or one loaded for the grid on a map without labels. */
+  /** The texts' font, the first time a text is to be drawn: the labels' own atlas, or one loaded for the grid on a map whose labels hold none. */
   private provideAtlas(): void {
     const atlas = this.options.atlas();
     if (atlas === undefined || this.pipeline.hasAtlas) return;

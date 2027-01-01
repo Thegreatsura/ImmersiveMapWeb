@@ -118,8 +118,8 @@ export class LabelGpu {
   /** The atlas bind groups (group 2): the bold and thin fonts and the POI sprites. */
   readonly atlasGroups: Readonly<Record<LabelFontWeight | "poi", GPUBindGroup>>;
   private readonly textures: GPUTexture[];
-  /** The baked bold font's atlas, which the tile grid writes its texts from. */
-  readonly boldAtlas: GPUTexture;
+  /** The baked bold font's atlas, which the tile grid writes its texts from too. None where the text is the system's glyphs. */
+  readonly boldAtlas: GPUTexture | undefined;
   private readonly screenPipelines: Map<ScreenLabelPipeline, GPURenderPipeline>;
   private readonly surfacePipelines: Map<SurfaceLabelSurface, GPURenderPipeline>;
   private readonly frameUniform: GPUBuffer;
@@ -136,7 +136,7 @@ export class LabelGpu {
   private constructor(
     private readonly device: GPUDevice,
     layouts: { frame: GPUBindGroupLayout; texture: GPUBindGroupLayout; draw: GPUBindGroupLayout; scene: GPUBindGroupLayout },
-    textures: { bold: GPUTexture; thin: GPUTexture | undefined; poi: GPUTexture; system: GPUTexture | undefined },
+    textures: { text: { bold: GPUTexture; thin: GPUTexture } | { system: GPUTexture }; poi: GPUTexture },
     screenPipelines: Map<ScreenLabelPipeline, GPURenderPipeline>,
     surfacePipelines: Map<SurfaceLabelSurface, GPURenderPipeline>,
   ) {
@@ -148,18 +148,22 @@ export class LabelGpu {
     this.textureLayout = layouts.texture;
     this.drawLayout = layouts.draw;
     // The system's atlas is its owner's to destroy.
-    this.textures = [textures.bold, textures.thin, textures.poi].filter((texture) => texture !== undefined);
-    this.boldAtlas = textures.bold;
+    const { text, poi } = textures;
+    this.textures = "system" in text ? [poi] : [text.bold, text.thin, poi];
+    this.boldAtlas = "system" in text ? undefined : text.bold;
     this.screenPipelines = screenPipelines;
     this.surfacePipelines = surfacePipelines;
     const sampler = device.createSampler({ label: "label atlas", magFilter: "linear", minFilter: "linear" });
     const group = (texture: GPUTexture, label: string) =>
       device.createBindGroup({ label, layout: layouts.texture, entries: [{ binding: 0, resource: texture.createView() }, { binding: 1, resource: sampler }] });
-    const system = textures.system === undefined ? undefined : group(textures.system, "label glyph atlas");
+    const textGroups = (): Record<LabelFontWeight, GPUBindGroup> => {
+      if (!("system" in text)) return { bold: group(text.bold, "label atlas bold"), thin: group(text.thin, "label atlas thin") };
+      const system = group(text.system, "label glyph atlas");
+      return { bold: system, thin: system };
+    };
     this.atlasGroups = {
-      bold: system ?? group(textures.bold, "label atlas bold"),
-      thin: system ?? group(textures.thin ?? textures.bold, "label atlas thin"),
-      poi: group(textures.poi, "poi sprites"),
+      ...textGroups(),
+      poi: group(poi, "poi sprites"),
     };
     this.frameUniform = device.createBuffer({ label: "label frame", size: LABEL_FRAME_UNIFORM_BYTES, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.labelBuffer = this.storage("label records", 32 * 1024);
@@ -237,10 +241,17 @@ export class LabelGpu {
           multisample: { count: context.sampleCount },
         })
         .then((pipeline) => [name, pipeline]);
-    const [bold, thin, poi, screenPipelines, surfacePipelines] = await Promise.all([
-      loadLabelAtlasTexture(device, labelAtlasAssets.bold, "label atlas bold"),
-      // The thin atlas is the baked text's alone. The bold one is the tile grid's too.
-      system === undefined ? loadLabelAtlasTexture(device, labelAtlasAssets.thin, "label atlas thin") : undefined,
+    // The baked atlases are the baked text's: with the system's glyphs neither is loaded, and a tile grid loads the bold one itself.
+    const loadText = async () => {
+      if (system !== undefined) return { system: system.texture };
+      const [bold, thin] = await Promise.all([
+        loadLabelAtlasTexture(device, labelAtlasAssets.bold, "label atlas bold"),
+        loadLabelAtlasTexture(device, labelAtlasAssets.thin, "label atlas thin"),
+      ]);
+      return { bold, thin };
+    };
+    const [text, poi, screenPipelines, surfacePipelines] = await Promise.all([
+      loadText(),
       loadLabelAtlasTexture(device, labelAtlasAssets.poi, "poi sprites"),
       Promise.all([
         screen("text", "labelVertex", "labelTextFragment"),
@@ -250,7 +261,7 @@ export class LabelGpu {
       ]),
       Promise.all([surface("flat", "surfaceLabelFlatVertex"), surface("sphere", "surfaceLabelSphereVertex"), surface("morph", "surfaceLabelMorphVertex")]),
     ]);
-    return new LabelGpu(device, { frame, texture, draw: context.drawLayout, scene }, { bold, thin, poi, system: system?.texture }, new Map(screenPipelines), new Map(surfacePipelines));
+    return new LabelGpu(device, { frame, texture, draw: context.drawLayout, scene }, { text, poi }, new Map(screenPipelines), new Map(surfacePipelines));
   }
 
   screenPipeline(name: ScreenLabelPipeline): GPURenderPipeline {

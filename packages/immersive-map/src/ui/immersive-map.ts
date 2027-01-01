@@ -277,7 +277,7 @@ export interface TileLoadedEvent {
 /** The label atlases, whose code points the parser keeps the names to. */
 const labelAtlasURLs = [new URL("../../assets/atlas.json", import.meta.url).href, new URL("../../assets/atlas_thin.json", import.meta.url).href];
 
-/** What the main thread reads of the label atlases' metrics: the code points they carry, and each weight's atlas texels per em. */
+/** What the main thread reads of the label atlases' metrics, for a map whose text is baked: the code points they carry, and each weight's atlas texels per em. */
 interface LabelAtlasMetrics {
   readonly glyphs: number[];
   readonly emTexels: { readonly bold: number; readonly thin: number };
@@ -285,14 +285,14 @@ interface LabelAtlasMetrics {
   readonly tileGrid: TileGridAtlas;
 }
 
+async function fetchLabelAtlas(url: string): Promise<LabelAtlasGlyphs & TileGridAtlasSource> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`ImmersiveMap could not load its label atlas ${url}: HTTP ${response.status}`);
+  return (await response.json()) as LabelAtlasGlyphs & TileGridAtlasSource;
+}
+
 async function fetchLabelAtlasMetrics(): Promise<LabelAtlasMetrics> {
-  const [bold, thin] = await Promise.all(
-    labelAtlasURLs.map(async (url) => {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`ImmersiveMap could not load its label atlas ${url}: HTTP ${response.status}`);
-      return (await response.json()) as LabelAtlasGlyphs & TileGridAtlasSource;
-    }),
-  );
+  const [bold, thin] = await Promise.all(labelAtlasURLs.map(fetchLabelAtlas));
   return { glyphs: labelAtlasGlyphs([bold!, thin!]), emTexels: { bold: bold!.atlas.size, thin: thin!.atlas.size }, tileGrid: makeTileGridAtlas(bold!) };
 }
 
@@ -495,6 +495,7 @@ export class ImmersiveMapRenderer {
   /** The tiles whose buffers are destroyed: one that went while its glyphs were drawn has nothing to place. */
   private readonly goneTiles = new WeakSet<MapTile>();
   private tileGridAtlas: TileGridAtlas | undefined;
+  private tileGridAtlasLoading = false;
   private readonly pinSelection: PinSelection;
   private readonly pinTapListeners = new Set<(event: ImmersiveMapPinTapEvent) => void>();
   private readonly sceneModelTapListeners = new Set<(event: ImmersiveMapSceneModelTapEvent) => void>();
@@ -568,7 +569,9 @@ export class ImmersiveMapRenderer {
     if (options.url !== undefined) settings = settings.tileArchive(options.url, settings.tiles.network.tileRequestHeaders);
     // The coverage plans by the archive's depth as last read (the Swift `resolvingArchiveDepth`).
     settings = settings.resolvingArchiveDepth(tileSourceDepth(settings.tiles.network, location.href, new TileArchiveDepths()));
-    const atlasMetricsLoading = fetchLabelAtlasMetrics();
+    const drawsSystemGlyphs = settings.data.labels.isPrepared && resolvedLabelGlyphs(settings.data.labels.glyphs) === "system";
+    // The baked text's alone: a parser that sets the names with the system's glyphs reads no list of them.
+    const atlasMetricsLoading = settings.data.labels.isPrepared && !drawsSystemGlyphs ? fetchLabelAtlasMetrics() : Promise.resolve(undefined);
     // An export's map shares the disk cache of the map on screen and never
     // clears it, and a renderer built again for new settings is no launch.
     const cacheCleared =
@@ -576,7 +579,7 @@ export class ImmersiveMapRenderer {
         ? Promise.all([clearPreparedTileDatabase(), clearPreparedTileDatabase(buildingTileDatabaseName)]).then(() => undefined)
         : Promise.resolve();
     // The workers open the cache with their setup, so after it is cleared.
-    const glyphsLoading = Promise.all([atlasMetricsLoading, cacheCleared]).then(([metrics]) => metrics.glyphs);
+    const glyphsLoading = Promise.all([atlasMetricsLoading, cacheCleared]).then(([metrics]) => metrics?.glyphs ?? []);
     const workers = makeWorkerPipeline(settings, glyphsLoading, options.workers ?? defaultWorkerCount());
     // The pins' shape (the bubble's field, or a mask's picture) loads with the rest.
     const pinShapeLoading = loadPinShapeResource(settings.pins);
@@ -597,7 +600,7 @@ export class ImmersiveMapRenderer {
       const standingPipelines = new StandingPipelines(pipelineContext, pipelines.drawLayout);
       const rasterPipeline = RasterTilePipeline.start(pipelineContext, pipelines, settings.tiles.rasterization, gpu.capabilities.clipDistances);
       // The atlas the system's glyphs are drawn into as the map shows them, none with the baked glyphs.
-      glyphAtlas = settings.data.labels.isPrepared && resolvedLabelGlyphs(settings.data.labels.glyphs) === "system" ? new SystemGlyphAtlas(gpu.device) : undefined;
+      glyphAtlas = drawsSystemGlyphs ? new SystemGlyphAtlas(gpu.device) : undefined;
       // The labels' atlases and pipelines, none with the labels off.
       labelGpuLoading = settings.data.labels.isPrepared
         ? LabelGpu.create({
@@ -650,7 +653,7 @@ export class ImmersiveMapRenderer {
     private readonly glyphs: Promise<readonly number[]>,
     labelGpuLoading: Promise<LabelGpu> | undefined,
     tilesReady: Promise<unknown>,
-    atlasMetricsLoading: Promise<LabelAtlasMetrics>,
+    atlasMetricsLoading: Promise<LabelAtlasMetrics | undefined>,
     pinsLoading: Promise<PinResources>,
     /** The atlas of the system's glyphs, where the names are drawn with them. */
     private readonly glyphAtlas: SystemGlyphAtlas | undefined,
@@ -848,8 +851,11 @@ export class ImmersiveMapRenderer {
     // The glyphs' metrics first: the names are laid out by them, and the tile grid's texts.
     const metricsRead = atlasMetricsLoading.then((metrics) => {
       // The names' glyphs are the system's atlas's where the map draws with it.
-      this.atlasEmTexels = this.glyphAtlas === undefined ? metrics.emTexels : { bold: SYSTEM_GLYPH_EM_TEXELS, thin: SYSTEM_GLYPH_EM_TEXELS };
-      this.tileGridAtlas = metrics.tileGrid;
+      if (this.glyphAtlas !== undefined) this.atlasEmTexels = { bold: SYSTEM_GLYPH_EM_TEXELS, thin: SYSTEM_GLYPH_EM_TEXELS };
+      if (metrics !== undefined) {
+        this.atlasEmTexels = metrics.emTexels;
+        this.tileGridAtlas = metrics.tileGrid;
+      } else if (this.tileGrid !== null) this.loadTileGridAtlas();
       if (!this.destroyed) this.loop.requestFrame("externalStateChanged");
     });
     const labelsAttached = labelGpuLoading === undefined ? undefined : Promise.all([labelGpuLoading, metricsRead]).then(([labelGpu]) => this.attachLabels(labelGpu));
@@ -1406,7 +1412,24 @@ export class ImmersiveMapRenderer {
   }
 
   set tileGrid(controller: ImmersiveMapTileGridController | null) {
-    if (this.offscreen === undefined) this.tileGridRuntime.attach(controller);
+    if (this.offscreen !== undefined) return;
+    this.tileGridRuntime.attach(controller);
+    if (controller !== null) this.loadTileGridAtlas();
+  }
+
+  /** Reads the glyphs the tile grid writes its texts with, once, on a map whose labels did not bring them. Until then the grid shows its borders alone. */
+  private loadTileGridAtlas(): void {
+    if (this.tileGridAtlas !== undefined || this.tileGridAtlasLoading) return;
+    this.tileGridAtlasLoading = true;
+    fetchLabelAtlas(labelAtlasURLs[0]!)
+      .then((bold) => {
+        this.tileGridAtlas ??= makeTileGridAtlas(bold);
+        if (!this.destroyed) this.loop.requestFrame("externalStateChanged");
+      })
+      .catch((error: unknown) => {
+        this.tileGridAtlasLoading = false;
+        if (!this.destroyed) console.error(String(error));
+      });
   }
 
   /**
@@ -1897,7 +1920,7 @@ export class ImmersiveMapRenderer {
         requestedTiles: placement.requestedTilesCount,
         pendingTerrainTiles: relief?.state.pendingTerrainTileCount ?? 0,
         pendingLayerMeshes: this.layerRuntime.subsystem.pendingCount,
-        pendingSceneModelMeshes: this.models.pendingCount + this.roads.pendingCount,
+        pendingSceneModelMeshes: this.models.pendingCount + this.roads.pendingCount + this.treeModels.pendingCount,
         pendingBuildingTiles: this.buildings.pendingCount,
         pendingPostProcessing: this.postProcessing.isLoading,
         labelFadeActive: this.labelPrepare?.hasActiveFadeAnimations ?? false,
