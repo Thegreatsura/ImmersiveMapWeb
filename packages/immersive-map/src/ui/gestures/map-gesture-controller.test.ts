@@ -380,37 +380,22 @@ describe("MapGestureController", () => {
     expect(map.cameraRuntime.currentCameraState()!.pitch).toBeCloseTo(expected, 2);
   });
 
-  test("a mouse turn eases over the uneven steps of the pointer and loses none of them", () => {
+  test("a mouse turn follows the pointer at once, every step of it, and ends where the pointer does", () => {
     const map = makeMap();
     const mouse = { pointerType: "mouse", button: 2 };
+    const bearing = () => map.cameraRuntime.currentCameraState()!.bearing;
     map.pointer("pointerdown", 7, 50, 100, mouse);
-    // A steady hand as a mouse reports it: the step per frame wanders.
-    const steps = [10, 12, 9, 13, 10, 8, 12, 10, 11, 9, 13, 10];
     let x = 50;
-    let time = 101;
-    const speeds: number[] = [];
-    let last = map.cameraRuntime.currentCameraState()!.bearing;
-    for (const step of [...steps, ...steps, ...steps]) {
+    for (const step of [10, 12, 9, 13, 10, 8]) {
       x += step;
       map.pointer("pointermove", 7, x, 100, mouse);
-      time += 1 / 60;
-      map.cameraAnimationRuntime.advanceAnimationsIfNeeded(time);
-      const bearing = map.cameraRuntime.currentCameraState()!.bearing;
-      speeds.push(bearing - last);
-      last = bearing;
+      // No frame goes by: nothing is left for an easing to catch up with.
+      expect(bearing()).toBeCloseTo(((x - 50) / width) * Math.PI, 6);
     }
-    // Once the follow has caught up with the drag's speed, the camera's step
-    // per frame wanders far less than the pointer's (which spans 8 to 13).
-    const settled = speeds.slice(18);
-    const mean = settled.reduce((sum, v) => sum + v, 0) / settled.length;
-    const worst = Math.max(...settled.map((v) => Math.abs(v - mean) / mean));
-    expect(worst).toBeLessThan(0.12);
     map.pointer("pointerup", 7, x, 100, mouse);
-    for (let frame = 0; frame < 120; frame++) {
-      time += 1 / 60;
-      map.cameraAnimationRuntime.advanceAnimationsIfNeeded(time);
-    }
-    expect(map.cameraRuntime.currentCameraState()!.bearing).toBeCloseTo(((x - 50) / width) * Math.PI, 3);
+    const released = bearing();
+    for (let frame = 1; frame <= 120; frame++) map.cameraAnimationRuntime.advanceAnimationsIfNeeded(101 + frame / 60);
+    expect(bearing()).toBeCloseTo(released, 6);
   });
 
   test("a right-button or Alt mouse drag tilts and rotates", () => {

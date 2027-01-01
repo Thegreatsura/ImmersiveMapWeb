@@ -18,7 +18,7 @@ import { daySettings } from "../../testing/day-settings.ts";
 import { makeFakeDevice, makeFakePass } from "../../testing/fake-gpu.ts";
 import type { PlaceTile } from "../placement/place-tile.ts";
 import type { FlatResidentTile } from "../drawers/flat-map-surface-drawer.ts";
-import { StandingPipelines, TREE_TILE_SLOT_BYTES, TreeTileUniformLayout } from "../pipelines/standing-pipelines.ts";
+import { StandingPipelines, TREE_TILE_SLOT_BYTES, TreeFrameUniformLayout, TreeTileUniformLayout } from "../pipelines/standing-pipelines.ts";
 import type { StandingFrame, StandingFrameState } from "../subsystems/standing-frame.ts";
 import { TreeSubsystem } from "../subsystems/tree-subsystem.ts";
 import { quartersAll } from "../tile-quarters.ts";
@@ -93,7 +93,7 @@ function drawTrees(tile: Tile, options: { start?: () => void; landed?: readonly 
   const theme = daySettings.data.mapStyle.theme;
   const frame = {
     bindGroup: () => ({}),
-    treeFrameBuffer: { label: "frame" },
+    treeFrameBuffer: device.createBuffer({ label: "frame", size: TreeFrameUniformLayout.byteLength, usage: 0 }),
     shadows: { resolvedFrameState: options.projectionDirection && { projectionDirection: options.projectionDirection } },
   } as unknown as StandingFrame;
   const trees = new TreeSubsystem(

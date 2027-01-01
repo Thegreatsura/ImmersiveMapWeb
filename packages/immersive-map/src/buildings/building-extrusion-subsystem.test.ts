@@ -84,15 +84,17 @@ function makeScene(tiles: readonly Tile[], options: Partial<ExtrusionSettings> =
     change: (next: Partial<ExtrusionSettings>) => void (extrusion = { ...extrusion, ...next }),
     /** One frame looking at `visibleTiles`. */
     update(visibleTiles: VisibleTile[], planningZoom: number, timeSeconds: number, renderSurfaceMode: ViewMode = "flat"): void {
-      // A camera that sees the whole of the tiles from straight above.
+      // A camera that sees the whole of the tiles from straight above, its depth going with the height: the closer tiles are chosen by the ground in view, which takes a matrix with an inverse.
       const { tile } = visibleTiles[0]!;
-      const [x, y, size] = ImmersiveMapProjection.flatTileOriginAndSize(tile.x, tile.y, tile.z, 0, [0, 0], 1);
+      // A tile is a unit wide: a map a unit wide leaves it narrower than the core tells two points apart.
+      const renderMapSize = 2 ** tile.z;
+      const [x, y, size] = ImmersiveMapProjection.flatTileOriginAndSize(tile.x, tile.y, tile.z, 0, [0, 0], renderMapSize);
       // The point looked at, the world's origin, is the tile's middle.
-      const pan = [-2 * (x + size / 2), 2 * (y + size / 2)] as const;
-      const projectionView = new Float64Array([1 / size, 0, 0, 0, 0, 1 / size, 0, 0, 0, 0, 0, 0, 0, 0, 0.5, 1]);
+      const pan = [(-2 * (x + size / 2)) / renderMapSize, (2 * (y + size / 2)) / renderMapSize] as const;
+      const projectionView = new Float64Array([1 / size, 0, 0, 0, 0, 1 / size, 0, 0, 0, 0, -0.5 / size, 0, 0, 0, 0.5, 1]);
       const ground = visibleTiles.map((placeIn) => makePlaceTile({ tile: placeIn.tile, gpu: {} as GpuTile, buildings: loaded.get(tileKey(placeIn.tile)) }, placeIn));
       const besideBuildings = beside.map((at) => ({ placeIn: { tile: at, worldWrap: 0 }, cells: allCells, tile: loaded.get(tileKey(at))! }));
-      state = { tileZoomLevel: tile.z, groundPlacements: ground, placementVersion: ++placementVersion, besideBuildings, treePlacements: [], renderSurfaceMode, flatRenderState: { pan, renderMapSize: 1 }, cameraEye: [0, 0, size], timeSeconds, projectionView };
+      state = { tileZoomLevel: tile.z, groundPlacements: ground, placementVersion: ++placementVersion, besideBuildings, treePlacements: [], renderSurfaceMode, flatRenderState: { pan, renderMapSize }, cameraEye: [0, 0, size], timeSeconds, projectionView };
       subsystem.update({ ...context, planningZoom });
     },
     draw(layer: "buildingExtrusion" | "shadowCasters" | "farShadowCasters" = "buildingExtrusion") {
