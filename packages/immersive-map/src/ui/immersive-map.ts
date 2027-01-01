@@ -65,6 +65,7 @@ import { type Tile, tileKey } from "../tile/tile.ts";
 import { FrameVisibilityResolver } from "../tile/visibility/frame-visibility-resolver.ts";
 import { TileCoverageZoomPolicy } from "../tile/visibility/tile-coverage-zoom-policy.ts";
 import { type DownloadHandle, WorkerTilePipeline } from "../worker/pool.ts";
+import { sharedWorkerWasmModule } from "../worker/worker-wasm.ts";
 import type { PreparedTilePayload, WorkerSetup } from "../worker/protocol.ts";
 import { ImmersiveMapCameraController } from "./camera/immersive-map-camera-controller.ts";
 import { createImmersiveMapCameraRuntimes, type ImmersiveMapCameraRuntimes } from "./camera/immersive-map-camera-runtimes.ts";
@@ -2279,5 +2280,6 @@ function makeWorkerPipeline(settings: ImmersiveMapSettings, glyphs: readonly num
     },
     glyphs instanceof Promise ? glyphs.then(setup) : setup(glyphs),
     count,
+    sharedWorkerWasmModule(),
   );
 }

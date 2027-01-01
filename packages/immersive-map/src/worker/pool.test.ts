@@ -4,7 +4,6 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { WorkerTilePipeline } from "./pool.ts";
 import type { ToWorker, WorkerArchives, WorkerSetup } from "./protocol.ts";
-import { resetSharedWorkerWasmModuleForTests, sharedWorkerWasmModule } from "./worker-wasm.ts";
 
 /** A worker whose script `behaviour` says: loads and answers `init`, does not load, or throws as it starts. */
 class FakeWorker extends EventTarget {
@@ -29,16 +28,17 @@ class FakeWorker extends EventTarget {
 const archives: WorkerArchives = { archive: new Blob([]), requestHeaders: {}, overviewEnabled: false, overviewURL: "", cacheEnabled: false };
 const setup: WorkerSetup = { cache: undefined, parse: {}, glyphs: "baked" };
 const tile = { x: 0, y: 0, z: 0 };
+/** The smallest module there is: the magic and the version. */
+const wasmModule = new WebAssembly.Module(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
 
-function pipeline(behaviour: typeof FakeWorker.behaviour, workerSetup: WorkerSetup | Promise<WorkerSetup> = setup): WorkerTilePipeline {
+function pipeline(behaviour: typeof FakeWorker.behaviour, workerSetup: WorkerSetup | Promise<WorkerSetup> = setup, module: Promise<WebAssembly.Module> = Promise.resolve(wasmModule)): WorkerTilePipeline {
   FakeWorker.behaviour = behaviour;
   FakeWorker.made = [];
   vi.stubGlobal("Worker", FakeWorker);
-  return new WorkerTilePipeline(archives, workerSetup, 2);
+  return new WorkerTilePipeline(archives, workerSetup, 2, module);
 }
 
 afterEach(() => {
-  resetSharedWorkerWasmModuleForTests();
   vi.unstubAllGlobals();
 });
 
@@ -142,83 +142,27 @@ describe("WorkerTilePipeline", () => {
     expect(worker.posted.at(-1)).toMatchObject({ type: "building", tile, held: { sourceETag: '"t1"' } });
   });
 
-  test("shares one compiled WebAssembly.Module across every worker and posts start before init", async () => {
-    // Minimal valid empty Wasm module binary: magic (\0asm) + version (1).
-    const emptyWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
-    const compiled = await WebAssembly.compile(emptyWasm);
-    let resolveWasm!: (value: WebAssembly.Module | undefined) => void;
-    const wasmPromise = new Promise<WebAssembly.Module | undefined>((resolve) => (resolveWasm = resolve));
-
-    FakeWorker.behaviour = "ready";
-    FakeWorker.made = [];
-    vi.stubGlobal("Worker", FakeWorker);
-    const workers = new WorkerTilePipeline(archives, setup, 3, wasmPromise);
+  test("every worker starts on the one module, once it is compiled", async () => {
+    let compiled!: (module: WebAssembly.Module) => void;
+    const workers = pipeline("ready", setup, new Promise((resolve) => (compiled = resolve)));
     await Promise.resolve();
-    // Workers wait for the shared module before receiving start/init.
-    expect(FakeWorker.made.map((made) => made.posted)).toEqual([[], [], []]);
-
-    resolveWasm(compiled);
-    await expect(workers.ready).resolves.toBeUndefined();
-    expect(FakeWorker.made.map((made) => made.posted.map((message) => message.type))).toEqual([
-      ["start", "init"],
-      ["start", "init"],
-      ["start", "init"],
-    ]);
+    expect(FakeWorker.made.map((made) => made.posted)).toEqual([[], []]);
+    compiled(wasmModule);
+    await workers.ready;
     for (const made of FakeWorker.made) {
-      const startMsg = made.posted[0];
-      expect(startMsg?.type === "start" && startMsg.wasmModule).toBe(compiled);
+      expect(made.posted.map((message) => message.type)).toEqual(["start", "init"]);
+      expect((made.posted[0] as Extract<ToWorker, { type: "start" }>).wasmModule).toBe(wasmModule);
     }
   });
 
-  test("falls back to URL-based worker startup when shared Wasm precompilation resolves undefined", async () => {
-    FakeWorker.behaviour = "ready";
-    FakeWorker.made = [];
-    vi.stubGlobal("Worker", FakeWorker);
-    const workers = new WorkerTilePipeline(archives, setup, 2, Promise.resolve(undefined));
-    await expect(workers.ready).resolves.toBeUndefined();
-    for (const made of FakeWorker.made) {
-      const startMsg = made.posted[0];
-      expect(startMsg?.type).toBe("start");
-      expect(startMsg?.type === "start" && "wasmModule" in startMsg).toBe(false);
-    }
-  });
-
-  test("sharedWorkerWasmModule fetches once across calls and retries after failure", async () => {
-    const emptyWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
-    const url = new URL("https://example.com/worker_wasm_bg.wasm");
-    let attempts = 0;
-    const fetcher = (async () => {
-      attempts += 1;
-      if (attempts === 1) return new Response(null, { status: 503 });
-      return new Response(emptyWasm, { status: 200, headers: { "content-type": "application/octet-stream" } });
-    }) as typeof fetch;
-
-    // Attempt 1 fails -> resolves undefined and clears cache.
-    await expect(sharedWorkerWasmModule(url, fetcher)).resolves.toBeUndefined();
-    expect(attempts).toBe(1);
-
-    // Attempt 2 succeeds and is shared across concurrent/subsequent callers.
-    const first = sharedWorkerWasmModule(url, fetcher);
-    const second = sharedWorkerWasmModule(url, fetcher);
-    expect(first).toBe(second);
-    const mod = await first;
-    expect(mod).toBeInstanceOf(WebAssembly.Module);
-    expect(attempts).toBe(2);
-  });
-
-  test("sharedWorkerWasmModule resolves relative bundler URL wrappers against location.href", async () => {
-    const emptyWasm = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]);
-    vi.stubGlobal("location", { href: "https://everycitymap.com/studio/shanghai" });
-    // Simulates Turbopack's RelativeURL wrapper which has no `.protocol` property.
-    const relativeWrapper = { toString: () => "/_next/static/media/worker_wasm_bg.wasm" } as unknown as URL;
-    const requested: string[] = [];
-    const fetcher = (async (input: RequestInfo | URL) => {
-      requested.push(String(input));
-      return new Response(emptyWasm, { status: 200, headers: { "content-type": "application/octet-stream" } });
-    }) as typeof fetch;
-
-    const mod = await sharedWorkerWasmModule(relativeWrapper, fetcher);
-    expect(mod).toBeInstanceOf(WebAssembly.Module);
-    expect(requested).toEqual(["https://everycitymap.com/_next/static/media/worker_wasm_bg.wasm"]);
+  test("a module that does not load rejects ready and every tile, the ones on their way too", async () => {
+    let fail!: (error: Error) => void;
+    const workers = pipeline("ready", setup, new Promise((_, reject) => (fail = reject)));
+    const signal = new AbortController().signal;
+    const onTheWay = workers.download(tile, signal);
+    fail(new Error("HTTP 404"));
+    await expect(workers.ready).rejects.toThrow("HTTP 404");
+    await expect(onTheWay).rejects.toThrow("HTTP 404");
+    await expect(workers.download(tile, signal)).rejects.toThrow("HTTP 404");
   });
 });

@@ -5,7 +5,7 @@
  * The tile workers as the loader's pipeline: each stage of `TileLoader` is a
  * message to a worker, and the materialize (the GPU upload into the render
  * store) runs here, on the main thread, as the stage's answer arrives. Each
- * worker has its own instance of the one Wasm module compiled here
+ * worker has its own instance of the one Wasm module they share
  * (`worker-wasm.ts`; no shared memory, so no cross-origin isolation is asked
  * of the host page). A tile always goes to the worker of
  * its 8x8 block: its download's bytes stay in that worker for its parse, and
@@ -39,7 +39,6 @@ import { ArchiveFailure } from "../tile/loading/archive-client.ts";
 import { ArchiveDirectoryCache } from "../tile/loading/archive-directory-cache.ts";
 import type { FromWorker, PreparedTilePayload, ToWorker, WorkerArchives, WorkerSetup } from "./protocol.ts";
 import { workerFailure } from "./worker-failure.ts";
-import { sharedWorkerWasmModule } from "./worker-wasm.ts";
 
 export interface DownloadHandle {
   worker: number;
@@ -85,7 +84,7 @@ export class WorkerTilePipeline implements TileLoadPipeline<DownloadHandle> {
     private readonly archives: WorkerArchives,
     setup: WorkerSetup | Promise<WorkerSetup>,
     size: number,
-    compiled: Promise<WebAssembly.Module | undefined> | undefined = sharedWorkerWasmModule(),
+    wasmModule: Promise<WebAssembly.Module>,
   ) {
     this.hasPreparedDiskCache = archives.cacheEnabled;
     if (typeof archives.archive === "string") this.directories.warm(archives.archive, archives.requestHeaders);
@@ -127,11 +126,17 @@ export class WorkerTilePipeline implements TileLoadPipeline<DownloadHandle> {
       );
       this.workers.push(worker);
     }
-    const start = (module?: WebAssembly.Module): void => {
-      for (const worker of this.workers) worker.postMessage({ type: "start", archives, ...(module === undefined ? {} : { wasmModule: module }) } satisfies ToWorker);
-    };
     // The `init` follows the `start`, and what the map asks for meanwhile waits in the worker for both.
-    const started = compiled === undefined ? start() : compiled.then(start);
+    const started = wasmModule.then(
+      (module) => {
+        for (const worker of this.workers) worker.postMessage({ type: "start", archives, wasmModule: module } satisfies ToWorker);
+      },
+      (error: Error) => {
+        // No worker starts without it: the map is not built (ready rejects), and its tiles fail.
+        for (let index = 0; index < size; index++) this.fail(index, error);
+        throw error;
+      },
+    );
     const configured = Promise.all([started, setup]).then(([, resolved]) => {
       for (const worker of this.workers) worker.postMessage({ type: "init", setup: resolved } satisfies ToWorker);
     });
