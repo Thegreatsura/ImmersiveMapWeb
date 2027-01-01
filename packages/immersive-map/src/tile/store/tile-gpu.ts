@@ -13,6 +13,7 @@
  */
 
 import { type RoadPassRole, type RoadStructureKind, roadPassRoleDrawOrder, roadStructureDrawOrder } from "../drawers/depth-rank.ts";
+import { type GpuLabelRun, readLabelRuns } from "./label-runs.ts";
 import { labelVertexLayout, type TileLabelsMeta } from "./prepared-labels.ts";
 
 export type GeometryLayerId = { kind: "ground" } | { kind: "road"; structure: RoadStructureKind; role: RoadPassRole } | { kind: "bridgeOverlay" };
@@ -157,12 +158,19 @@ export interface GpuLabelVertexSpan {
  * `RoadLabels` and `SurfaceLabels` views): each run in the order of its
  * style in `TileArenaMeta.labels`.
  */
-export interface GpuTileLabels {
+export interface TileLabelSpans {
   readonly glyphRuns: readonly GpuLabelVertexSpan[];
   readonly poiIconRuns: readonly GpuLabelVertexSpan[];
   readonly routeShieldRuns: readonly GpuLabelVertexSpan[];
   readonly roadGlyphs: GpuLabelVertexSpan;
   readonly surfaceGlyphs: GpuLabelVertexSpan;
+}
+
+/** The label slots of a tile on the GPU, the screen labels' runs ready to be cut to a head of the labels (`labelHeadRuns`). */
+export interface GpuTileLabels extends TileLabelSpans {
+  readonly glyphRuns: readonly GpuLabelRun[];
+  readonly poiIconRuns: readonly GpuLabelRun[];
+  readonly routeShieldRuns: readonly GpuLabelRun[];
 }
 
 export interface GpuTile {
@@ -216,7 +224,7 @@ function readRoadStyles(arena: ArrayBuffer, styles: ArenaSpan, fades: ArenaSpan,
  * the surface glyphs. The metadata of a cached tile is
  * untrusted input like its span table (the Swift `MetalTileFactory`).
  */
-export function readLabelSpans(meta: TileArenaMeta): GpuTileLabels {
+export function readLabelSpans(meta: TileArenaMeta): TileLabelSpans {
   const slots = arenaSlots(meta.textRunCounts);
   const view = (index: number): GpuLabelVertexSpan => {
     const span = meta.spans[index]!;
@@ -265,7 +273,7 @@ export function createGpuTile(device: GPUDevice, stylesLayout: GPUBindGroupLayou
   for (const span of meta.spans) {
     if (span.byteOffset % ARENA_SPAN_ALIGNMENT !== 0 || span.byteOffset + span.byteCount > arena.byteLength) throw new Error("arena span out of bounds");
   }
-  const labels = readLabelSpans(meta);
+  const labels = readLabelRuns(arena, readLabelSpans(meta));
   const size = Math.max(16, Math.ceil(arena.byteLength / 4) * 4);
   const buffer = device.createBuffer({
     label: "tile arena",

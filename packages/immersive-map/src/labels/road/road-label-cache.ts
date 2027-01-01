@@ -23,7 +23,7 @@ import { StableFNV1aHasher } from "../../utils/fnv1a.ts";
 import type { LabelSourceTile } from "../base/base-label-cache.ts";
 import { type BaseLabelSourceEntry, ownerKeyString, sourcePriorityRank } from "../base/base-label-source-entry.ts";
 import { keyHalves } from "../collisions/base-label-rank.ts";
-import { type LabelBlockMove, LabelWorkingSetChange } from "../common/label-working-set-change.ts";
+import { type LabelBlockMove, type LabelRun, LabelWorkingSetChange } from "../common/label-working-set-change.ts";
 import { type RoadLabelGeometry, RoadLabelPlacement } from "./road-label-placer.ts";
 
 /** One tile's road labels in the working set. */
@@ -160,6 +160,12 @@ export class RoadLabelCache {
 
   /** `reliefSubdivisionStep` is the grid step a tile of a zoom cuts its label paths at, in tile units, `undefined` off the relief. */
   constructor(private readonly reliefSubdivisionStep: (tileZoom: number) => number | undefined = () => undefined) {}
+
+  /** The road instances of a tile of the set, `undefined` for a tile not in it. */
+  run(ownerKey: VisibleTile): LabelRun | undefined {
+    const record = this.recordsByOwner.get(ownerKeyString(ownerKey));
+    return record === undefined ? undefined : [record.instanceStart, record.instanceStart + record.instanceCount];
+  }
 
   evict(): void {
     this.recordsByOwner.clear();

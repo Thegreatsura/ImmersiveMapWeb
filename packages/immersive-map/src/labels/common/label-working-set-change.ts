@@ -6,7 +6,8 @@
  * tile, contiguous in tile order in the old set and in the new one (the
  * Swift `LabelBlockMove`). The per-label state of a surviving tile is
  * carried by copying the run, no key is looked at: inside a tile nothing
- * ever moves, its labels and their order are fixed when it is parsed.
+ * ever moves, its labels and their order are fixed when it is parsed. What
+ * the set takes of a tile grows and shrinks at its end (`LabelZoomHead`).
  */
 export interface LabelBlockMove {
   readonly oldStart: number;
@@ -37,9 +38,9 @@ export class LabelWorkingSetChange {
   constructor(
     readonly count: number,
     readonly moves: readonly LabelBlockMove[],
-    /** The runs of the old set whose tiles left (or were replaced). */
+    /** The runs of the old set whose tiles left (or were replaced), and the labels a tile that stayed gave up. */
     readonly departedRuns: readonly LabelRun[] = [],
-    /** The runs of the new set whose tiles arrived (or were replaced). */
+    /** The runs of the new set whose tiles arrived (or were replaced), and the labels a tile that stayed brought anew. */
     readonly arrivedRuns: readonly LabelRun[] = [],
     /** Each label's key in the old set and in the new one. */
     readonly previousKeys: BigUint64Array = new BigUint64Array(0),

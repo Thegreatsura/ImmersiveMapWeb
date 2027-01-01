@@ -124,7 +124,7 @@ function screenSetup(text: PreparedLabelTextStyle, routeStyle: RouteShieldRunSty
     meta: { labels: { text: { glyphRunStyles: [text], poiIconRunStyles: [textStyle({ fillColor: Place.poi, isPointOfInterest: true })], routeShieldRunStyles: [routeStyle] } } },
     labels: { glyphRuns: [span(640, 12)], poiIconRuns: [span(0, 6)], routeShieldRuns: [span(320, 6)] },
   } as unknown as GpuTile;
-  const prepare = { baseCache: { labelCount: 9, drawBatches: [{ gpu, globalLabelStart: 5, labelCount: 4 }] }, roadDraws: [], hasRenderableLabels: true } as unknown as BaseLabelPrepare;
+  const prepare = { baseCache: { labelCount: 9, drawBatches: [{ gpu, runs: gpu.labels, globalLabelStart: 5, labelCount: 4 }] }, roadDraws: [], hasRenderableLabels: true } as unknown as BaseLabelPrepare;
   return prepare;
 }
 

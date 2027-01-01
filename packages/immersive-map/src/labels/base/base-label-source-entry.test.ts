@@ -68,4 +68,11 @@ describe("buildBaseLabelSourceEntries", () => {
     expect(sameSourceEntries(a, a)).toBe(true);
     expect(sameSourceEntries(a, b)).toBe(false);
   });
+
+  test("another number of labels taken of a tile is another source set", () => {
+    const entries = buildBaseLabelSourceEntries([makePlaceTile(resident(8, 8, 4), placeIn(8, 8, 4))]);
+    const cut = (labelCount: number) => entries.map((entry) => ({ ...entry, labelCount }));
+    expect(sameSourceEntries(cut(1), cut(1))).toBe(true);
+    expect(sameSourceEntries(cut(1), cut(2))).toBe(false);
+  });
 });

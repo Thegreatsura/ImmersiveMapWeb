@@ -148,6 +148,54 @@ describe("RenderLoopPacing animated post-processing", () => {
 });
 
 /** What a frame owes the scene, the Swift `RenderLoopPacing.sceneDemand`. */
+/**
+ * Swift `RenderLoopPacingGestureEndTests`. A gesture that ends over fading
+ * labels: its last camera position is drawn at the interaction rate, and the
+ * fades go on at their own.
+ */
+describe("RenderLoopPacing gesture end", () => {
+  const configuration = daySettings.data.renderLoop;
+  const afterAGesture = (): RenderLoopPacing => {
+    const pacing = new RenderLoopPacing(configuration);
+    pacing.setRenderingActivity("interaction", true);
+    pacing.setRenderingActivity("labelFade", true);
+    pacing.requestOneFrame("externalStateChanged");
+    pacing.setRenderingActivity("interaction", false);
+    return pacing;
+  };
+
+  test("the last step is drawn at the interaction rate", () => {
+    const pacing = afterAGesture();
+    expect(pacing.targetFramesPerSecond).toBe(configuration.interactionFramesPerSecond);
+    expect(pacing.allowsFrameRateHeadroom).toBe(true);
+    pacing.consumeOneFrameRequest();
+    expect(pacing.targetFramesPerSecond).toBe(configuration.labelFadeFramesPerSecond);
+    expect(pacing.allowsFrameRateHeadroom).toBe(false);
+  });
+
+  test("a tile arriving before the last step keeps the rate", () => {
+    const pacing = afterAGesture();
+    pacing.requestOneFrame("tileAvailable");
+    expect(pacing.targetFramesPerSecond).toBe(configuration.interactionFramesPerSecond);
+  });
+
+  test("a tile alone does not speed up a fade", () => {
+    const pacing = new RenderLoopPacing(configuration);
+    pacing.setRenderingActivity("labelFade", true);
+    pacing.requestOneFrame("tileAvailable");
+    expect(pacing.targetFramesPerSecond).toBe(configuration.labelFadeFramesPerSecond);
+  });
+
+  test("a last step that was not drawn keeps the rate, whatever was asked for since", () => {
+    const pacing = afterAGesture();
+    const spent = pacing.consumeOneFrameRequest()!;
+    pacing.requestOneFrame("tileAvailable");
+    pacing.returnOneFrameRequest(spent);
+    expect(pacing.targetFramesPerSecond).toBe(configuration.interactionFramesPerSecond);
+    expect(pacing.consumeOneFrameRequest()?.reason).toBe("tileAvailable");
+  });
+});
+
 describe("RenderLoopPacing scene demand", () => {
   const make = (forceContinuousRendering = false) => new RenderLoopPacing({ forceContinuousRendering, interactionFramesPerSecond: 120, labelFadeFramesPerSecond: 30 });
 

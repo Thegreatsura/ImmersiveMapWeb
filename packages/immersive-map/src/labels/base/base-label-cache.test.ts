@@ -28,7 +28,7 @@ function sourceTile(x: number, y: number, z: number, keys: number[], priorities?
     isLocal: false,
   }));
   const meta = { placementInputs, glyphRunStyles: [], poiIconRunStyles: [], routeShieldRunStyles: [] };
-  return { tile: { x, y, z }, gpu: { meta: { labels: meta } } as unknown as GpuTile, textLabels: makeTileTextLabels(meta) };
+  return { tile: { x, y, z }, gpu: { meta: { labels: meta }, labels: { glyphRuns: [], poiIconRuns: [], routeShieldRuns: [] } } as unknown as GpuTile, textLabels: makeTileTextLabels(meta), labelBounds: [0, 0, 1, 1] };
 }
 
 function placeIn(x: number, y: number, z: number, worldWrap = 0) {
@@ -135,6 +135,28 @@ describe("BaseLabelCache", () => {
       [0, 2],
       [2, 3],
     ]);
+  });
+
+  // The labels a tile keeps carry their fades, the rest arrive and leave as another tile's would.
+  test("a change of the labels taken of a tile carries the ones that stay", () => {
+    const tile = sourceTile(8, 8, 4, [1, 2, 3, 4], [3, 1, 0, 2]);
+    const cut = (labelCount: number) => ownEntry(tile).map((entry) => ({ ...entry, labelCount }));
+    const cache = new BaseLabelCache();
+    cache.repack(cut(2));
+    expect(Array.from(cache.keys)).toEqual([1n, 2n]);
+    expect(Array.from(cache.rankOrder), "the labels left out are in no order").toEqual([1, 0]);
+    expect(cache.runOf(ownEntry(tile)[0]!)).toEqual([0, 2]);
+
+    const grown = cache.repack(cut(4));
+    expect(grown.moves).toEqual([{ oldStart: 0, newStart: 0, count: 2 }]);
+    expect(grown.arrivedRuns).toEqual([[2, 4]]);
+    expect(grown.departedRuns).toEqual([]);
+    expect(Array.from(cache.keys)).toEqual([1n, 2n, 3n, 4n]);
+
+    const shrunk = cache.repack(cut(1));
+    expect(shrunk.moves).toEqual([{ oldStart: 0, newStart: 0, count: 1 }]);
+    expect(shrunk.arrivedRuns).toEqual([]);
+    expect(shrunk.departedRuns).toEqual([[1, 4]]);
   });
 
   test("a tile whose resident was replaced counts as new", () => {

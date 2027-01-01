@@ -9,10 +9,11 @@
  * schema.
  *
  * The base labels of the frame's tiles as one packed working set (the Swift
- * `BaseLabelCache`): the tiles in winner order (`BaseLabelSourceEntry`), each
- * tile's labels one run in tile order, the runs end to end. A label's index
- * in the set is its tile's start plus its index in the tile, the number the
- * tile's vertices carry plus the start the draw adds.
+ * `BaseLabelCache`): the tiles in winner order (`BaseLabelSourceEntry`), the
+ * labels the camera's zoom needs of each tile (`LabelZoomHead`) one run in
+ * tile order, the runs end to end. A label's index in the set is its tile's
+ * start plus its index in the tile, the number the tile's vertices carry
+ * plus the start the draw adds.
  *
  * The same feature reaches the set from several tiles (an exact tile and the
  * coarser one standing in beside it), each copy under the feature's key. The
@@ -29,12 +30,14 @@
 
 import type { VisibleTile } from "../../tile/placement/place-tile.ts";
 import type { Tile } from "../../tile/tile.ts";
+import { type LabelHeadRuns, labelHeadRuns } from "../../tile/store/label-runs.ts";
 import type { GpuTile } from "../../tile/store/tile-gpu.ts";
 import { type BaseLabelRanks, makeBaseLabelRanks, mergeRankRuns } from "../collisions/base-label-rank.ts";
 import { LabelWorkingSetChange, type LabelBlockMove, type LabelRun } from "../common/label-working-set-change.ts";
 import type { BaseLabelSourceEntry } from "./base-label-source-entry.ts";
-import { ownerKeyString } from "./base-label-source-entry.ts";
+import { ownerKeyString, sameOwner } from "./base-label-source-entry.ts";
 import type { BaseLabelPresentation } from "./base-label-visibility-resolver.ts";
+import type { LabelUVBounds } from "./label-tile-reach.ts";
 import type { TileTextLabels } from "./tile-text-labels.ts";
 
 /** What the label caches read of a resident tile. */
@@ -42,6 +45,8 @@ export interface LabelSourceTile {
   readonly tile: Tile;
   readonly gpu: GpuTile;
   readonly textLabels: TileTextLabels;
+  /** The box of the tile's labels' points, past its edges where a named road runs past them (`LabelTileReach`). */
+  readonly labelBounds: LabelUVBounds;
   /**
    * False while the glyphs of the tile's names are still being drawn
    * (`SystemGlyphAtlas.place`): its label vertices are not at their
@@ -69,9 +74,10 @@ export const LabelFrameRecordLayout = {
   sizeY: 6,
 } as const;
 
-/** One tile's base labels to draw: its arena's runs and where its labels start in the set. */
+/** One tile's base labels to draw: its arena's runs, cut to the labels the set takes, and where its labels start in the set. */
 export interface BaseLabelDrawBatch {
   readonly gpu: GpuTile;
+  readonly runs: LabelHeadRuns;
   readonly globalLabelStart: number;
   readonly labelCount: number;
 }
@@ -124,6 +130,18 @@ export class BaseLabelCache {
     return runs;
   }
 
+  /** The labels of a tile of the set, `undefined` for a tile not in it. */
+  run(ownerKey: VisibleTile): LabelRun | undefined {
+    const record = this.records.find((r) => sameOwner(r.ownerKey, ownerKey));
+    return record === undefined ? undefined : [record.start, record.start + record.count];
+  }
+
+  /** The labels of an entry's tile, `undefined` when the set holds no such tile or another resident of it. */
+  runOf(entry: BaseLabelSourceEntry<LabelSourceTile>): LabelRun | undefined {
+    const record = this.records.find((r) => r.resident === entry.resident && sameOwner(r.ownerKey, entry.ownerKey));
+    return record === undefined ? undefined : [record.start, record.start + record.count];
+  }
+
   reset(): void {
     this.records = [];
     this.resize(0);
@@ -136,7 +154,9 @@ export class BaseLabelCache {
    * per-label column from their label sets. A tile that stays with the same
    * resident is a run that survived: its old and new place go into the
    * change. A tile whose resident was replaced counts as new, so its labels
-   * fade in like a fresh tile's.
+   * fade in like a fresh tile's. A tile that stays with more labels than it
+   * had brings the rest as arrived, and one with fewer leaves the rest as
+   * departed.
    */
   repack(sourceEntries: readonly BaseLabelSourceEntry<LabelSourceTile>[]): LabelWorkingSetChange {
     const previousRecords = this.records;
@@ -145,21 +165,26 @@ export class BaseLabelCache {
     const nextRecords: BaseLabelTileRecord[] = [];
     const moves: LabelBlockMove[] = [];
     const arrivedRuns: LabelRun[] = [];
+    const departedRuns: LabelRun[] = [];
     const survived = new Uint8Array(previousRecords.length);
     let start = 0;
     for (const entry of sourceEntries) {
-      const count = entry.resident.textLabels.count;
+      const available = entry.resident.textLabels.count;
+      const count = Math.min(Math.max(entry.labelCount ?? available, 0), available);
       const previousIndex = previousIndexByOwner.get(ownerKeyString(entry.ownerKey));
       if (previousIndex !== undefined && previousRecords[previousIndex]!.resident === entry.resident) {
         survived[previousIndex] = 1;
-        if (count > 0) moves.push({ oldStart: previousRecords[previousIndex]!.start, newStart: start, count });
+        const previous = previousRecords[previousIndex]!;
+        const kept = Math.min(count, previous.count);
+        if (kept > 0) moves.push({ oldStart: previous.start, newStart: start, count: kept });
+        if (count > kept) arrivedRuns.push([start + kept, start + count]);
+        if (previous.count > kept) departedRuns.push([previous.start + kept, previous.start + previous.count]);
       } else if (count > 0) {
         arrivedRuns.push([start, start + count]);
       }
       nextRecords.push({ ownerKey: entry.ownerKey, resident: entry.resident, start, count });
       start += count;
     }
-    const departedRuns: LabelRun[] = [];
     previousRecords.forEach((record, index) => {
       if (survived[index] === 0 && record.count > 0) departedRuns.push([record.start, record.start + record.count]);
     });
@@ -169,7 +194,7 @@ export class BaseLabelCache {
     this.rewriteLabelColumns();
     this.mergeRankOrder();
     this.markCopies();
-    this.drawBatches = nextRecords.filter((r) => r.count > 0).map((r) => ({ gpu: r.resident.gpu, globalLabelStart: r.start, labelCount: r.count }));
+    this.drawBatches = nextRecords.filter((r) => r.count > 0).map((r) => ({ gpu: r.resident.gpu, runs: labelHeadRuns(r.resident.gpu.labels, r.count), globalLabelStart: r.start, labelCount: r.count }));
     return new LabelWorkingSetChange(start, moves, departedRuns, arrivedRuns, previousKeys, this.keys);
   }
 
@@ -249,13 +274,13 @@ export class BaseLabelCache {
     });
   }
 
-  /** The tiles' rank orders laid end to end in the set's indices, then merged into one. */
+  /** The tiles' rank orders laid end to end in the set's indices, the labels the set does not take left out, then merged into one. */
   private mergeRankOrder(): void {
     for (const record of this.records) {
       if (record.count === 0) continue;
       const tileOrder = record.resident.textLabels.rankOrder;
-      const count = Math.min(record.count, tileOrder.length);
-      for (let offset = 0; offset < count; offset++) this.rankOrder[record.start + offset] = record.start + tileOrder[offset]!;
+      let next = record.start;
+      for (const label of tileOrder) if (label < record.count) this.rankOrder[next++] = record.start + label;
     }
     mergeRankRuns(this.rankOrder, this.tileRuns, this.ranks);
   }
@@ -264,26 +289,34 @@ export class BaseLabelCache {
    * Keeps the first copy of each feature in the set's order, the tiles being
    * in winner order, per world wrap, and points the later copies at it. A
    * label without a key is nobody's copy.
+   *
+   * The kept labels are found in a flat table probed by key, each slot the
+   * kept label's index plus one: the keys are hashes already, and a map of
+   * 64-bit keys costs an object per lookup.
    */
   private markCopies(): void {
     this.copyIndices = [];
-    const kept = new Map<number, Map<bigint, number>>();
+    if (this.labelCount === 0) return;
+    // At least twice the labels, so a probe always meets an empty slot.
+    const mask = 2 ** Math.ceil(Math.log2(this.labelCount * 2)) - 1;
+    const slots = new Int32Array(mask + 1);
+    const { keyHi, keyLo } = this.ranks;
     for (const record of this.records) {
-      if (record.count === 0) continue;
-      const wrap = record.ownerKey.worldWrap;
-      let byKey = kept.get(wrap);
-      if (byKey === undefined) kept.set(wrap, (byKey = new Map()));
       for (let index = record.start; index < record.start + record.count; index++) {
-        const key = this.keys[index]!;
-        if (key === 0n) continue;
-        const keptIndex = byKey.get(key);
-        if (keptIndex !== undefined) {
-          this.labelCopyOf[index] = keptIndex;
+        const hi = keyHi[index]!;
+        const lo = keyLo[index]!;
+        if (hi === 0 && lo === 0) continue;
+        const hash = Math.imul(lo ^ Math.imul(hi, 0x85ebca6b), 0x9e3779b1);
+        let slot = (hash ^ (hash >>> 16)) & mask;
+        for (; slots[slot] !== 0; slot = (slot + 1) & mask) {
+          const kept = slots[slot]! - 1;
+          if (keyHi[kept] !== hi || keyLo[kept] !== lo || this.records[this.tileSlots[kept]!]!.ownerKey.worldWrap !== record.ownerKey.worldWrap) continue;
+          this.labelCopyOf[index] = kept;
           this.presentation.isCopy[index] = 1;
           this.copyIndices.push(index);
-        } else {
-          byKey.set(key, index);
+          break;
         }
+        if (slots[slot] === 0) slots[slot] = index + 1;
       }
     }
   }

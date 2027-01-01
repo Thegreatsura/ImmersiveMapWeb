@@ -132,7 +132,7 @@ export class ScreenLabelSubsystem implements RenderSubsystem {
     pass.setPipeline(this.gpu.screenPipeline("poi"));
     for (const batch of batches) {
       const styles = batch.gpu.meta.labels.text.poiIconRunStyles;
-      batch.gpu.labels.poiIconRuns.forEach((run, index) => {
+      batch.runs.poiIconRuns.forEach((run, index) => {
         if (run.vertexCount === 0) return;
         const style = styles[index]!;
         const record = parameters.allocate();
@@ -152,7 +152,7 @@ export class ScreenLabelSubsystem implements RenderSubsystem {
     pass.setPipeline(this.gpu.screenPipeline("routeShield"));
     for (const batch of batches) {
       const styles = batch.gpu.meta.labels.text.routeShieldRunStyles;
-      batch.gpu.labels.routeShieldRuns.forEach((run, index) => {
+      batch.runs.routeShieldRuns.forEach((run, index) => {
         if (run.vertexCount === 0) return;
         const record = parameters.allocate();
         writeRouteShieldStyle(parameters.f32, record.index, styles[index]!, context.paletteColors);
@@ -166,7 +166,7 @@ export class ScreenLabelSubsystem implements RenderSubsystem {
     pass.setPipeline(this.gpu.screenPipeline("text"));
     for (const batch of batches) {
       const styles = batch.gpu.meta.labels.text.glyphRunStyles;
-      batch.gpu.labels.glyphRuns.forEach((run, index) => {
+      batch.runs.glyphRuns.forEach((run, index) => {
         if (run.vertexCount === 0) return;
         const style = styles[index]!;
         const record = parameters.allocate();

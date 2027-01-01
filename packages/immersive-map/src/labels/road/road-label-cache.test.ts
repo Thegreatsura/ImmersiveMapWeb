@@ -12,6 +12,7 @@ import type { PreparedLabelTextStyle, RoadLabelAnchor, RoadLabelsMeta, RoadLabel
 import type { GpuTile } from "../../tile/store/tile-gpu.ts";
 import type { LabelSourceTile } from "../base/base-label-cache.ts";
 import { buildBaseLabelSourceEntries } from "../base/base-label-source-entry.ts";
+import { labelUVBounds } from "../base/label-tile-reach.ts";
 import { makeTileTextLabels } from "../base/tile-text-labels.ts";
 import { cutAtGrid, cutPathSegment, RoadLabelCache } from "./road-label-cache.ts";
 
@@ -43,7 +44,7 @@ function roadTile(x: number, y: number, z: number, path: [number, number][], anc
   };
   const labels = { placementInputs: [], glyphRunStyles: [], poiIconRunStyles: [], routeShieldRunStyles: [], road };
   const gpu = { meta: { labels }, labels: { roadGlyphs: { vertexOffset: 0, vertexCount: 12 } } } as unknown as GpuTile;
-  return { tile: { x, y, z }, gpu, textLabels: makeTileTextLabels(labels) };
+  return { tile: { x, y, z }, gpu, textLabels: makeTileTextLabels(labels), labelBounds: labelUVBounds(road) };
 }
 
 function entries(...tiles: LabelSourceTile[]) {

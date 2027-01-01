@@ -1,6 +1,7 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
+import { type ClosedRange, closedRange } from "../../../math/closed-range.ts";
 import type { Tile } from "../../tile.ts";
 import type { GroundReliefFrame } from "../frame/ground-relief-frame.ts";
 import type { GroundRelief } from "./ground-relief.ts";
@@ -30,5 +31,14 @@ export class GroundReliefTileLift {
   /** The lift under the point at `(u, v)`, the tile's uv with v from its north edge, in world units. */
   worldUnits(u: number, v: number): number {
     return this.relief.drawnMetresAtTileUV(u, v, this.datumMetres) * this.unitsPerMetre;
+  }
+
+  /** The lifts no point of the tile goes outside of, in world units: those of the whole terrain tile over it. */
+  get worldUnitsRange(): ClosedRange {
+    const scale = this.relief.strength * this.unitsPerMetre;
+    const { lowerBound, upperBound } = this.relief.terrain.heightRange;
+    const first = (lowerBound - this.datumMetres) * scale;
+    const second = (upperBound - this.datumMetres) * scale;
+    return closedRange(Math.min(first, second), Math.max(first, second));
   }
 }

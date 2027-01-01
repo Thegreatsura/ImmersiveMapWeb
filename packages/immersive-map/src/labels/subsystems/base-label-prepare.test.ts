@@ -16,6 +16,7 @@ import type { RoadLabelsMeta, TextLabelPlacementInput } from "../../tile/store/p
 import type { GpuTile } from "../../tile/store/tile-gpu.ts";
 import type { Tile } from "../../tile/tile.ts";
 import { LabelFrameRecordLayout as L, type LabelSourceTile } from "../base/base-label-cache.ts";
+import { labelUVBounds } from "../base/label-tile-reach.ts";
 import { makeTileTextLabels } from "../base/tile-text-labels.ts";
 import { BaseLabelTraceRecorder } from "../../render/debug/base-label-trace-recorder.ts";
 import { BaseLabelPrepare, emptyLabelDebugBoxes, type LabelFrameInput } from "./base-label-prepare.ts";
@@ -63,8 +64,8 @@ function sourceTile(tile: Tile, labels: readonly Label[], road: RoadLabelsMeta =
     isLocal: false,
   }));
   const text = { placementInputs, glyphRunStyles: [], poiIconRunStyles: [], routeShieldRunStyles: [] };
-  const gpu = { meta: { labels: { text, road, surface: [] } }, labels: { roadGlyphs: { vertexOffset: 0, vertexCount: 12 } } } as unknown as GpuTile;
-  return { tile, gpu, textLabels: makeTileTextLabels(text) };
+  const gpu = { meta: { labels: { text, road, surface: [] } }, labels: { glyphRuns: [], poiIconRuns: [], routeShieldRuns: [], roadGlyphs: { vertexOffset: 0, vertexCount: 12 } } } as unknown as GpuTile;
+  return { tile, gpu, textLabels: makeTileTextLabels(text), labelBounds: labelUVBounds(road) };
 }
 
 function own(resident: LabelSourceTile): PlaceTile<LabelSourceTile> {
@@ -146,10 +147,51 @@ describe("BaseLabelPrepare", () => {
     const placements = [own(sourceTile(tile, [{ uv: [0.5, 0.5], key: 1, priority: 5 }, { uv: [0.5, 0.5], key: 2, priority: 0, minZoom: 16 }]))];
     run(prepare, placements, [0, 1]);
     expect(prepare.spans).toEqual([0, 1]);
-    expect(Array.from(prepare.baseAlphas), "the better ranked label waits for zoom 16 and leaves the space to the other").toEqual([1, 0]);
+    expect(Array.from(prepare.baseAlphas), "the better ranked label waits for zoom 16, out of the set, and leaves the space to the other").toEqual([1]);
 
     run(prepare, placements, [2, 3], { planningZoom: 16, cameraState: { ...cameraState, zoom: 16 } });
     expect(Array.from(prepare.baseAlphas), "at its zoom it takes the space").toEqual([0, 1]);
+  });
+
+  test("a label joins the set ahead of its zoom, and the ones that stay keep their fades", () => {
+    const prepare = new BaseLabelPrepare(daySettings.data.labels);
+    const placements = [own(sourceTile(tile, [{ uv: [0.5, 0.5], key: 1 }, { uv: [0.2, 0.2], key: 2, minZoom: 15 }]))];
+    run(prepare, placements, [0, 1]);
+    expect(Array.from(prepare.baseCache.keys)).toEqual([1n]);
+
+    prepare.update(frame(placements, 1, { planningZoom: 14.6 }));
+    expect(Array.from(prepare.baseCache.keys)).toEqual([1n, 2n]);
+    expect(Array.from(prepare.baseAlphas), "in the set, dark until the camera reaches its zoom").toEqual([1, 0]);
+  });
+
+  test("a lit label the camera has left the zoom of fades out before it leaves the set", () => {
+    const prepare = new BaseLabelPrepare(daySettings.data.labels);
+    const placements = [own(sourceTile(tile, [{ uv: [0.5, 0.5], key: 1 }, { uv: [0.2, 0.2], key: 2, minZoom: 16 }]))];
+    run(prepare, placements, [0, 1], { planningZoom: 16 });
+    expect(Array.from(prepare.baseAlphas)).toEqual([1, 1]);
+
+    run(prepare, placements, [1, 1 + daySettings.data.labels.base.fadeOutSeconds / 2]);
+    expect(prepare.baseAlphas[1], "half way out, still in the set").toBeCloseTo(0.5, 5);
+    run(prepare, placements, [3, 4]);
+    expect(Array.from(prepare.baseCache.keys)).toEqual([1n]);
+    expect(Array.from(prepare.baseAlphas)).toEqual([1]);
+  });
+
+  test("a tile past the labels' reach joins no set, and one that was showing leaves once dark", () => {
+    const prepare = new BaseLabelPrepare(daySettings.data.labels);
+    // The tile covers y 0.5 to 1. Under this camera the depth is 1 at y 0, the point looked at, and grows a thousandfold to the north.
+    const tilted = mat4FromColumns([1, 0, 0, 0], [0, 1, 0, 1000], [0, 0, 1, 0], [0, 0, 0, 1]);
+    const beyond = { projectionView: tilted, cameraState: { ...cameraState, pitch: 1 } };
+    const placements = [own(sourceTile({ x: 1, y: 0, z: 2 }, [{ uv: [0.5, 0.5], key: 1 }]))];
+    prepare.update(frame(placements, 0, beyond));
+    expect(prepare.baseCache.tileRecords).toHaveLength(0);
+
+    run(prepare, placements, [1, 2]);
+    expect(Array.from(prepare.baseAlphas)).toEqual([1]);
+    prepare.update(frame(placements, 2, beyond));
+    expect(prepare.baseCache.tileRecords, "its label is still lit").toHaveLength(1);
+    run(prepare, placements, [3, 4, 5], beyond);
+    expect(prepare.baseCache.tileRecords).toHaveLength(0);
   });
 
   // The exact tile and the coarser one standing in beside it both bring

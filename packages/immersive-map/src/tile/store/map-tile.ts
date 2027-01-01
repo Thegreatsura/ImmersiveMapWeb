@@ -8,6 +8,7 @@
  */
 
 import type { BuildingTile } from "../../buildings/building-tile.ts";
+import { labelUVBounds } from "../../labels/base/label-tile-reach.ts";
 import { makeTileTextLabels } from "../../labels/base/tile-text-labels.ts";
 import type { LabelSourceTile } from "../../labels/base/base-label-cache.ts";
 import type { FlatResidentTile } from "../drawers/flat-map-surface-drawer.ts";
@@ -74,6 +75,7 @@ export function makeMapTile(device: GPUDevice, stylesLayout: GPUBindGroupLayout,
     buildingsTag: tag,
     // The screen labels' columns and their rank order, made once with the tile.
     textLabels: makeTileTextLabels(meta.labels.text),
+    labelBounds: labelUVBounds(meta.labels.road),
     groundIsFlattened: meta.groundIsFlattened,
     keepsTreesByQuarters: meta.treeQuarterStarts.length > 0,
   };

@@ -10,8 +10,8 @@
  * instead of sorting every label it holds).
  *
  * The labels keep the parser's order: by the zoom they show from, then the
- * collision priority, then the sort key. `LabelActiveSpans` searches that
- * order for the head a camera zoom shows.
+ * collision priority, then the sort key. `LabelZoomHead` and
+ * `LabelActiveSpans` search that order for the head a camera zoom takes.
  */
 
 import type { TextLabelSetMeta } from "../../tile/store/prepared-labels.ts";
@@ -34,6 +34,21 @@ export interface TileTextLabels {
   readonly isLocal: Uint8Array;
   /** The labels' indices in collision rank order. */
   readonly rankOrder: Int32Array;
+  /** The highest roof a label of the tile draws on, 0 for none: how much nearer than the ground its labels can be (`LabelTileReach`). */
+  readonly maximumRoofMetres: number;
+}
+
+/** How many labels show from `zoom` or before it: the head of the set, its labels being ordered by that zoom. */
+export function labelCountThroughZoom(labels: Pick<TileTextLabels, "minCameraZoom">, zoom: number): number {
+  const zooms = labels.minCameraZoom;
+  let low = 0;
+  let high = zooms.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (zooms[middle]! <= zoom) low = middle + 1;
+    else high = middle;
+  }
+  return low;
 }
 
 /** The columns of a tile's label set. */
@@ -48,11 +63,13 @@ export function makeTileTextLabels(meta: TextLabelSetMeta): TileTextLabels {
   const minCameraZoom = new Float32Array(count);
   const maxCameraZoom = new Float32Array(count);
   const isLocal = new Uint8Array(count);
+  let maximumRoofMetres = 0;
   for (let index = 0; index < count; index++) {
     const input = inputs[index]!;
     uv[index * 2] = input.uv[0];
     uv[index * 2 + 1] = input.uv[1];
     roofMetres[index] = input.roofMetres;
+    maximumRoofMetres = Math.max(maximumRoofMetres, input.roofMetres);
     sizePoints[index * 2] = input.labelSizePoints[0];
     sizePoints[index * 2 + 1] = input.labelSizePoints[1];
     const key = parseLabelKey(input.key);
@@ -66,5 +83,5 @@ export function makeTileTextLabels(meta: TextLabelSetMeta): TileTextLabels {
     maxCameraZoom[index] = input.maxCameraZoom ?? Infinity;
     isLocal[index] = input.isLocal ? 1 : 0;
   }
-  return { count, uv, roofMetres, sizePoints, ranks, keys, minCameraZoom, maxCameraZoom, isLocal, rankOrder: sortedRankOrder(ranks, count) };
+  return { count, uv, roofMetres, sizePoints, ranks, keys, minCameraZoom, maxCameraZoom, isLocal, rankOrder: sortedRankOrder(ranks, count), maximumRoofMetres };
 }

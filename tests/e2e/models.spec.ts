@@ -294,3 +294,31 @@ test("a tile the app gives draws in place of the server's with no bare frame, an
   expect(seen.etag).not.toMatch(/^local:/);
   expect(errors).toEqual([]);
 });
+
+test("a still draws the building tiles it is given and asks the server for none of them", async ({ page }) => {
+  const errors = collectErrors(page);
+  const host = await hostBuildingTiles(page);
+  await page.goto(`/?archive=${ARCHIVE}&lon=37.6175&lat=55.752&zoom=16.4&pitch=40&globe=0&hud=0`);
+  await page.waitForFunction(() => (window as any).map?.setSettings !== undefined);
+  await page.evaluate(() => (window as any).map.setSettings((s: any) => s.buildingTiles({ tileURLTemplate: "/hosted-buildings/{z}/{x}/{y}.mvt" })));
+  await settledModelFrame(page, 0);
+  const addresses = await page.evaluate(() => {
+    const tiles = (window as any).map.renderer.models.modelTiles.drawItems.map((item: any) => item.mesh.tile).filter((tile: any) => tile.z === 16);
+    return [...new Set<string>(tiles.map((tile: any) => `${tile.z}-${tile.x}-${tile.y}`))];
+  });
+  expect(addresses.length).toBeGreaterThan(0);
+  const askedByAStill = async (given: string[]): Promise<string[]> => {
+    host.asked.length = 0;
+    await page.evaluate(async (given) => {
+      const localBuildingTiles = given.map((address) => {
+        const [z, x, y] = address.split("-").map(Number);
+        return { z, x, y, bytes: new Uint8Array() };
+      });
+      await (window as any).map.captureStill({ localBuildingTiles, configuration: { width: 640, height: 360, pixelsPerPoint: 1, settleTimeout: 20 } });
+    }, given);
+    return addresses.filter((address) => host.asked.some(({ tile }) => tile === address));
+  };
+  expect(await askedByAStill(addresses)).toEqual([]);
+  expect((await askedByAStill([])).length, "a still given none has the server's").toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});

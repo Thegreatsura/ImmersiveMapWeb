@@ -108,6 +108,13 @@ export class BaseLabelFadeState {
     this.targetAlphas[loser] = 0;
   }
 
+  /** Whether any label from `start` to `end` is still on screen, however faint. */
+  hasLitLabels(start: number, end: number): boolean {
+    const limit = Math.min(end, this.currentAlphas.length);
+    for (let index = start; index < limit; index++) if (this.currentAlphas[index]! > 0) return true;
+    return false;
+  }
+
   reset(): void {
     this.currentAlphas = new Float32Array(0);
     this.targetAlphas = new Float32Array(0);

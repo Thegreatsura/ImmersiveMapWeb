@@ -8,6 +8,7 @@ import type { ImmersiveMapPin } from "../pins/immersive-map-pin.ts";
 import type { ImmersiveMapSceneModel } from "../scene-models/immersive-map-scene-model.ts";
 import { ImmersiveMapSceneModelsController } from "../scene-models/immersive-map-scene-models-controller.ts";
 import { ImmersiveMapPinsController } from "../pins/immersive-map-pins-controller.ts";
+import type { ImmersiveMapLocalTile } from "../ui/immersive-map-host.ts";
 import type { ImmersiveMapCameraOption } from "../ui/immersive-map-view.ts";
 import { ImmersiveMapStillCaptureError } from "./immersive-map-export-errors.ts";
 import { OffscreenExportSession, yieldToEventLoop } from "./offscreen-export-session.ts";
@@ -30,6 +31,12 @@ export interface ImmersiveMapStillCaptureOptions {
   readonly sceneModels?: readonly ImmersiveMapSceneModel[] | undefined;
   /** The ids of the models of the model tiles to leave out (`ImmersiveMap.setHiddenModelIDs`), none when left out. */
   readonly hiddenModelIDs?: ReadonlySet<string> | undefined;
+  /**
+   * Building tiles for this still alone, in place of the source's at their
+   * addresses (`ImmersiveMap.setLocalTiles`). None when left out, also for
+   * a live map's `captureStill`.
+   */
+  readonly localBuildingTiles?: Iterable<ImmersiveMapLocalTile> | undefined;
   /** The output's size, scale and timing: a configuration, or the fields to change from the default. */
   readonly configuration?: ImmersiveMapStillConfiguration | ImmersiveMapStillOptions | undefined;
   /** Aborts the capture, which then rejects with `cancelled`. */
@@ -150,6 +157,7 @@ async function captureSettledStill<Output>(
       layers: options.layers ?? undefined,
       sceneModels: sceneModelsControllerOf(options.sceneModels ?? []),
       hiddenModelIDs: options.hiddenModelIDs,
+      localBuildingTiles: options.localBuildingTiles,
       width: configuration.width,
       height: configuration.height,
       pixelsPerPoint: configuration.pixelsPerPoint,

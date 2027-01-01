@@ -155,6 +155,12 @@ export const PowerConstraintState = {
   },
 } as const;
 
+/** A one-shot request taken for a frame: why it was asked for, and whether the frame is to show a state changed from outside. */
+export interface SpentFrameRequest {
+  readonly reason: RenderInvalidationReason;
+  readonly showsExternalState: boolean;
+}
+
 /**
  * Keeps the reasons why the render loop must keep running, and picks the
  * frame rate and the pause state of the loop from them. Rendering is on
@@ -173,6 +179,12 @@ export class RenderLoopPacing {
   private configuration: RenderLoopSettings;
   private powerConstraints: PowerConstraintState = PowerConstraintState.unconstrained;
   private requestedFrameReason: RenderInvalidationReason | null = null;
+  /**
+   * Whether the pending frame is to show a state changed from outside, a
+   * camera a gesture moved among them. Kept apart from the reason, which a
+   * tile arriving before the frame would replace.
+   */
+  private pendingFrameShowsExternalState = false;
   private readonly activeRenderingActivities = new Set<RenderLoopActivity>();
   /**
    * How long the loop keeps drawing after a pointer event on the map, in
@@ -238,7 +250,7 @@ export class RenderLoopPacing {
 
   /** The frame rate the loop runs at now, 0 when only one-shot frames are due. */
   get targetFramesPerSecond(): number {
-    if (this.configuration.forceContinuousRendering || this.hasInteractionClassActivity()) {
+    if (this.runsAtInteractionRate) {
       return this.powerConstrained(this.configuration.interactionFramesPerSecond);
     }
     if (this.activeRenderingActivities.has("labelFade") || this.activeRenderingActivities.has("postProcessing")) {
@@ -248,9 +260,22 @@ export class RenderLoopPacing {
   }
 
   /**
-   * True when the current target rate comes from an interaction-class
-   * activity (or forced continuous rendering): the configured rate is a floor
-   * there and the loop may ride up to the display's maximum on a
+   * Whether the loop runs at the interaction rate. A gesture that ends over
+   * fading labels leaves its last camera position to a frame not drawn yet:
+   * the rate drops to the fades' only once that frame is, or the last step
+   * of the gesture would reach the screen a slow frame late.
+   */
+  private get runsAtInteractionRate(): boolean {
+    return (
+      this.configuration.forceContinuousRendering ||
+      this.hasInteractionClassActivity() ||
+      (this.pendingFrameShowsExternalState && this.activeRenderingActivities.size > 0)
+    );
+  }
+
+  /**
+   * True when the current target rate is the interaction rate
+   * (`runsAtInteractionRate`): the configured rate is a floor there and the loop may ride up to the display's maximum on a
    * high-refresh display. The label fade and the animated post-processing
    * keep their deliberately low cadence and get no headroom, and power constraints revoke it globally.
    */
@@ -258,11 +283,12 @@ export class RenderLoopPacing {
     if (!this.powerConstraints.allowsProMotionHeadroom) {
       return false;
     }
-    return this.configuration.forceContinuousRendering || this.hasInteractionClassActivity();
+    return this.runsAtInteractionRate;
   }
 
   requestOneFrame(reason: RenderInvalidationReason): void {
     this.requestedFrameReason = reason;
+    if (reason === "externalStateChanged") this.pendingFrameShowsExternalState = true;
   }
 
   setRenderingActivity(activity: RenderLoopActivity, isActive: boolean): void {
@@ -273,16 +299,19 @@ export class RenderLoopPacing {
     }
   }
 
-  /** Whether a one-shot frame request is pending. */
-  get hasOneFrameRequest(): boolean {
-    return this.requestedFrameReason !== null;
+  /** Spends the pending one-shot request and returns it, null when none was pending. */
+  consumeOneFrameRequest(): SpentFrameRequest | null {
+    const reason = this.requestedFrameReason;
+    const showsExternalState = this.pendingFrameShowsExternalState;
+    this.requestedFrameReason = null;
+    this.pendingFrameShowsExternalState = false;
+    return reason === null ? null : { reason, showsExternalState };
   }
 
-  /** Spends the pending one-shot request, returning its reason (null when none was pending). */
-  consumeOneFrameRequest(): RenderInvalidationReason | null {
-    const reason = this.requestedFrameReason;
-    this.requestedFrameReason = null;
-    return reason;
+  /** Hands back a request whose frame was not drawn. A request made since keeps its own reason. */
+  returnOneFrameRequest(request: SpentFrameRequest): void {
+    this.requestedFrameReason ??= request.reason;
+    this.pendingFrameShowsExternalState ||= request.showsExternalState;
   }
 
   /**
@@ -636,9 +665,7 @@ export class RenderLoopDriver implements CameraRenderRequests {
       // What the frame owes the scene is read first: the request is part of it.
       const sceneDemand = this.pacing.sceneDemand;
       const consumed = this.pacing.consumeOneFrameRequest();
-      if (!this.renderFrame(now, sceneDemand) && consumed !== null && !this.pacing.hasOneFrameRequest) {
-        this.pacing.requestOneFrame(consumed);
-      }
+      if (!this.renderFrame(now, sceneDemand) && consumed !== null) this.pacing.returnOneFrameRequest(consumed);
     }
     this.wake();
   }

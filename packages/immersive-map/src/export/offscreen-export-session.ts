@@ -5,6 +5,8 @@ import type { ImmersiveMapSettings } from "../configuration/immersive-map-settin
 import type { ImmersiveMapLayersController } from "../layers/immersive-map-layers-controller.ts";
 import type { ImmersiveMapPinsController } from "../pins/immersive-map-pins-controller.ts";
 import type { ImmersiveMapSceneModelsController } from "../scene-models/immersive-map-scene-models-controller.ts";
+import { LocalTiles } from "../tile/loading/local-tiles.ts";
+import type { ImmersiveMapLocalTile } from "../ui/immersive-map-host.ts";
 import type { ImmersiveMapCameraOption } from "../ui/immersive-map-view.ts";
 import type { ImmersiveMapRenderer, OffscreenFrameReport } from "../ui/immersive-map.ts";
 
@@ -20,6 +22,8 @@ export interface OffscreenExportSessionOptions {
   readonly sceneModels?: ImmersiveMapSceneModelsController | undefined;
   /** The ids of the models of the model tiles left out, none when left out. */
   readonly hiddenModelIDs?: ReadonlySet<string> | undefined;
+  /** The building tiles drawn in place of the source's, none when left out. */
+  readonly localBuildingTiles?: Iterable<ImmersiveMapLocalTile> | undefined;
   readonly width: number;
   readonly height: number;
   readonly pixelsPerPoint: number;
@@ -49,6 +53,8 @@ export class OffscreenExportSession {
       now: (): number => session?.time ?? 0,
       onFrameRequested: (): void => session?.invalidate(),
     };
+    const buildings = new LocalTiles();
+    buildings.set(options.localBuildingTiles ?? []);
     // Loaded when an export opens: the map module imports the recorders, which reach it only here.
     const { ImmersiveMapRenderer } = await import("../ui/immersive-map.ts");
     const map = await ImmersiveMapRenderer.createOffscreen(
@@ -59,6 +65,7 @@ export class OffscreenExportSession {
         ...(options.layers === undefined ? {} : { layers: options.layers }),
         ...(options.sceneModels === undefined ? {} : { sceneModels: options.sceneModels }),
         ...(options.hiddenModelIDs === undefined ? {} : { hiddenModels: { modelIDs: options.hiddenModelIDs } }),
+        localTiles: { buildings },
       },
       rendering,
     );

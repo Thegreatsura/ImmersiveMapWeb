@@ -38,7 +38,7 @@ function cacheOf(x: number, y: number, z: number, labels: readonly Label[]): Bas
     isLocal: false,
   }));
   const meta = { placementInputs, glyphRunStyles: [], poiIconRunStyles: [], routeShieldRunStyles: [] };
-  const tile: LabelSourceTile = { tile: { x, y, z }, gpu: { meta: { labels: meta } } as unknown as GpuTile, textLabels: makeTileTextLabels(meta) };
+  const tile: LabelSourceTile = { tile: { x, y, z }, gpu: { meta: { labels: meta }, labels: { glyphRuns: [], poiIconRuns: [], routeShieldRuns: [] } } as unknown as GpuTile, textLabels: makeTileTextLabels(meta), labelBounds: [0, 0, 1, 1] };
   const cache = new BaseLabelCache();
   cache.repack(buildBaseLabelSourceEntries([makePlaceTile(tile, { tile: { x, y, z }, worldWrap: 0 })]));
   return cache;

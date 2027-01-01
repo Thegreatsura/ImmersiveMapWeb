@@ -16,6 +16,13 @@ export interface BaseLabelSourceEntry<R extends ResidentTile> {
   readonly resident: R;
   /** The source is drawn in its own slot somewhere on screen. */
   readonly inOwnSlot: boolean;
+  /** How many of the tile's base labels the set takes, counted from the first (`LabelZoomHead`). Undefined takes them all. */
+  readonly labelCount?: number | undefined;
+}
+
+/** Whether two owners are the same tile in the same world copy. */
+export function sameOwner(a: VisibleTile, b: VisibleTile): boolean {
+  return a.tile.x === b.tile.x && a.tile.y === b.tile.y && a.tile.z === b.tile.z && a.worldWrap === b.worldWrap;
 }
 
 /** The key an owner is kept under. */
@@ -63,19 +70,17 @@ export function buildBaseLabelSourceEntries<R extends ResidentTile>(placements: 
 
 /**
  * Whether two source lists are the same tiles in the same order, each the
- * same resident with the same slot ownership: the topology the label caches
- * are packed for (the Swift `BaseLabelSourceEntry.makeHash`, compared
- * exactly here rather than hashed).
+ * same resident with the same slot ownership and the same number of labels
+ * taken: the topology the label caches are packed for (the Swift
+ * `BaseLabelSourceEntry.makeHash`, compared exactly here rather than
+ * hashed).
  */
 export function sameSourceEntries<R extends ResidentTile>(a: readonly BaseLabelSourceEntry<R>[], b: readonly BaseLabelSourceEntry<R>[]): boolean {
   if (a.length !== b.length) return false;
   for (let index = 0; index < a.length; index++) {
     const x = a[index]!;
     const y = b[index]!;
-    if (x.resident !== y.resident || x.inOwnSlot !== y.inOwnSlot || x.ownerKey.worldWrap !== y.ownerKey.worldWrap) return false;
-    const t = x.ownerKey.tile;
-    const u = y.ownerKey.tile;
-    if (t.x !== u.x || t.y !== u.y || t.z !== u.z) return false;
+    if (x.resident !== y.resident || x.inOwnSlot !== y.inOwnSlot || x.labelCount !== y.labelCount || !sameOwner(x.ownerKey, y.ownerKey)) return false;
   }
   return true;
 }

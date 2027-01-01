@@ -5,8 +5,9 @@
  * The frame's label decisions on the CPU: which base and road labels show,
  * and how far each has faded (the Swift `BaseLabelPrepareSubsystem`).
  *
- * The working set (the labels of the frame's tiles) is packed when the tiles
- * change and reused since: the base labels as one span in tile order
+ * The working set (the labels of the frame's tiles, without the tiles past
+ * the labels' reach and the labels of zooms still ahead) is packed when the
+ * tiles or the labels taken of them change and reused since: the base labels as one span in tile order
  * (`BaseLabelCache`), the road label instances as another
  * (`RoadLabelCache`), and the per-label state of a tile that stays is
  * carried by copying its run. A frame with a moving camera projects the base
@@ -53,6 +54,8 @@ import { type BaseLabelSourceEntry, buildBaseLabelSourceEntries, sameSourceEntri
 import { BaseLabelVisibilityResolver, showsAtZoom } from "../base/base-label-visibility-resolver.ts";
 import { LabelActiveSpans } from "../base/label-active-spans.ts";
 import { type LabelDistanceRule, LabelDistanceRules } from "../base/label-distance-rules.ts";
+import { LabelTileReach } from "../base/label-tile-reach.ts";
+import { LabelZoomHead } from "../base/label-zoom-head.ts";
 import { projectFlatLabels, projectGlobeLabels } from "../base/tile-point-screen-projector.ts";
 import { LabelCollisionRoadItems, LabelCollisionSolver, ROAD_ITEM_STRIDE } from "../collisions/label-collision-solver.ts";
 import { overviewFadeAlpha } from "../common/label-text-style.ts";
@@ -332,7 +335,9 @@ export class BaseLabelPrepare {
     // labels while any placement of it draws them. Nor does a tile whose
     // glyphs are still being drawn (`LabelSourceTile.isTextReady`): its
     // labels come once they are in.
-    const entries = buildBaseLabelSourceEntries(frame.placements.filter((p) => p.rules.drawsLabels && p.resident.isTextReady !== false));
+    const placed = buildBaseLabelSourceEntries(frame.placements.filter((p) => p.rules.drawsLabels && p.resident.isTextReady !== false));
+    const distanceScale = LabelDistanceRules.scale(frame.debugReach?.distanceRules ?? LabelDistanceRules.default, frame.planningZoom);
+    const entries = this.entriesCutToZoom(this.entriesInReach(placed, frame, distanceScale), frame.planningZoom);
     this.writeCameraFingerprint(frame);
     const topologyChanged = !this.hasSourceEntries || !sameSourceEntries(entries, this.sourceEntries);
     if (topologyChanged) {
@@ -351,7 +356,6 @@ export class BaseLabelPrepare {
     this.activeSpans.resolve(this.baseCache.presentation.minCameraZoom, this.baseFade.currentAlphas, cameraZoom);
     const spans = this.activeSpans.spans;
 
-    const distanceScale = LabelDistanceRules.scale(frame.debugReach?.distanceRules ?? LabelDistanceRules.default, frame.planningZoom);
     const cameraChanged = !sameFingerprint(this.projectedFingerprint, this.cameraFingerprint) || this.projectedDistanceScale !== distanceScale;
     let localDetailChanged = false;
     if (cameraChanged || topologyChanged) {
@@ -390,6 +394,44 @@ export class BaseLabelPrepare {
   }
 
   // MARK: The working set
+
+  /**
+   * The entries a label can show in: on the flat map, those not past the
+   * labels' reach whole (`LabelTileReach`), the relief of their ground and
+   * their highest roof counted.
+   */
+  private entriesInReach(entries: BaseLabelSourceEntry<LabelSourceTile>[], frame: LabelFrameInput, distanceScale: number): BaseLabelSourceEntry<LabelSourceTile>[] {
+    // As the road labels' reach: in multiples of the camera's depth of the point it looks at.
+    const maximumDepth = frame.projectionView[15]! * Math.max(distanceScale, 0);
+    if (frame.screenSpaceProjectionMode !== "flat" || !Number.isFinite(maximumDepth)) return entries;
+    const reach = new LabelTileReach(frame.projectionView, maximumDepth);
+    const { pan, renderMapSize } = frame.flatRenderState;
+    const relief = frame.relief?.isActive === true ? frame.relief : undefined;
+    const displacements = relief === undefined ? undefined : PlaceTilesContext.displacementBySource(frame.placements);
+    return entries.filter(({ ownerKey, resident }) => {
+      const t = ownerKey.tile;
+      const origin = ImmersiveMapProjection.flatTileOriginAndSize(t.x, t.y, t.z, ownerKey.worldWrap, pan, renderMapSize);
+      const ground = relief === undefined ? undefined : GroundReliefTileLift.make(relief, t, displacements?.get(tileKey(t)))?.worldUnitsRange;
+      // The roofs at their full height, whatever the buildings have risen to.
+      const roofMetres = resident.textLabels.maximumRoofMetres;
+      const roof = roofMetres > 0 ? roofMetres * buildingUnitsPerMetre(t, renderMapSize) : 0;
+      const nearestDepth = reach.nearestDepth(origin, resident.labelBounds, ground?.lowerBound ?? 0, (ground?.upperBound ?? 0) + roof);
+      const baseRun = this.baseCache.run(ownerKey);
+      return reach.keeps(nearestDepth, baseRun !== undefined, () => {
+        const roadRun = this.roadCache.run(ownerKey);
+        return (baseRun !== undefined && this.baseFade.hasLitLabels(...baseRun)) || (roadRun !== undefined && this.roadFade.hasLitLabels(...roadRun));
+      });
+    });
+  }
+
+  /** The entries with the base labels the camera's zoom needs of each (`LabelZoomHead`). The road names have no zoom of their own. */
+  private entriesCutToZoom(entries: BaseLabelSourceEntry<LabelSourceTile>[], cameraZoom: number): BaseLabelSourceEntry<LabelSourceTile>[] {
+    return entries.map((entry) => {
+      const [start, end] = this.baseCache.runOf(entry) ?? [0, 0];
+      const labelCount = LabelZoomHead.count(entry.resident.textLabels, cameraZoom, end - start, (from, to) => this.baseFade.hasLitLabels(start + from, start + to));
+      return { ...entry, labelCount };
+    });
+  }
 
   /**
    * Sizes everything index-aligned with the new base and road sets and

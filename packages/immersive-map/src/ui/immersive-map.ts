@@ -546,7 +546,7 @@ export class ImmersiveMapRenderer {
    * export's scene time. Its own GPU device and tile workers, so the map on
    * screen keeps its state and stays interactive.
    */
-  static async createOffscreen(options: Omit<ImmersiveMapOptions, "container">, rendering: OffscreenMapRendering): Promise<ImmersiveMapRenderer> {
+  static async createOffscreen(options: Omit<ImmersiveMapOptions, "container"> & Pick<ImmersiveMapRendererOptions, "hiddenModels" | "localTiles">, rendering: OffscreenMapRendering): Promise<ImmersiveMapRenderer> {
     const renderer = await ImmersiveMapRenderer.build({ ...options, container: document.createElement("div"), offscreen: rendering });
     try {
       await renderer.ready;
@@ -1864,7 +1864,7 @@ export class ImmersiveMapRenderer {
       };
     }
     // A window whose casters changed may be drawn a frame late: an idle map has that frame to come.
-    if (this.shadows.isRenderDeferred) this.loop.requestFrame("externalStateChanged");
+    if (this.shadows.isRenderDeferred) this.loop.requestFrame("tileAvailable");
     this.destroyReleasedTiles();
     // Copies: the camera's matrices are written again by the next frame.
     this.screenProjection = new GeoScreenProjectionFrameConstants(width, height, { matrix: new Float64Array(projectionView), eye: [...cameraFrame.cameraEye] }, presentation);
