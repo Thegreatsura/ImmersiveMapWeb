@@ -368,11 +368,14 @@ async function building(id: number, tile: Tile, held: HeldVersionedTile | undefi
   post({ type: "building", id, answer }, answer.kind === "tile" ? preparedBuildingTileBuffers(answer.tile) : []);
 }
 
+let gridCanvas: SystemGlyphCanvas | undefined;
+
 /** The pictures of glyphs the main thread's atlas lacks, sent back as transferred buffers. */
 async function drawGlyphs(id: number, glyphs: SystemGlyph[]): Promise<void> {
   const s = await state;
-  if (s.glyphCanvas === undefined) throw new Error("the tile worker does not draw glyphs");
-  const pictures = s.glyphCanvas.draw(glyphs, glyphDistanceField);
+  // A parser without the system's glyphs measures with no canvas, and the tile grid of a map without labels still draws with one.
+  const canvas = s.glyphCanvas ?? (gridCanvas ??= new SystemGlyphCanvas());
+  const pictures = canvas.draw(glyphs, glyphDistanceField);
   post({ type: "glyphs", id, pictures }, pictures.map((picture) => picture.pixels.buffer));
 }
 

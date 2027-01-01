@@ -36,9 +36,10 @@ test("a map at the trees' zoom asks for them, and still for no baked atlas", asy
   expect([...assets].filter((name) => name.startsWith("atlas"))).toEqual([]);
 });
 
-test("the tile grid asks for the bold atlas it writes with, and not for the thin one", async ({ page }) => {
+test("the tile grid writes with the system's font, and asks for no baked atlas", async ({ page }) => {
   const assets = watchAssets(page);
   await page.goto(`/?archive=${ARCHIVE}&lon=37.6175&lat=55.752&zoom=3&grid=1`);
   await tilesDrawn(page);
-  await expect.poll(() => [...assets].sort()).toEqual(["atlas.json", "atlas.webp"]);
+  await page.waitForTimeout(1000);
+  expect([...assets]).toEqual([]);
 });

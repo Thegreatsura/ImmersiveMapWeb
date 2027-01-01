@@ -21,10 +21,10 @@ describe("the tile grid's font", () => {
   const atlas = makeTileGridAtlas(source);
 
   test("a glyph of the table: its box about the pen, and its place in the atlas with v down", () => {
-    const one = atlas.indices.get(49)!;
+    const one = atlas.indices.get("1")!;
     const glyph = [...atlas.table.subarray(one * TILE_GRID_ATLAS_GLYPH_FLOATS, (one + 1) * TILE_GRID_ATLAS_GLYPH_FLOATS)];
     [0.1, -0.1, 0.4, 0.7, 0.1, 0.9, 0.6, 0.5].forEach((value, index) => expect(glyph[index]).toBeCloseTo(value, 6));
-    expect(atlas.drawn[atlas.indices.get(32)!]).toBe(0);
+    expect(atlas.drawn[atlas.indices.get(" ")!]).toBe(0);
     expect([atlas.distanceRange, atlas.emTexels]).toEqual([24, 64]);
   });
 

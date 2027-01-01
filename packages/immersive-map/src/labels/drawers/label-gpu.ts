@@ -241,7 +241,7 @@ export class LabelGpu {
           multisample: { count: context.sampleCount },
         })
         .then((pipeline) => [name, pipeline]);
-    // The baked atlases are the baked text's: with the system's glyphs neither is loaded, and a tile grid loads the bold one itself.
+    // The baked atlases are the baked text's: with the system's glyphs neither is loaded.
     const loadText = async () => {
       if (system !== undefined) return { system: system.texture };
       const [bold, thin] = await Promise.all([

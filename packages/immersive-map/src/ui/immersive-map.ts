@@ -111,6 +111,7 @@ import type { LayerFrame } from "../layers/layer-render-subsystem.ts";
 import { ImmersiveMapLayerRuntime, layerFrameOf } from "./immersive-map-layer-runtime.ts";
 import type { ImmersiveMapTileGridController } from "../tile-grid/immersive-map-tile-grid-controller.ts";
 import { makeTileGridAtlas, type TileGridAtlas, type TileGridAtlasSource } from "../tile-grid/tile-grid-atlas.ts";
+import { BakedTileGridFont, SystemTileGridFont } from "../tile-grid/tile-grid-font.ts";
 import type { TileGridRenderFrame } from "../tile-grid/tile-grid-render-subsystem.ts";
 import { ImmersiveMapTileGridRuntime, tileGridFrameOf } from "./immersive-map-tile-grid-runtime.ts";
 import { ImmersiveMapPinsController } from "../pins/immersive-map-pins-controller.ts";
@@ -494,8 +495,6 @@ export class ImmersiveMapRenderer {
   private readonly tileGlyphs = new Map<MapTile, SystemGlyphLease>();
   /** The tiles whose buffers are destroyed: one that went while its glyphs were drawn has nothing to place. */
   private readonly goneTiles = new WeakSet<MapTile>();
-  private tileGridAtlas: TileGridAtlas | undefined;
-  private tileGridAtlasLoading = false;
   private readonly pinSelection: PinSelection;
   private readonly pinTapListeners = new Set<(event: ImmersiveMapPinTapEvent) => void>();
   private readonly sceneModelTapListeners = new Set<(event: ImmersiveMapSceneModelTapEvent) => void>();
@@ -848,14 +847,11 @@ export class ImmersiveMapRenderer {
     // they stand on) and drawn in the overlay.
     // Their atlases are still loading: the subsystems join the engine as
     // they arrive, before any tile lands (`ready`).
-    // The glyphs' metrics first: the names are laid out by them, and the tile grid's texts.
+    // The glyphs' metrics first: the names are laid out by them.
     const metricsRead = atlasMetricsLoading.then((metrics) => {
       // The names' glyphs are the system's atlas's where the map draws with it.
       if (this.glyphAtlas !== undefined) this.atlasEmTexels = { bold: SYSTEM_GLYPH_EM_TEXELS, thin: SYSTEM_GLYPH_EM_TEXELS };
-      if (metrics !== undefined) {
-        this.atlasEmTexels = metrics.emTexels;
-        this.tileGridAtlas = metrics.tileGrid;
-      } else if (this.tileGrid !== null) this.loadTileGridAtlas();
+      else if (metrics !== undefined) this.atlasEmTexels = metrics.emTexels;
       if (!this.destroyed) this.loop.requestFrame("externalStateChanged");
     });
     const labelsAttached = labelGpuLoading === undefined ? undefined : Promise.all([labelGpuLoading, metricsRead]).then(([labelGpu]) => this.attachLabels(labelGpu));
@@ -870,16 +866,24 @@ export class ImmersiveMapRenderer {
     this.ready.catch(() => undefined);
     // The tile grid, in the overlay over the map's names and under the
     // pins. An export's map shows none: the grid is a tool of the screen.
+    const requestGridFrame = () => {
+      if (!this.destroyed) this.loop.requestFrame("externalStateChanged");
+    };
     this.tileGridRuntime = new ImmersiveMapTileGridRuntime({
       controller: options.offscreen === undefined ? (options.tileGrid ?? null) : null,
       pipeline: { device, colorFormat: gpu.colorFormat, clipDistances: gpu.capabilities.clipDistances, cameraBuffer: this.cameraBuffer, globeBuffer: this.globeBuffer },
-      atlas: () => this.tileGridAtlas,
-      labelAtlasTexture: () => this.labelGpu?.boldAtlas,
+      font:
+        resolvedLabelGlyphs(settings.data.labels.glyphs) === "system"
+          ? new SystemTileGridFont(device, (glyphs) => this.workers.drawGlyphs(glyphs), requestGridFrame)
+          : new BakedTileGridFont(
+              device,
+              async () => (await atlasMetricsLoading)?.tileGrid ?? makeTileGridAtlas(await fetchLabelAtlas(labelAtlasURLs[0]!)),
+              () => this.labelGpu?.boldAtlas,
+              requestGridFrame,
+            ),
       settings: () => this.settings.tileGrid,
       frame: () => this.tileGridFrame,
-      requestFrame: () => {
-        if (!this.destroyed) this.loop.requestFrame("externalStateChanged");
-      },
+      requestFrame: requestGridFrame,
     });
     this.engine.register(this.tileGridRuntime.subsystem);
     // The effects over the finished world. A picture one of them waits for asks for the frame it lands in.
@@ -1412,24 +1416,7 @@ export class ImmersiveMapRenderer {
   }
 
   set tileGrid(controller: ImmersiveMapTileGridController | null) {
-    if (this.offscreen !== undefined) return;
-    this.tileGridRuntime.attach(controller);
-    if (controller !== null) this.loadTileGridAtlas();
-  }
-
-  /** Reads the glyphs the tile grid writes its texts with, once, on a map whose labels did not bring them. Until then the grid shows its borders alone. */
-  private loadTileGridAtlas(): void {
-    if (this.tileGridAtlas !== undefined || this.tileGridAtlasLoading) return;
-    this.tileGridAtlasLoading = true;
-    fetchLabelAtlas(labelAtlasURLs[0]!)
-      .then((bold) => {
-        this.tileGridAtlas ??= makeTileGridAtlas(bold);
-        if (!this.destroyed) this.loop.requestFrame("externalStateChanged");
-      })
-      .catch((error: unknown) => {
-        this.tileGridAtlasLoading = false;
-        if (!this.destroyed) console.error(String(error));
-      });
+    if (this.offscreen === undefined) this.tileGridRuntime.attach(controller);
   }
 
   /**

@@ -7,6 +7,7 @@ import { stageEntry } from "../render/core/stage-constants.ts";
 import { GlobeSurfaceDepthRank } from "../tile/drawers/depth-rank.ts";
 import tileGridSource from "./shaders/tile-grid.wgsl?raw";
 import { TILE_GRID_ATLAS_GLYPH_FLOATS, type TileGridAtlas } from "./tile-grid-atlas.ts";
+import type { TileGridFontPicture } from "./tile-grid-font.ts";
 import { TILE_GRID_GLYPH_BYTES, TILE_GRID_TILE_BYTES, type WasmBytes } from "./tile-grid-frame.ts";
 
 /** The surface the frame draws the grid on, `kTileGridSurface` in tile-grid.wgsl. */
@@ -137,6 +138,7 @@ export class TileGridPipeline {
   private glyphBuffer: GPUBuffer;
   private glyphTable: GPUBuffer | undefined;
   private atlasView: GPUTextureView | undefined;
+  private boundFont: TileGridFontPicture | undefined;
   private group: GPUBindGroup | undefined;
   private states: Map<TileGridSurface, States> | undefined;
   private compiling: Promise<void> | undefined;
@@ -216,8 +218,11 @@ export class TileGridPipeline {
       });
   }
 
-  /** The font the texts are drawn from: the bold label atlas and its glyphs. */
-  setAtlas(texture: GPUTexture, atlas: TileGridAtlas): void {
+  /** The font the texts are drawn from, bound when it is another than before. */
+  setFont(font: TileGridFontPicture): void {
+    if (font === this.boundFont) return;
+    this.boundFont = font;
+    const { texture, atlas } = font;
     const { device } = this.context;
     this.glyphTable?.destroy();
     this.glyphTable = device.createBuffer({ label: "tile grid glyph table", size: Math.max(atlas.table.byteLength, TILE_GRID_ATLAS_GLYPH_FLOATS * 4), usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
@@ -226,9 +231,9 @@ export class TileGridPipeline {
     this.group = undefined;
   }
 
-  /** Whether the texts have their font. */
-  get hasAtlas(): boolean {
-    return this.atlasView !== undefined;
+  /** The font the texts are drawn from, `undefined` until they have one. */
+  get font(): TileGridFontPicture | undefined {
+    return this.boundFont;
   }
 
   writeFrameUniform(staging: Float32Array): void {

@@ -11,7 +11,7 @@ import type { Vec2, Vec3 } from "../math/vec.ts";
 import type { FlatRenderState } from "../presentation/resolved-presentation-state.ts";
 import { TileGrid as WasmTileGrid } from "../wasm/frame_wasm/frame_wasm.js";
 import type { ImmersiveMapTileGridController, ImmersiveMapTileGridLabelProvider } from "./immersive-map-tile-grid-controller.ts";
-import { layOutTileGridText, type TileGridAtlas } from "./tile-grid-atlas.ts";
+import type { TileGridFont } from "./tile-grid-font.ts";
 
 /** What the grid reads of the frame being drawn. */
 export interface TileGridFrameInput {
@@ -66,8 +66,10 @@ export class TileGridFrame {
   private boundSettings: TileGridSettings | undefined;
   private boundController: ImmersiveMapTileGridController | undefined;
   private selectionRevision = -1;
-  private labelKey: { format: TileGridLabelFormat; revision: number; controller: ImmersiveMapTileGridController; atlas: TileGridAtlas | undefined } | undefined;
+  private labelKey: { format: TileGridLabelFormat; revision: number; controller: ImmersiveMapTileGridController; fontRevision: number } | undefined;
   private readonly layouts = new Map<string, number>();
+  /** The font's generation the layouts are of. */
+  private layoutsGeneration = 0;
   private readonly matrix = new Float64Array(16);
 
   /** The zoom the grid shows, `undefined` for a frame with no grid. */
@@ -87,8 +89,7 @@ export class TileGridFrame {
   private tilesPtr = 0;
   private glyphsPtr = 0;
 
-  /** `atlas`: the texts' glyphs, `undefined` until the map has read them, and for good when it could not. */
-  constructor(private readonly atlas: () => TileGridAtlas | undefined) {
+  constructor(private readonly font: TileGridFont) {
     this.headerPtr = this.grid.headerPtr;
   }
 
@@ -193,13 +194,14 @@ export class TileGridFrame {
   private syncLabels(format: TileGridLabelFormat, controller: ImmersiveMapTileGridController): void {
     const key = this.labelKey;
     const grid = this.grid;
-    // The glyphs arrive after the first frames: the tiles answered without a text are asked again.
-    const atlas = this.atlas();
-    if (key === undefined || key.format !== format || key.revision !== controller.labelRevision || key.controller !== controller || key.atlas !== atlas || grid.tileLabelCount > cacheLimit) {
-      this.labelKey = { format, revision: controller.labelRevision, controller, atlas };
+    // The glyphs arrive behind the frame that first wants them: the tiles answered without a text are asked again.
+    const { revision: fontRevision, generation } = this.font;
+    if (key === undefined || key.format !== format || key.revision !== controller.labelRevision || key.controller !== controller || key.fontRevision !== fontRevision || grid.tileLabelCount > cacheLimit) {
+      this.labelKey = { format, revision: controller.labelRevision, controller, fontRevision };
       grid.clearTileLabels();
     }
-    if (this.layouts.size > cacheLimit) {
+    if (this.layouts.size > cacheLimit || this.layoutsGeneration !== generation) {
+      this.layoutsGeneration = generation;
       this.layouts.clear();
       grid.clearLayouts();
     }
@@ -222,11 +224,11 @@ export class TileGridFrame {
 
   /** The handle of a text's layout, laid out the first time it is asked. */
   private layout(text: string | undefined): number {
-    const atlas = this.atlas();
-    if (text === undefined || atlas === undefined) return noLabel;
+    if (text === undefined) return noLabel;
     let handle = this.layouts.get(text);
     if (handle === undefined) {
-      const layout = layOutTileGridText(atlas, text);
+      const layout = this.font.layOut(text);
+      if (layout === "pending") return noLabel;
       handle = layout === undefined ? noLabel : this.grid.defineLayout(layout.widthEm, layout.heightEm, layout.records);
       this.layouts.set(text, handle);
     }

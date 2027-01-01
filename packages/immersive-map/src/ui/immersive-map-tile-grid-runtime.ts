@@ -4,12 +4,11 @@
 import type { CameraFrameState } from "../camera/frame-camera-state-resolver.ts";
 import type { TileGridSettings } from "../configuration/tile-grid-settings.ts";
 import { GeoScreenProjectionFrameConstants } from "../geo/geo-screen-projection-math.ts";
-import { labelAtlasAssets, loadLabelAtlasTexture } from "../labels/drawers/label-gpu.ts";
 import type { ResolvedPresentationState } from "../presentation/resolved-presentation-state.ts";
 import type { SelectionPickData } from "../selection/selectable-map-feature.ts";
 import type { ImmersiveMapTileGridController } from "../tile-grid/immersive-map-tile-grid-controller.ts";
 import { TileGridSelection, type TileGridSelectionSource } from "../tile-grid/selection/tile-grid-selection.ts";
-import type { TileGridAtlas } from "../tile-grid/tile-grid-atlas.ts";
+import type { TileGridFont } from "../tile-grid/tile-grid-font.ts";
 import { TileGridPipeline, type TileGridPipelineContext } from "../tile-grid/tile-grid-pipeline.ts";
 import { type TileGridRenderFrame, TileGridRenderSubsystem } from "../tile-grid/tile-grid-render-subsystem.ts";
 
@@ -17,10 +16,8 @@ export interface ImmersiveMapTileGridRuntimeOptions {
   /** The app's controller, null for a map that shows no grid. */
   readonly controller: ImmersiveMapTileGridController | null;
   readonly pipeline: TileGridPipelineContext;
-  /** The bold label atlas's glyphs, `undefined` when the map could not read them: the grid then shows its borders alone. */
-  readonly atlas: () => TileGridAtlas | undefined;
-  /** The bold label atlas as the labels hold it, `undefined` on a map whose labels are off or drawn with the system's glyphs: the grid then loads its own. */
-  readonly labelAtlasTexture: () => GPUTexture | undefined;
+  /** The font of the texts, which the grid lets go of with the map. */
+  readonly font: TileGridFont;
   readonly settings: () => TileGridSettings;
   /** What the grid reads of the frame being drawn. */
   readonly frame: () => TileGridRenderFrame | undefined;
@@ -38,21 +35,15 @@ export interface ImmersiveMapTileGridRuntimeOptions {
 export class ImmersiveMapTileGridRuntime implements TileGridSelectionSource {
   readonly subsystem: TileGridRenderSubsystem;
   readonly selection: TileGridSelection;
-  private readonly pipeline: TileGridPipeline;
   private controller: ImmersiveMapTileGridController | null = null;
-  private ownAtlasTexture: GPUTexture | undefined;
-  private loadingAtlas = false;
-  private destroyed = false;
 
   constructor(private readonly options: ImmersiveMapTileGridRuntimeOptions) {
-    this.pipeline = new TileGridPipeline(options.pipeline);
     this.subsystem = new TileGridRenderSubsystem(
-      this.pipeline,
-      options.atlas,
+      new TileGridPipeline(options.pipeline),
+      options.font,
       () => this.controller,
       options.settings,
       options.frame,
-      () => this.provideAtlas(),
       options.requestFrame,
     );
     this.selection = new TileGridSelection(this);
@@ -80,39 +71,11 @@ export class ImmersiveMapTileGridRuntime implements TileGridSelectionSource {
     return this.subsystem.pickData;
   }
 
-  /** Lets go of the map's side: the pipelines, the buffers and the controller's binding. */
+  /** Lets go of the map's side: the pipelines, the buffers, the font and the controller's binding. */
   destroy(): void {
-    this.destroyed = true;
     this.controller?.clearChangeHandler(this);
     this.controller = null;
     this.subsystem.destroy();
-    this.ownAtlasTexture?.destroy();
-  }
-
-  /** The texts' font, the first time a text is to be drawn: the labels' own atlas, or one loaded for the grid on a map whose labels hold none. */
-  private provideAtlas(): void {
-    const atlas = this.options.atlas();
-    if (atlas === undefined || this.pipeline.hasAtlas) return;
-    const shared = this.options.labelAtlasTexture();
-    if (shared !== undefined) {
-      this.pipeline.setAtlas(shared, atlas);
-      return;
-    }
-    if (this.loadingAtlas) return;
-    this.loadingAtlas = true;
-    loadLabelAtlasTexture(this.options.pipeline.device, labelAtlasAssets.bold, "tile grid atlas")
-      .then((texture) => {
-        if (this.destroyed) {
-          texture.destroy();
-          return;
-        }
-        this.ownAtlasTexture = texture;
-        this.pipeline.setAtlas(texture, atlas);
-        this.options.requestFrame();
-      })
-      .catch((error: unknown) => {
-        console.error(`ImmersiveMap could not load the tile grid's font: ${error instanceof Error ? error.message : String(error)}`);
-      });
   }
 }
 

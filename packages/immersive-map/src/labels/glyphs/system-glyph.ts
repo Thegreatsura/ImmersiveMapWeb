@@ -26,6 +26,10 @@ export interface SystemGlyphPicture {
   readonly width: number;
   readonly height: number;
   readonly pixels: Uint8Array<ArrayBuffer>;
+  /** How far the glyph moves the pen, and its picture's left and bottom edges from the pen's place on the baseline, y up, in texels. */
+  readonly advance: number;
+  readonly left: number;
+  readonly bottom: number;
 }
 
 /** Atlas texels per em: the size the canvas sets its font at (crates/worker-wasm `EM_TEXELS`). */

@@ -8,7 +8,7 @@ import type { RenderLayer, RenderPassAvailability } from "../render/core/render-
 import type { FrameContext, RenderSubsystem } from "../render/frame-engine.ts";
 import type { ImmersiveMapTileGridController } from "./immersive-map-tile-grid-controller.ts";
 import { TileGridSelectionSnapshot } from "./selection/tile-grid-selection-snapshot.ts";
-import type { TileGridAtlas } from "./tile-grid-atlas.ts";
+import type { TileGridFont, TileGridFontPicture } from "./tile-grid-font.ts";
 import { TileGridFrame, type TileGridFrameInput } from "./tile-grid-frame.ts";
 import { TileGridFrameLayout, type TileGridPipeline, type TileGridSurface, writeTileGridFrameUniform } from "./tile-grid-pipeline.ts";
 
@@ -45,24 +45,22 @@ export class TileGridRenderSubsystem implements RenderSubsystem {
   private draws = false;
   private drawsHalo = false;
   /** What the uniform was last written from. */
-  private uniformKey: { settings: TileGridSettings; drawWidth: number; drawHeight: number; pixelsPerPoint: number; hasAtlas: boolean } | undefined;
+  private uniformKey: { settings: TileGridSettings; drawWidth: number; drawHeight: number; pixelsPerPoint: number; font: TileGridFontPicture | undefined } | undefined;
   /** The tiles and the draws of the last frame. */
   drawnTileCount = 0;
   drawCount = 0;
 
   constructor(
     private readonly pipeline: TileGridPipeline,
-    private readonly atlas: () => TileGridAtlas | undefined,
+    private readonly font: TileGridFont,
     /** The attached controller, null when the map shows no grid. */
     private readonly controller: () => ImmersiveMapTileGridController | null,
     private readonly settings: () => TileGridSettings,
     private readonly frame: () => TileGridRenderFrame | undefined,
-    /** The texts' font is wanted: the map hands it to the pipeline when it has it. */
-    private readonly wantAtlas: () => void,
     /** A frame is wanted: the pipelines were compiled. */
     private readonly onReady: () => void,
   ) {
-    this.gridFrame = new TileGridFrame(atlas);
+    this.gridFrame = new TileGridFrame(font);
   }
 
   /** What a tap can land on, of the last frame, null for a frame with no controller attached. */
@@ -106,15 +104,16 @@ export class TileGridRenderSubsystem implements RenderSubsystem {
 
     const pipeline = this.pipeline;
     if (!pipeline.isReady) pipeline.prepare(this.onReady);
-    if (grid.glyphCount > 0 && !pipeline.hasAtlas) this.wantAtlas();
+    const font = grid.glyphCount > 0 ? this.font.picture() : undefined;
+    if (font !== undefined) pipeline.setFont(font);
     if (changed) {
       pipeline.writeTiles(grid.instanceBytes());
       pipeline.writeGlyphs(grid.glyphBytes());
     }
     const key = this.uniformKey;
-    if (key === undefined || key.settings !== settings || key.drawWidth !== context.drawWidth || key.drawHeight !== context.drawHeight || key.pixelsPerPoint !== pixelsPerPoint || key.hasAtlas !== pipeline.hasAtlas) {
-      this.uniformKey = { settings, drawWidth: context.drawWidth, drawHeight: context.drawHeight, pixelsPerPoint, hasAtlas: pipeline.hasAtlas };
-      writeTileGridFrameUniform(this.uniformStaging, settings, context.drawWidth, context.drawHeight, pixelsPerPoint, this.atlas());
+    if (key === undefined || key.settings !== settings || key.drawWidth !== context.drawWidth || key.drawHeight !== context.drawHeight || key.pixelsPerPoint !== pixelsPerPoint || key.font !== pipeline.font) {
+      this.uniformKey = { settings, drawWidth: context.drawWidth, drawHeight: context.drawHeight, pixelsPerPoint, font: pipeline.font };
+      writeTileGridFrameUniform(this.uniformStaging, settings, context.drawWidth, context.drawHeight, pixelsPerPoint, pipeline.font?.atlas);
       pipeline.writeFrameUniform(this.uniformStaging);
     }
     this.surface = frame.renderSurfaceMode === "flat" ? "flat" : GlobeSphereVertexPath.isPureSphere(frame.renderSurfaceMode, frame.globe.transition) ? "sphere" : "morph";
@@ -144,6 +143,7 @@ export class TileGridRenderSubsystem implements RenderSubsystem {
   destroy(): void {
     this.gridFrame.destroy();
     this.pipeline.destroy();
+    this.font.destroy();
     this.snapshot = TileGridSelectionSnapshot.empty;
   }
 }

@@ -29,8 +29,8 @@ export const TILE_GRID_ATLAS_GLYPH_FLOATS = 8;
 export interface TileGridAtlas {
   /** The glyphs as the GPU reads them (`TileGridAtlasGlyph` in tile-grid.wgsl). */
   readonly table: Float32Array;
-  /** Each glyph's index in the table, by its code point. */
-  readonly indices: ReadonlyMap<number, number>;
+  /** Each glyph's index in the table, by the piece of text it draws: a character, or a whole text of the system's font. */
+  readonly indices: ReadonlyMap<string, number>;
   /** Each glyph's advance, in ems. */
   readonly advances: Float32Array;
   /** Whether each glyph has a picture in the atlas: a space only advances. */
@@ -47,11 +47,11 @@ export function makeTileGridAtlas(source: TileGridAtlasSource): TileGridAtlas {
   const table = new Float32Array(count * TILE_GRID_ATLAS_GLYPH_FLOATS);
   const advances = new Float32Array(count);
   const drawn = new Uint8Array(count);
-  const indices = new Map<number, number>();
+  const indices = new Map<string, number>();
   const { width, height } = source.atlas;
   source.glyphs.forEach((glyph, index) => {
     // A code point listed twice keeps its last entry.
-    indices.set(glyph.unicode, index);
+    indices.set(String.fromCodePoint(glyph.unicode), index);
     advances[index] = glyph.advance;
     const plane = glyph.planeBounds;
     const bounds = glyph.atlasBounds;
@@ -82,7 +82,7 @@ export interface TileGridTextLayout {
  * One line of text at one em to the unit, `undefined` for a text that draws
  * nothing. A character the atlas lacks takes a quarter em and draws nothing.
  */
-export function layOutTileGridText(atlas: TileGridAtlas, text: string): TileGridTextLayout | undefined {
+export function layOutTileGridText(atlas: TileGridAtlas, pieces: Iterable<string>): TileGridTextLayout | undefined {
   const glyphs: number[] = [];
   const pens: number[] = [];
   let x = 0;
@@ -90,9 +90,9 @@ export function layOutTileGridText(atlas: TileGridAtlas, text: string): TileGrid
   let minY = Number.POSITIVE_INFINITY;
   let maxX = Number.NEGATIVE_INFINITY;
   let maxY = Number.NEGATIVE_INFINITY;
-  for (const character of text) {
-    if (character === "\n") continue;
-    const index = atlas.indices.get(character.codePointAt(0)!);
+  for (const piece of pieces) {
+    if (piece === "\n") continue;
+    const index = atlas.indices.get(piece);
     if (index === undefined) {
       x += atlas.emSize * 0.25;
       continue;

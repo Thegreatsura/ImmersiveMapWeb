@@ -140,8 +140,8 @@ export class SystemGlyphCanvas {
       rowHeight = Math.max(rowHeight, height);
     }
     const pageHeight = y + rowHeight;
-    const empty = (): SystemGlyphPicture => ({ width: 0, height: 0, pixels: new Uint8Array(0) });
-    if (pageHeight === 0) return glyphs.map(empty);
+    const empty = ({ advance, left, bottom }: Box): SystemGlyphPicture => ({ width: 0, height: 0, pixels: new Uint8Array(0), advance, left, bottom });
+    if (pageHeight === 0) return boxes.map(empty);
     const { canvas, context } = this.pageOf(pageHeight);
     context.clearRect(0, 0, canvas.width, canvas.height);
     glyphs.forEach((glyph, index) => {
@@ -158,8 +158,9 @@ export class SystemGlyphCanvas {
       context.restore();
     });
     const page = context.getImageData(0, 0, PAGE_WIDTH, pageHeight).data;
-    return cells.map((cell) => {
-      if (cell.width === 0 || cell.height === 0) return empty();
+    return cells.map((cell, index) => {
+      const box = boxes[index]!;
+      if (cell.width === 0 || cell.height === 0) return empty(box);
       const coverage = new Uint8Array(cell.width * cell.height);
       for (let row = 0; row < cell.height; row++) {
         let source = ((cell.y + row) * PAGE_WIDTH + cell.x) * 4 + 3;
@@ -168,7 +169,7 @@ export class SystemGlyphCanvas {
       }
       const field = distanceField(coverage, cell.width, cell.height);
       // The field leaves the Wasm memory as a buffer of its own, which the worker transfers.
-      return { width: cell.width, height: cell.height, pixels: new Uint8Array(field) };
+      return { width: cell.width, height: cell.height, pixels: new Uint8Array(field), advance: box.advance, left: box.left, bottom: box.bottom };
     });
   }
 
