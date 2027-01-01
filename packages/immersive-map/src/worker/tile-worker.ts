@@ -132,8 +132,8 @@ function sharedDirectories(source: DirectorySource): ArchiveDirectoryReader {
 }
 
 /** The Wasm module and the archives: all a worker can do before it is told how to parse. */
-async function start(archives: WorkerArchives): Promise<Started> {
-  await init({ module_or_path: new URL("../wasm/worker_wasm/worker_wasm_bg.wasm", import.meta.url) });
+async function start(archives: WorkerArchives, wasmModule?: WebAssembly.Module): Promise<Started> {
+  await init({ module_or_path: wasmModule ?? new URL("../wasm/worker_wasm/worker_wasm_bg.wasm", import.meta.url) });
   const module: ArchiveModule = { Archive, LocateKind, tileId: (z, x, y) => Archive.tileId(z, x, y) };
   const source = archives.archive;
   let tiles: PMTilesArchiveClient | TileAddressClient;
@@ -393,7 +393,7 @@ self.onmessage = (event: MessageEvent<ToWorker>) => {
   const message = event.data;
   switch (message.type) {
     case "start":
-      started = start(message.archives);
+      started = start(message.archives, message.wasmModule);
       // A start that failed is the `init`'s to report.
       started.catch(() => undefined);
       break;
