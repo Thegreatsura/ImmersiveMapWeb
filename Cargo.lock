@@ -176,7 +176,7 @@ dependencies = [
 [[package]]
 name = "ground-relief"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 dependencies = [
  "image-webp",
  "png",
@@ -221,7 +221,7 @@ dependencies = [
 [[package]]
 name = "layer-mesh"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 dependencies = [
  "earcut",
  "serde",
@@ -271,12 +271,12 @@ dependencies = [
 [[package]]
 name = "map-assets"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 
 [[package]]
 name = "map-camera"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 dependencies = [
  "map-geo",
 ]
@@ -284,7 +284,7 @@ dependencies = [
 [[package]]
 name = "map-frame"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 dependencies = [
  "js-sys",
  "map-camera",
@@ -297,17 +297,17 @@ dependencies = [
 [[package]]
 name = "map-geo"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 
 [[package]]
 name = "map-shaders"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 
 [[package]]
 name = "map-style"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 dependencies = [
  "map-geo",
  "mvt",
@@ -318,7 +318,7 @@ dependencies = [
 [[package]]
 name = "map-style-file"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 dependencies = [
  "prost",
  "prost-reflect",
@@ -329,7 +329,7 @@ dependencies = [
 [[package]]
 name = "map-visibility"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 dependencies = [
  "map-geo",
 ]
@@ -337,7 +337,7 @@ dependencies = [
 [[package]]
 name = "map-worker"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 dependencies = [
  "map-style",
  "model-tile",
@@ -398,7 +398,7 @@ dependencies = [
 [[package]]
 name = "model-tile"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 dependencies = [
  "astc-decode",
 ]
@@ -406,7 +406,7 @@ dependencies = [
 [[package]]
 name = "mvt"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 
 [[package]]
 name = "num-traits"
@@ -426,7 +426,7 @@ checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 [[package]]
 name = "pmtiles"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 
 [[package]]
 name = "png"
@@ -639,7 +639,7 @@ dependencies = [
 [[package]]
 name = "system-glyphs"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 dependencies = [
  "map-style",
  "text-layout",
@@ -650,7 +650,7 @@ dependencies = [
 [[package]]
 name = "text-layout"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 dependencies = [
  "map-style",
  "serde",
@@ -680,17 +680,17 @@ dependencies = [
 [[package]]
 name = "tile-flattening"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 
 [[package]]
 name = "tile-loading"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 
 [[package]]
 name = "tile-parse"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 dependencies = [
  "earcut",
  "map-style",
@@ -703,7 +703,7 @@ dependencies = [
 [[package]]
 name = "tile-prep"
 version = "0.1.0"
-source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=157601a38c400e0bdab7b4abb48bc571b8732ff6#157601a38c400e0bdab7b4abb48bc571b8732ff6"
+source = "git+https://github.com/artembobkin/ImmersiveMapCore?rev=9337bee9ead191a6ec40ba232001fe1b751c121e#9337bee9ead191a6ec40ba232001fe1b751c121e"
 dependencies = [
  "earcut",
  "mvt",

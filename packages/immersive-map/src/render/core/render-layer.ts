@@ -9,7 +9,6 @@
 export type RenderLayer =
   | "shadowCasters"
   | "farShadowCasters"
-  | "groundShadeCasters"
   | "groundShadowMask"
   | "starfield"
   | "globeVectorSurface"

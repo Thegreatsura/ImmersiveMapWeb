@@ -187,7 +187,7 @@ interface CasterDraw {
 
 export class ModelTileRenderSubsystem implements RenderSubsystem {
   readonly name = "ModelTiles";
-  readonly layers: readonly RenderLayer[] = ["sceneModels", "shadowCasters", "farShadowCasters", "groundShadeCasters"];
+  readonly layers: readonly RenderLayer[] = ["sceneModels", "shadowCasters", "farShadowCasters"];
   private casterItems: CasterItem[] = [];
   /** Just the shadow window being rendered. */
   private readonly casterDraws: CasterDraw[] = [];

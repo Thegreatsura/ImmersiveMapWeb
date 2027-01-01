@@ -37,8 +37,6 @@ export class GroundShadowMaskSubsystem implements RenderSubsystem {
         { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "depth", viewDimension: "2d-array" } },
         { binding: 3, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "comparison" } },
         { binding: 4, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "non-filtering" } },
-        { binding: 5, visibility: GPUShaderStage.FRAGMENT, texture: {} },
-        { binding: 6, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
       ],
     });
     const module = device.createShaderModule({ label: "ground shadow mask", code: shadowLibrary + "\n" + maskSource });
@@ -74,8 +72,6 @@ export class GroundShadowMaskSubsystem implements RenderSubsystem {
             { binding: 2, resource: r.shadowMapView },
             { binding: 3, resource: r.comparisonSampler },
             { binding: 4, resource: r.depthSampler },
-            { binding: 5, resource: r.groundShadeView },
-            { binding: 6, resource: r.maskSampler },
           ],
         }),
       };

@@ -232,32 +232,6 @@ export interface ShadowSettings {
    * file.
    */
   readonly groundSoftness: number;
-  /**
-   * How much the flat ground darkens next to what stands on it, `0...1`,
-   * whatever the sun does: the foot of a wall, a street between two towers,
-   * a yard. The buildings and the models around the camera are drawn once
-   * from straight above, and the ground reads how high they stand around
-   * each place. It is drawn where the shadows are, on the plane alone. At 0
-   * there is none and nothing is drawn for it. 0 in the day's file.
-   */
-  readonly groundShadeStrength: number;
-  /**
-   * How wide the ground shade spreads from a wall, in metres: the width its
-   * wide band is blurred to, and a share of it the two bands nearer the
-   * wall. From far above each band is no narrower than a few pixels. 30 in
-   * the day's file.
-   */
-  readonly groundShadeReachMeters: number;
-  /**
-   * How much the ground shade's narrow band at the wall itself weighs, 0
-   * for none of it. A larger weight darkens the band and saturates sooner
-   * between walls. 0.9 in the day's file.
-   */
-  readonly groundShadeContact: number;
-  /** The same for the close band, a few metres wide. 1.3 in the day's file. */
-  readonly groundShadeClose: number;
-  /** The same for the wide band, which fills a street. 1.4 in the day's file. */
-  readonly groundShadeWide: number;
 }
 
 export const shadowCurveFields = Object.freeze({ strength: curve, nearCoverageMeters: curve, farCoverageMeters: curve, softness: curve });

@@ -1823,7 +1823,6 @@ export class ImmersiveMapRenderer {
         hasTreeCasters: this.trees.castsShadows,
         modelTileCasterSignature: this.models.modelTiles.shadowCasterSignature,
         terrain: reliefFrame?.shadowSignature,
-        reliefActive: reliefFrame?.isActive ?? false,
         projectionView,
         drawWidth: width,
         drawHeight: height,

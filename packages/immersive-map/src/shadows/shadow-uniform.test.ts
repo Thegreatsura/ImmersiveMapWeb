@@ -78,7 +78,6 @@ describe("ShadowUniformLayout", () => {
     expect(ShadowCascadeAtlas.sliceCount).toBe(2);
     expect(ShadowCascadeAtlas.slotOfCasterLayer("shadowCasters")).toBe("near");
     expect(ShadowCascadeAtlas.slotOfCasterLayer("farShadowCasters")).toBe("far");
-    expect(ShadowCascadeAtlas.slotOfCasterLayer("groundShadeCasters")).toBe("above");
     expect(ShadowCascadeAtlas.slotOfCasterLayer("buildingExtrusion")).toBeUndefined();
     expect(ShadowCascadeAtlas.casterLayer("near")).toBe("shadowCasters");
     expect(ShadowCascadeAtlas.casterLayer("far")).toBe("farShadowCasters");
@@ -88,9 +87,7 @@ describe("ShadowUniformLayout", () => {
 
 describe("the ground shadow mask", () => {
   test("the uniform's layout", () => {
-    expect(GroundShadowMaskUniformLayout.byteLength).toBe(128);
-    expect(GroundShadowMaskUniformLayout.shadeWindow).toBe(80);
-    expect(GroundShadowMaskUniformLayout.shadeFilter).toBe(96);
+    expect(GroundShadowMaskUniformLayout.byteLength).toBe(80);
     expect(GroundShadowMaskUniformLayout.inverseProjectionView).toBe(0);
     expect(GroundShadowMaskUniformLayout.viewportSize).toBe(64);
   });

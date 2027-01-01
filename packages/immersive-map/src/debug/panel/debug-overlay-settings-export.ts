@@ -136,11 +136,6 @@ export const DebugOverlaySettingsExport = {
         `tint: ${colorCurve(shadows.tint)}`,
         `maximumReach: ${number(shadows.maximumReach)}`,
         `groundSoftness: ${number(shadows.groundSoftness)}`,
-        `groundShadeStrength: ${number(shadows.groundShadeStrength)}`,
-        `groundShadeReachMeters: ${number(shadows.groundShadeReachMeters)}`,
-        `groundShadeContact: ${number(shadows.groundShadeContact)}`,
-        `groundShadeClose: ${number(shadows.groundShadeClose)}`,
-        `groundShadeWide: ${number(shadows.groundShadeWide)}`,
       ])})`,
       `.atmosphereSettings(${options([
         `isEnabled: ${atmosphere.isEnabled}`,

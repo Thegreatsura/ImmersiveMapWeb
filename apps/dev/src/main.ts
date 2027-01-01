@@ -4,9 +4,7 @@
 // The dev page: a tile grid and the map's lighting controls. Open
 // /?city for the daylight preview, /?city=battery for the horizon,
 // /?trees=14.99 for the switch to mapped trees in Battery Park,
-// /?buildingColors for the height palette, /?groundShade for the shade,
-// /?groundShade=strong to inspect the footprint at 1.0 and 120 m,
-// or /?buildingColors&groundShade to see the two together.
+// or /?buildingColors for the height palette.
 // The grid shows the zoom 15 tiles alone and holds one selected tile.
 //   npm run dev        (the address Vite prints)
 
@@ -33,18 +31,12 @@ const degrees = Math.PI / 180;
 const gridZoom = 15;
 
 const query = new URLSearchParams(location.search);
-const shadePreview = query.get("groundShade");
 const colorPreview = query.get("buildingColors");
 const swatches = document.querySelectorAll<HTMLInputElement>("#heightColors input");
 const midtown = { center: [-73.985, 40.752], zoom: 13, pitch: 53 * degrees, bearing: -29 * degrees } as const;
-const shadeViews = {
-  city: cityViews.city,
-  towers: { center: [-74.012, 40.7065], zoom: 14.08, pitch: 52 * degrees, bearing: -24 * degrees },
-  close: { center: [-74.01402, 40.70492], zoom: 18.3, pitch: 19 * degrees, bearing: -32 * degrees },
-} as const;
 const cityPreview = query.get("city");
 const treeZoom = query.get("trees");
-const preview = shadePreview !== null || colorPreview !== null || cityPreview !== null || treeZoom !== null;
+const preview = colorPreview !== null || cityPreview !== null || treeZoom !== null;
 function treeView(value: string) {
   const zoom = Number(value);
   return { center: [-74.0145, 40.70365], zoom: zoom >= 12 && zoom <= 20 ? zoom : 14.65, pitch: 50 * degrees, bearing: -23 * degrees } as const;
@@ -61,13 +53,10 @@ for (const control of cityControls.querySelectorAll("input")) {
   control.checked = cityPreview !== null;
 }
 if (preview) input("shown").checked = false;
-if (shadePreview !== null) input("groundShade").value = shadePreview === "strong" ? "1" : "0.6";
-if (shadePreview === "strong") input("groundShadeReach").value = "120";
 input("byHeight").checked = colorPreview !== null;
 function previewCamera() {
   if (treeZoom !== null) return treeView(treeZoom);
   if (colorPreview === "midtown") return midtown;
-  if (shadePreview === "close" || shadePreview === "towers") return shadeViews[shadePreview];
   if (cityPreview === "battery" || cityPreview === "moscow") return cityViews[cityPreview];
   return cityViews.city;
 }
@@ -124,11 +113,6 @@ function settingsOfThePanel(includeCity = !input("hideCity").checked): Immersive
   const flat = Math.cos(elevation * degrees);
   settings = settings.sceneLight({ direction: [Math.sin(azimuth * degrees) * flat, Math.cos(azimuth * degrees) * flat, Math.sin(elevation * degrees)] });
   settings = settings.buildingExtrusion({ buildingHeightColors: buildingHeightColors() });
-  // The ground's shade next to what stands on it: 0 turns it off.
-  const [groundShade, groundShadeReach] = [Number(input("groundShade").value), Number(input("groundShadeReach").value)];
-  element("groundShadeValue").textContent = groundShade.toFixed(2);
-  element("groundShadeReachValue").textContent = `${groundShadeReach} m`;
-  settings = settings.shadows({ groundShadeStrength: input("hideShade").checked ? 0 : groundShade, groundShadeReachMeters: groundShadeReach });
   const night = input("night").checked;
   element<HTMLButtonElement>("allEffects").disabled = night;
   input("hideCity").disabled = night;
@@ -215,16 +199,6 @@ element("midtown").addEventListener("click", () => {
   apply();
   map.view = midtown;
 });
-
-for (const [name, view] of Object.entries(shadeViews)) {
-  element(`shade-${name}`).addEventListener("click", () => {
-    input("shown").checked = false;
-    input("hideShade").checked = false;
-    if (Number(input("groundShade").value) === 0) input("groundShade").value = "0.6";
-    apply();
-    map.view = view;
-  });
-}
 
 // The selection and what the taps came to.
 const events: string[] = [];

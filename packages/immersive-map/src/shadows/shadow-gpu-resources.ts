@@ -14,7 +14,6 @@
  * on the old one is built again by its owner.
  */
 
-import { GroundShadeFilter } from "./ground-shade-filter.ts";
 import { GroundShadowMask, GroundShadowMaskUniformLayout } from "./ground-shadow-mask.ts";
 import { ShadowCascadeAtlas, type ShadowCascadeSlot } from "./shadow-cascade-atlas.ts";
 import { ShadowUniformLayout } from "./shadow-uniform.ts";
@@ -33,9 +32,6 @@ export class ShadowGpuResources {
   private shadowMap: GPUTexture;
   private shadowMapArrayView: GPUTextureView;
   private sliceViews: GPUTextureView[];
-  private readonly emptyShade: GPUTexture;
-  private readonly emptyShadeView: GPUTextureView;
-  private shade: GroundShadeFilter | undefined;
   private mask: GPUTexture;
   private maskView: GPUTextureView;
   private generationCounter = 0;
@@ -58,13 +54,11 @@ export class ShadowGpuResources {
       addressModeU: "clamp-to-edge",
       addressModeV: "clamp-to-edge",
     });
-    this.maskSampler = device.createSampler({ label: "ground shadow mask", minFilter: "linear", magFilter: "linear", mipmapFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
+    this.maskSampler = device.createSampler({ label: "ground shadow mask", minFilter: "linear", magFilter: "linear", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" });
     [this.shadowMap, this.shadowMapArrayView, this.sliceViews] = this.makeShadowMap(1);
-    this.emptyShade = device.createTexture({ label: "empty ground shade", size: [1, 1], format: "rg8unorm", usage: GPUTextureUsage.TEXTURE_BINDING });
-    this.emptyShadeView = this.emptyShade.createView();
     [this.mask, this.maskView] = this.makeMask(1, 1);
     // The fallback mask is lit: a frame that reads it by mistake shows no shadow.
-    device.queue.writeTexture({ texture: this.mask }, new Uint8Array([255, 255]), { bytesPerRow: 256 }, [1, 1]);
+    device.queue.writeTexture({ texture: this.mask }, new Uint8Array([255]), { bytesPerRow: 256 }, [1, 1]);
   }
 
   /** Changes whenever a texture is made again. */
@@ -96,20 +90,6 @@ export class ShadowGpuResources {
       this.shadowMapIdentity++;
     }
     return this.shadowMapIdentity;
-  }
-
-  /** Filtered roof coverage, or one unused texel until the shade first runs. */
-  get groundShadeView(): GPUTextureView {
-    return this.shade?.view ?? this.emptyShadeView;
-  }
-
-  ensureGroundShade(resolution: number): GroundShadeFilter {
-    if (this.shade?.resolution !== resolution) {
-      this.shade?.destroy();
-      this.shade = new GroundShadeFilter(this.device, resolution, this.depthSampler, this.maskSampler);
-      this.generationCounter++;
-    }
-    return this.shade;
   }
 
   /** The view a window's caster pass draws into. */
@@ -149,8 +129,6 @@ export class ShadowGpuResources {
 
   destroy(): void {
     this.shadowMap.destroy();
-    this.emptyShade.destroy();
-    this.shade?.destroy();
     this.mask.destroy();
     this.shadowUniformBuffer.destroy();
     this.maskUniformBuffer.destroy();

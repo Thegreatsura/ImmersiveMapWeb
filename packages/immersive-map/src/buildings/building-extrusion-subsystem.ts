@@ -120,7 +120,7 @@ interface DrawnTile extends BuildingPlacement {
 
 export class BuildingExtrusionSubsystem implements RenderSubsystem {
   readonly name = "BuildingExtrusion";
-  readonly layers: readonly RenderLayer[] = ["buildingExtrusion", "shadowCasters", "farShadowCasters", "groundShadeCasters"];
+  readonly layers: readonly RenderLayer[] = ["buildingExtrusion", "shadowCasters", "farShadowCasters"];
   private readonly rise = new ExtrusionRise<VisibleTile>(visibleTileKey);
   private drawn: DrawnTile[] = [];
   /** The buildings of the ground as last placed (`StandingFrameState.placementVersion`). */
@@ -416,7 +416,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
     if (slot !== undefined) {
       const shadows = this.frame.shadows.frameState;
       const lightProjectionView = shadows === undefined ? undefined : ShadowFrameState.lightProjectionView(shadows, slot);
-      if (lightProjectionView) this.drawCasters(pass, context, lightProjectionView, ShadowFrameState.casterPass(shadows!, slot), slot === "above");
+      if (lightProjectionView) this.drawCasters(pass, context, lightProjectionView, ShadowFrameState.casterPass(shadows!, slot));
       return;
     }
     if (layer === "buildingExtrusion") this.drawBuildings(pass, context);
@@ -478,7 +478,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
    * A pass over a kept slice draws the casters
    * it adds alone, and the quarters inside the pass's hole are left out.
    */
-  private drawCasters(pass: GPURenderPassEncoder, context: FrameContext, lightProjectionView: Mat4, plan: ShadowCasterPassPlan | undefined, fromAbove: boolean): void {
+  private drawCasters(pass: GPURenderPassEncoder, context: FrameContext, lightProjectionView: Mat4, plan: ShadowCasterPassPlan | undefined): void {
     pass.setBindGroup(0, this.pipelines.emptyGroup);
     pass.setBindGroup(2, this.pipelines.emptyGroup);
     let boundDraws: GPUBindGroup | undefined;
@@ -494,10 +494,7 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
     for (const drawn of this.drawn) {
       if (drawn.riseStep <= 0) continue;
       const { tile, placeIn, lifts } = drawn;
-      // Model replacements cast by their buildings. From above we need
-      // their roofs too: the sun's back faces alone are edge-on or below
-      // ground. Still leave out models explicitly hidden by the app.
-      const indices = fromAbove ? this.casterHidden.indices(tile) : this.hidden.indices(tile);
+      const indices = this.hidden.indices(tile);
       if (added !== undefined && !added.has(ShadowMapReuseController.casterKey(this.caster(drawn)))) continue;
       // A caster whose box lies outside the window's square in the light's
       // view casts outside it too: the light projects along its own direction.
@@ -525,7 +522,6 @@ export class BuildingExtrusionSubsystem implements RenderSubsystem {
         select(relief ? this.pipelines.casterRelief : this.pipelines.caster);
         this.drawRuns(pass, tile, indices, record.instance, cells);
       }
-      if (fromAbove) continue;
       // The buildings models stand in for cast by their far faces alone, so
       // no model is in its own building's shadow. They draw with the tile's
       // other buildings, without the ones of a model the app has hidden: a

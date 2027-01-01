@@ -20,7 +20,6 @@
 import type { GroundReliefShadowSignature } from "../tile/relief/frame/ground-relief-frame.ts";
 import type { Mat4 } from "../math/matrix.ts";
 import type { ShadowPassPlan } from "../render/frame-engine.ts";
-import { GroundShade, type GroundShadeWindow } from "./ground-shade.ts";
 import { writeGroundShadowMaskUniform, GroundShadowMaskUniformLayout } from "./ground-shadow-mask.ts";
 import { ShadowCascadeAtlas, type ShadowCascadeSlot } from "./shadow-cascade-atlas.ts";
 import { ShadowFrameState } from "./shadow-frame-state.ts";
@@ -55,8 +54,6 @@ export interface ShadowCasterFrame {
   readonly hasMovingModelCasters?: boolean | undefined;
   /** Trees stand this frame (`TreeSubsystem.castsShadows`): their shadows are the ground mask's, so the mask is drawn for them alone too. */
   readonly hasTreeCasters?: boolean | undefined;
-  /** An active relief can receive sunlight without casting a terrain shadow. */
-  readonly reliefActive?: boolean;
   /** The CPU camera matrix the mask unprojects its pixels by. */
   readonly projectionView: Mat4;
   /** What the mountains cast from this frame (`GroundReliefFrame.shadowSignature`), `undefined` while they cast nothing. */
@@ -66,20 +63,6 @@ export interface ShadowCasterFrame {
 }
 
 const noShadowPasses: ShadowPassPlan = { casterPasses: [], groundShadowMask: undefined };
-
-/**
- * A number of a set of caster keys, the same in whatever order the set
- * holds them: each key's FNV-1a hash, added up. No string is built of them.
- */
-function casterSetHash(keys: ReadonlySet<string>): number {
-  let sum = 0;
-  for (const key of keys) {
-    let hash = 0x811c9dc5;
-    for (let i = 0; i < key.length; i++) hash = Math.imul(hash ^ key.charCodeAt(i), 0x01000193);
-    sum = (sum + (hash >>> 0)) % 0x1_0000_0000_0000;
-  }
-  return sum;
-}
 
 export class ShadowFrameRuntime {
   readonly resources: ShadowGpuResources;
@@ -94,9 +77,6 @@ export class ShadowFrameRuntime {
   private parity = false;
   /** Whether the last frame put a window's casters off to the next one, which has to come. */
   private deferred = false;
-  /** What the ground shade's heights were drawn of: their window and their casters. */
-  private shadeDrawn: string | undefined;
-  private readonly shadeProjectionView = new Float64Array(16);
   /** Whether the uniform holds the disabled one already. */
   private holdsDisabled = false;
 
@@ -187,49 +167,15 @@ export class ShadowFrameRuntime {
         ...(region === undefined ? {} : { encodeFirst: (pass: GPURenderPassEncoder) => this.resources.encodeRegionClear(pass, region.scissor) }),
       });
     }
-    // The ground shade's heights, drawn again when their window or a caster
-    // changed. A frame with the shadow pass has the shade, whatever casts in it.
-    const shade = this.shadeWindow(state, frame);
-    let groundShadeProjectionView: Mat4 | undefined;
-    let groundShadeFilter: ShadowPassPlan["groundShadeFilter"];
-    if (shade !== undefined) {
-      const drawn = `${shade.key}|${frame.buildingRiseSignature}|${modelTileCasters}|${casterKeys.size}|${casterSetHash(casterKeys)}`;
-      const filter = this.resources.ensureGroundShade(state.mapResolution);
-      const redraw = drawn !== this.shadeDrawn;
-      filter.plan(redraw, shade.levels[2]);
-      if (filter.passCount > 0) groundShadeFilter = filter;
-      if (redraw) {
-        this.shadeDrawn = drawn;
-        groundShadeProjectionView = GroundShade.projectionView(this.shadeProjectionView, shade);
-        casterPasses.push({ layer: "groundShadeCasters", view: filter.heightsView, keepsDepth: false });
-      }
-    }
     // The casters read how their passes run from the gated state.
-    if (passPlans.size > 0 || groundShadeProjectionView !== undefined) this.gated = { ...state, casterPasses: passPlans, groundShadeProjectionView };
+    if (passPlans.size > 0) this.gated = { ...state, casterPasses: passPlans };
 
     const mask = this.resources.ensureGroundShadowMask(frame.drawWidth, frame.drawHeight);
     // The soft shadow is the plane's: over a relief the mask keeps the plain compare.
     const softness = frame.terrain === undefined ? state.groundSoftness : 0;
-    if (!writeGroundShadowMaskUniform(this.maskStaging, frame.projectionView, mask.width, mask.height, state.unitsPerMeter, softness, shade)) return { casterPasses, groundShadeFilter, groundShadowMask: undefined };
+    if (!writeGroundShadowMaskUniform(this.maskStaging, frame.projectionView, mask.width, mask.height, state.unitsPerMeter, softness)) return { casterPasses, groundShadowMask: undefined };
     queue.writeBuffer(this.resources.maskUniformBuffer, 0, this.maskStaging);
-    return { casterPasses, groundShadeFilter, groundShadowMask: mask.view };
-  }
-
-  /** The frame's ground shade, on the plane alone: `undefined` with the shade off or over a relief. */
-  private shadeWindow(state: ShadowFrameState, frame: ShadowCasterFrame): GroundShadeWindow | undefined {
-    const input = this.input;
-    if (input === undefined || frame.reliefActive || frame.terrain !== undefined) return undefined;
-    const shadows = input.scene.shadows;
-    return GroundShade.window({
-      strength: shadows.groundShadeStrength,
-      reachMeters: shadows.groundShadeReachMeters,
-      weights: [shadows.groundShadeContact, shadows.groundShadeClose, shadows.groundShadeWide],
-      cameraEye: input.cameraEye,
-      flatRenderPan: input.flatRenderPan,
-      renderMapSize: input.renderMapSize,
-      unitsPerMeter: state.unitsPerMeter,
-      resolution: state.mapResolution,
-    });
+    return { casterPasses, groundShadowMask: mask.view };
   }
 
   /**
@@ -257,7 +203,6 @@ export class ShadowFrameRuntime {
   /** Forgets the rendered windows: the next frame with shadows draws them again. */
   reset(): void {
     this.reuse.reset();
-    this.shadeDrawn = undefined;
   }
 
   destroy(): void {
