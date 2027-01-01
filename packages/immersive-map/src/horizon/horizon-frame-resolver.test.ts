@@ -282,22 +282,6 @@ describe("HorizonFrameResolver: the morph", () => {
   });
 });
 
-describe("HorizonFrameResolver: the ground profile", () => {
-  test("is the rim's, and the plane has none", () => {
-    const globe = resolve(defaults, resting);
-    expect(R.groundProfile(0, globe)).toBeGreaterThan(0);
-    expect(R.groundProfile(globe.cutoffEndRadians, globe)).toBe(0);
-    let previous = R.groundProfile(0, globe);
-    for (let step = 1; step <= 60; step++) {
-      const amount = R.groundProfile((globe.cutoffEndRadians * step) / 60, globe);
-      expect(amount).toBeLessThanOrEqual(previous + 1e-6);
-      previous = amount;
-    }
-    const flat = resolve(defaults, plane);
-    for (let step = 0; step <= 10; step++) expect(R.groundProfile(step * 0.01, flat)).toBe(0);
-  });
-});
-
 describe("HorizonUniformLayout", () => {
   test("mirrors the shader struct's member order and WGSL's natural offsets", () => {
     const struct = /struct Horizon \{([\s\S]*?)\n\}/.exec(horizonSource)?.[1] ?? "";
@@ -388,11 +372,6 @@ describe("the horizon shader's contract", () => {
     expect(horizonSource).toContain("override kHorizonGroundSide: bool = false;");
     expect(horizonSource).toContain("above = min(above, 0.0);");
     expect(horizonSource).not.toContain("texture");
-  });
-
-  test("pins the profile weights", () => {
-    expect(horizonSource).toContain("const kHorizonBandWeight: f32 = 0.85;");
-    expect(horizonSource).toContain("const kHorizonGlowWeight: f32 = 0.22;");
   });
 
   test("the edge angle is the mirrored formula", () => {

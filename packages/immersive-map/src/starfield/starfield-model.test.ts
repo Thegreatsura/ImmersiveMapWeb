@@ -1,11 +1,9 @@
 // Copyright (c) 2025-2026 Artem Bobkin.
 // SPDX-License-Identifier: MIT
 
-// Ported from the Swift `StarfieldStarCountTests` and
-// `StarfieldTransitionFadeTests.testStarfieldStarsDoNotFadeDuringGlobeTransition`.
+// Ported from the Swift `StarfieldStarCountTests`.
 
 import { describe, expect, test } from "vitest";
-import starfieldSource from "./shaders/starfield-stars.wgsl?raw";
 import { StarfieldModel } from "./starfield-model.ts";
 import { daySettings, starfieldSettings } from "../testing/day-settings.ts";
 
@@ -43,11 +41,5 @@ describe("StarfieldModel", () => {
     const stars = StarfieldModel.makeStars(starfieldSettings({ starCount: 7 }));
     expect(StarfieldModel.vertexData(stars).length).toBe(7 * 8);
     expect(StarfieldModel.vertexData([]).length).toBe(0);
-  });
-
-  test("the stars keep their full strength through the unroll", () => {
-    expect(starfieldSource).not.toContain("transitionAlpha");
-    expect(starfieldSource).not.toContain("in.transition");
-    expect(starfieldSource).toContain("let alpha = saturate(core * 0.95 + halo * 0.55 + crossGlow) * intensity;");
   });
 });

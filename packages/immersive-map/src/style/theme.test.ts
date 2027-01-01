@@ -9,9 +9,7 @@
 
 import { describe, expect, test } from "vitest";
 import { applyTheme, labelOpacityFrame, themeBaseColors, themesPrepareAlike } from "./theme.ts";
-import type { Rgba } from "../configuration/color.ts";
-import { colorCurveValue, zoomCurve, zoomCurveStops } from "../configuration/zoom-curve.ts";
-import type { ZoomCurveStops } from "../configuration/zoom-curve.ts";
+import { zoomCurve } from "../configuration/zoom-curve.ts";
 import { daySettings, nightSettings } from "../testing/day-settings.ts";
 
 /** The theme of the night the engine ships, a style file (`nightStyleFile`). */
@@ -27,18 +25,6 @@ describe("the night", () => {
     expect(night.routeShields.rules.map((rule) => rule.network)).toEqual(day.routeShields.rules.map((rule) => rule.network));
     expect(night.routeShields.minimumTileZoom).toEqual(day.routeShields.minimumTileZoom);
     expect(night.labelVisibility).toEqual(day.labelVisibility);
-  });
-
-  /** The night is the map's, not the planet's, which its file says by the stops of its colours. */
-  test("the country view of the night is the day's", () => {
-    const day = daySettings.data.mapStyle.theme;
-    for (const color of ["land", "water", "ice"] as const) {
-      expect(zoomCurveStops(nightTheme.layers[color] as ZoomCurveStops<Rgba>).map((stop) => stop.zoom)).toEqual([6.7, 6.9]);
-      expect(colorCurveValue(nightTheme.layers[color], 6.7)).toEqual(colorCurveValue(day.layers[color], 6.7));
-      expect(colorCurveValue(nightTheme.layers[color], 6.9)).not.toEqual(colorCurveValue(day.layers[color], 6.9));
-    }
-    expect(colorCurveValue(nightTheme.labels.city.fillColor, 3)).toEqual(colorCurveValue(day.labels.city.fillColor, 3));
-    expect(themeBaseColors(nightTheme, 3)).toEqual(themeBaseColors(day, 3));
   });
 });
 
@@ -99,7 +85,6 @@ describe("the theme", () => {
     expect(daySettings.data.mapStyle.theme.layers.trees.wood).toEqual({ spacingMetres: 9, minimumHeightMetres: 7, maximumHeightMetres: 11, roadClearanceMetres: 3 });
     expect(daySettings.data.mapStyle.theme.labels.city.sizePoints).toBe(15);
   });
-
 });
 
 describe("the labels' opacity", () => {

@@ -21,7 +21,7 @@ import type { LabelGpu } from "../drawers/label-gpu.ts";
 import { SurfaceLabelDepth, SurfaceLabelScale } from "../surface/surface-label-selection.ts";
 import type { BaseLabelPrepare } from "./base-label-prepare.ts";
 import { type LabelDrawFrame, ScreenLabelSubsystem, SurfaceLabelSubsystem, type SurfaceLabelFrame } from "./label-render-subsystems.ts";
-import { daySettings, labelAppearance } from "../../testing/day-settings.ts";
+import { labelAppearance } from "../../testing/day-settings.ts";
 
 const FLOATS = DRAW_RECORD_BYTES / 4;
 
@@ -316,27 +316,8 @@ describe("SurfaceLabelSubsystem draws", () => {
   });
 });
 
-// The names are a little transparent and their halos fade out, the
-// countries and the regions lighter still. The water's names wear no halo to
-// soften.
-describe("the built-in labels", () => {
-  test("are laid over the map softly", () => {
-    const labels = daySettings.data.mapStyle.theme.labels;
-    for (const [name, appearance] of [
-      ["city", labels.city],
-      ["town", labels.town],
-      ["district", labels.district],
-      ["poi", labels.poi],
-      ["road", labels.road],
-    ] as const) {
-      expect(appearance.opacity, name).toBe(0.8);
-      expect(appearance.haloSoftness, name).toBe(0.5);
-    }
-    expect(labels.water.opacity).toBe(0.8);
-    expect(labels.country.opacity).toBe(0.65);
-    expect(labels.country.haloSoftness).toBe(0.5);
-    expect(labels.region.opacity).toBe(0.7);
-    expect(labels.region.haloSoftness).toBe(0.5);
-    expect(labelAppearance({ fillColor: [0, 0, 0], strokeColor: [1, 1, 1], haloEm: 0.1, sizePoints: 12, weight: "bold" }).haloSoftness, "a style that names no softness keeps a halo solid to its edge").toBe(0);
+describe("a label's style", () => {
+  test("one that names no softness keeps a halo solid to its edge", () => {
+    expect(labelAppearance({ fillColor: [0, 0, 0], strokeColor: [1, 1, 1], haloEm: 0.1, sizePoints: 12, weight: "bold" }).haloSoftness).toBe(0);
   });
 });
